@@ -7,8 +7,25 @@ license.workspace = true
 version.workspace = true
 publish = false
 
+[features]
+# `stitch::editor`: the editor's ingest on the GPU as the phone's merge's develop, and its DNG writer for the
+# merged picture: a package's folder in, the merged file out, for whoever has a GPU (tonality-dev, the worker).
+# Without it this crate has no GPU and reads no RAW, and its tests build in seconds.
+editor = ["dep:tonality-engine", "dep:tonality-raw", "dep:tonality-color"]
+
 [dependencies]
 rayon.workspace = true
+tonality-color = { workspace = true, optional = true }
+tonality-engine = { workspace = true, optional = true }
+tonality-raw = { workspace = true, optional = true }
 exr.workspace = true
 serde.workspace = true
-serde_json.workspace = true
+# float_roundtrip: a package's numbers are read to the last digit, as the phone reads them (without it a
+# rotation's sixteenth digit can come out one off, and a merge of the same package is no longer the phone's).
+serde_json = { workspace = true, features = ["float_roundtrip"] }
+
+[dev-dependencies]
+# The contract test rounds its picture to half floats, as a merged file holds it.
+half.workspace = true
+# A package's folder, for what each way would make of it.
+tempfile.workspace = true

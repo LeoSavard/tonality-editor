@@ -26,7 +26,10 @@
 //!    multiresolution spline with application to image mosaics", ACM ToG 1983): every frequency band blended
 //!    over a width proportional to its wavelength. Blending is in linear light, which keeps the noise
 //!    unbiased; with gains and vignetting removed the frames agree, and where they agree a multi-band blend
-//!    returns them unchanged in any domain.
+//!    returns them unchanged in any domain. Where they do not agree, because something moved between two
+//!    frames, a seam through it would show a piece of it: so the seams are first cut where the frames agree
+//!    (`Canvas::cut`: Kwatra et al., "Graphcut Textures", SIGGRAPH 2003, on a coarse grid of the proxies, by
+//!    `stitch`'s `seams::laid`, the cut Tonalité for iPhone's merge makes), and the blend hides those.
 //!
 //! With what the device that took the frames said of them (`Priors`: a phone's motion and lens, read by
 //! `package`), `solve_primed` looks for matches where the device puts the frames over each other, matches two
@@ -43,7 +46,15 @@ use crate::align::{self, Grey, H};
 use crate::blend::{self, Bands, Plane};
 use crate::linalg::{self, M3, V3};
 use crate::places;
+use crate::stitch::seams::{self, Look};
 use rayon::prelude::*;
+
+/// This solve's name and number, said in what it makes: a phone's package merged by the phone's own method says
+/// `stitch::METHOD` instead. 2: the seams are cut around what moved (`Canvas::cut`).
+pub const METHOD: &str = "Tonalité pano 2";
+
+/// The most cells the seams are cut on (`Canvas::cut`): as many as Tonalité for iPhone's merge cuts its own on.
+pub const SEAM_CELLS: usize = 2_000_000;
 
 /// Curves are sampled evenly over `0 ..= R_MAX` half-diagonals (as `tonality_color::lens` samples them).
 pub const R_MAX: f64 = 1.5;
@@ -1601,6 +1612,111 @@ struct Footprint {
     ring: bool,
 }
 
+/// What a frame its cells were given to counts for over the others that see a pixel (`Canvas::assign`): more than
+/// any difference between two frames' nearness, a cosine each.
+const GIVEN: f32 = 8.0;
+
+/// How far a frame's luminance may be outside what the frame a cell was given to shows about that cell, in
+/// natural log units, before the frame is kept out of the blend there (`Canvas::cut`): several times what the
+/// exposure solve leaves between frames that agree, and less than what moved shows.
+const APART: f32 = 0.05;
+
+/// Where a frame is kept out of the blend, on the seams' grid: the cells of its own rectangle (`x0`, `y0`, `w`
+/// across) given to another frame from which it differs, something having moved between the two.
+#[derive(Clone, Default)]
+struct Apart {
+    x0: usize,
+    y0: usize,
+    w: usize,
+    cell: usize,
+    cells: Vec<bool>,
+}
+
+impl Apart {
+    /// Whether the canvas pixel (x, y) is in a cell the frame is kept out of.
+    #[inline(always)]
+    fn at(&self, x: usize, y: usize) -> bool {
+        if self.cells.is_empty() {
+            return false;
+        }
+        let (cx, cy) = (x / self.cell, y / self.cell);
+        cx >= self.x0
+            && cy >= self.y0
+            && cx - self.x0 < self.w
+            && self
+                .cells
+                .get((cy - self.y0) * self.w + cx - self.x0)
+                .copied()
+                .unwrap_or(false)
+    }
+}
+
+/// Seams cut on a grid over the canvas (`Canvas::cut`): the frame each cell of `cell` pixels was given, -1 none.
+struct Grid {
+    cell: usize,
+    w: usize,
+    h: usize,
+    labels: Vec<i16>,
+}
+
+impl Grid {
+    /// How much of the canvas pixel (x, y) was given to frame `i`: of the four cells whose middles are around
+    /// it, those given to `i`, bilinear. So a seam between two cells' frames runs between the cells' middles,
+    /// straight or slanted, not in steps a cell wide.
+    #[inline(always)]
+    fn share(&self, i: usize, x: usize, y: usize) -> f32 {
+        let (fx, fy) = (
+            (x as f64 + 0.5) / self.cell as f64 - 0.5,
+            (y as f64 + 0.5) / self.cell as f64 - 0.5,
+        );
+        let (x0, y0) = (
+            (fx.floor() as i64).clamp(0, self.w as i64 - 1) as usize,
+            (fy.floor() as i64).clamp(0, self.h as i64 - 1) as usize,
+        );
+        let (x1, y1) = ((x0 + 1).min(self.w - 1), (y0 + 1).min(self.h - 1));
+        let (tx, ty) = (
+            (fx - x0 as f64).clamp(0.0, 1.0) as f32,
+            (fy - y0 as f64).clamp(0.0, 1.0) as f32,
+        );
+        let at = |cx: usize, cy: usize| -> f32 {
+            if self.labels[cy * self.w + cx] == i as i16 {
+                1.0
+            } else {
+                0.0
+            }
+        };
+        (at(x0, y0) * (1.0 - tx) + at(x1, y0) * tx) * (1.0 - ty)
+            + (at(x0, y1) * (1.0 - tx) + at(x1, y1) * tx) * ty
+    }
+}
+
+/// `g` with each `block` × `block` pixels averaged into one (what is left over at the right and the bottom is
+/// left out).
+fn averaged(g: &Grey, block: usize) -> Grey {
+    if block <= 1 {
+        return Grey {
+            w: g.w,
+            h: g.h,
+            data: g.data.clone(),
+        };
+    }
+    let (w, h) = ((g.w / block).max(1), (g.h / block).max(1));
+    let data = (0..w * h)
+        .map(|k| {
+            let (bx, by) = (k % w, k / w);
+            let (mut sum, mut n) = (0.0f32, 0.0f32);
+            for y in (by * block..(by + 1) * block).take_while(|y| *y < g.h) {
+                for x in (bx * block..(bx + 1) * block).take_while(|x| *x < g.w) {
+                    sum += g.data[y * g.w + x];
+                    n += 1.0;
+                }
+            }
+            sum / n.max(1.0)
+        })
+        .collect();
+    Grey { w, h, data }
+}
+
 /// Accumulates frames into a multi-band blend.
 pub struct Canvas {
     pub layout: Layout,
@@ -1609,8 +1725,11 @@ pub struct Canvas {
     gains: Vec<f64>,
     sizes: Vec<(usize, usize)>,
     feet: Vec<Option<Footprint>>,
-    /// Per canvas pixel, the frame whose optical axis is nearest; `u16::MAX` for none.
+    /// Per canvas pixel, the frame it comes from: the one whose optical axis is nearest, or the one the seams'
+    /// cut gave it (`cut`); `u16::MAX` for none.
     best: Vec<u16>,
+    /// Per frame, where the seams' cut keeps it out of the blend; empty before `cut`.
+    apart: Vec<Apart>,
     bands: Bands,
 }
 
@@ -1683,10 +1802,33 @@ impl Canvas {
             })
             .collect();
         let (w, h) = (layout.w, layout.h);
-        let mut best = vec![u16::MAX; w * h];
+        let bands = Bands::new(w, h, layout.levels, layout.wrap);
+        let mut canvas = Self {
+            layout,
+            lens,
+            rotations: sol.rotations.clone(),
+            gains: sol.gains.clone(),
+            sizes: sizes.to_vec(),
+            feet,
+            best: vec![u16::MAX; w * h],
+            apart: vec![],
+            bands,
+        };
+        canvas.assign(None);
+        canvas
+    }
+
+    /// Gives each canvas pixel its frame: of those that see it, the one whose optical axis is nearest; or, with
+    /// seams cut on a grid, the one its cells were given, wherever that frame sees the pixel.
+    fn assign(&mut self, grid: Option<&Grid>) {
+        let (w, h) = (self.layout.w, self.layout.h);
+        let (layout, lens, rotations, sizes) =
+            (&self.layout, &self.lens, &self.rotations, &self.sizes);
+        let best = &mut self.best;
+        best.fill(u16::MAX);
         let mut score = vec![f32::MIN; w * h];
-        for (i, f) in feet.iter().enumerate() {
-            let (Some(f), Some(r)) = (f, sol.rotations[i]) else {
+        for (i, f) in self.feet.iter().enumerate() {
+            let (Some(f), Some(r)) = (f, rotations[i]) else {
                 continue;
             };
             let s = Sensor::new(sizes[i].0, sizes[i].1, &lens.optics);
@@ -1705,7 +1847,12 @@ impl Canvas {
                             continue;
                         }
                         let xx = x.rem_euclid(w as isize) as usize;
-                        let v = c[2] as f32;
+                        // The cosine of the angle from the frame's axis, 1 at most: a frame its cells were given
+                        // to comes before any that is merely nearer.
+                        let mut v = c[2] as f32;
+                        if let Some(g) = grid {
+                            v += GIVEN * g.share(i, xx, y);
+                        }
                         if v > sc[xx] {
                             sc[xx] = v;
                             b[xx] = i as u16;
@@ -1713,17 +1860,223 @@ impl Canvas {
                     }
                 });
         }
-        let bands = Bands::new(w, h, layout.levels, layout.wrap);
-        Self {
-            layout,
-            lens,
-            rotations: sol.rotations.clone(),
-            gains: sol.gains.clone(),
-            sizes: sizes.to_vec(),
-            feet,
-            best,
-            bands,
+    }
+
+    /// Cuts the seams where the frames agree, so that what moved between two frames comes whole from one of them
+    /// rather than in pieces from both: call it before the first `add`. The frames are seen through their
+    /// proxies (`inputs`, as the solve saw them, each with its gain and its vignetting flattened) on a grid of at
+    /// most `cells` cells over the canvas, laid one after another and each cut against what is laid
+    /// (`seams::laid`); a frame its cells were given to then takes every pixel of them it sees, a seam running
+    /// straight between the cells' middles, and the blend hides it as it hid the nearest frame's. What it says
+    /// is what was done; `None` when `progress` (told the share done) stops it, the canvas as it was.
+    ///
+    /// The blend spreads each frame's coarse bands far past a seam, and a seam cut around what moved passes
+    /// right beside it: the frame that saw it there would still shade the other's side of the seam. So where a
+    /// frame differs from the frame a cell was given to by more than `APART`, and a cell around, it is kept out
+    /// of the blend (`add`): its picture there is filled from its surroundings, as past its own edges. Not
+    /// in the cells beside its own, so that the filled meets the real clear of the seam.
+    ///
+    /// The grid does not wrap: on a full turn the seams are cut everywhere but across the column where the
+    /// canvas's two edges meet, where the frames on either side are given their cells without regard to each
+    /// other, as by the nearest frame.
+    pub fn cut(
+        &mut self,
+        inputs: &[Input],
+        cells: usize,
+        progress: &(dyn Fn(f64) -> bool + Sync),
+    ) -> Option<String> {
+        let (w, h) = (self.layout.w, self.layout.h);
+        let cell = (((w * h) as f64 / cells.max(1) as f64).sqrt().ceil() as usize).max(1);
+        let (gw, gh) = (w.div_ceil(cell), h.div_ceil(cell));
+        let looks: Vec<Look> = (0..self.feet.len())
+            .into_par_iter()
+            .map(|i| match inputs.get(i) {
+                Some(input) => self.look(i, &input.proxy, cell, gw, gh),
+                None => Look::default(),
+            })
+            .collect();
+        if !progress(0.1) {
+            return None;
         }
+        let (labels, cost, shared) = seams::laid(&looks, gw, gh, progress)?;
+        // Where each frame differs from the frame a cell was given to: where its luminance is outside what that
+        // frame shows in the cell and the cells around it, or that frame's outside what it shows itself. An edge
+        // a fraction of a cell off between the two is inside both, and is not taken for something that moved;
+        // what moved is outside one or the other. Then a cell around, for its rim; but not beside the frame's
+        // own cells, where its picture is left whole so that what it is filled with (smooth) meets what it is
+        // (sharp) clear of the seam.
+        let around = |l: &Look, x: usize, y: usize| -> Option<(f32, f32)> {
+            let (mut low, mut high) = (f32::MAX, f32::MIN);
+            for yy in y.saturating_sub(1)..=(y + 1).min(gh - 1) {
+                for xx in x.saturating_sub(1)..=(x + 1).min(gw - 1) {
+                    if let Some(j) = l.index(xx, yy) {
+                        low = low.min(l.value[j]);
+                        high = high.max(l.value[j]);
+                    }
+                }
+            }
+            (low <= high).then_some((low, high))
+        };
+        let apart: Vec<Apart> = looks
+            .par_iter()
+            .enumerate()
+            .map(|(i, look)| {
+                let (lw, lh) = (look.w, look.h);
+                let beside = |k: usize| {
+                    let (u, v) = (k % lw, k / lw);
+                    (v.saturating_sub(1)..=(v + 1).min(lh - 1)).flat_map(move |b| {
+                        (u.saturating_sub(1)..=(u + 1).min(lw - 1)).map(move |a| b * lw + a)
+                    })
+                };
+                let mut own = vec![false; lw * lh];
+                let differs: Vec<bool> = (0..lw * lh)
+                    .map(|k| {
+                        let (x, y) = (look.x0 + k % lw, look.y0 + k / lw);
+                        let given = labels[y * gw + x];
+                        if look.inner[k] < 0.0 || given < 0 {
+                            return false;
+                        }
+                        if given as usize == i {
+                            own[k] = true;
+                            return false;
+                        }
+                        let other = &looks[given as usize];
+                        let (Some(j), Some(theirs), Some(mine)) =
+                            (other.index(x, y), around(other, x, y), around(look, x, y))
+                        else {
+                            return false;
+                        };
+                        // Outside by `APART`, and by a quarter of what the cells around span besides: the top
+                        // of something smaller than a cell reads higher or lower by where the cells fall on it.
+                        let outside = |v: f32, (low, high): (f32, f32)| {
+                            let slack = APART + 0.25 * (high - low);
+                            v < low - slack || v > high + slack
+                        };
+                        outside(look.value[k], theirs) || outside(other.value[j], mine)
+                    })
+                    .collect();
+                if !differs.iter().any(|d| *d) {
+                    return Apart::default();
+                }
+                let cells = (0..lw * lh)
+                    .map(|k| {
+                        !own[k]
+                            && look.inner[k] >= 0.0
+                            && beside(k).any(|a| differs[a])
+                            && !beside(k).any(|a| own[a])
+                    })
+                    .collect();
+                Apart {
+                    x0: look.x0,
+                    y0: look.y0,
+                    w: lw,
+                    cell,
+                    cells,
+                }
+            })
+            .collect();
+        let kept_out: usize = apart
+            .iter()
+            .map(|a| a.cells.iter().filter(|c| **c).count())
+            .sum();
+        drop(looks);
+        // How many cells went to another frame than the nearest, at their middles.
+        let moved = (0..gw * gh)
+            .filter(|&k| {
+                let (x, y) = (
+                    ((k % gw) * cell + cell / 2).min(w - 1),
+                    ((k / gw) * cell + cell / 2).min(h - 1),
+                );
+                let was = self.best[y * w + x];
+                labels[k] >= 0 && was != u16::MAX && was != labels[k] as u16
+            })
+            .count();
+        self.assign(Some(&Grid {
+            cell,
+            w: gw,
+            h: gh,
+            labels,
+        }));
+        self.apart = apart;
+        Some(format!(
+            "seams cut on a grid of {gw} × {gh} ({cell} px a cell), {shared} cells seen twice or more, cost {:.1}; {moved} cells from another frame than the nearest, {kept_out} of frames kept out of the blend where they differ from the frame given",
+            cost as f64 / 1000.0
+        ))
+    }
+
+    /// Frame `i` as the seams' grid sees it (`seams::Look`): for each cell whose middle it sees, the natural log
+    /// of its luminance in the reference's radiance (its proxy, averaged to about a cell, with its gain and its
+    /// vignetting flattened) and how far in from its edges the cell is.
+    fn look(&self, i: usize, proxy: &Grey, cell: usize, gw: usize, gh: usize) -> Look {
+        let (Some(f), Some(r)) = (self.feet[i], self.rotations[i]) else {
+            return Look::default();
+        };
+        let (lay, lens) = (&self.layout, &self.lens);
+        let across = |v: isize| v.clamp(0, lay.w as isize) as usize;
+        // A frame that reaches past an edge of a full turn is on both sides of the canvas: its cells are looked
+        // for across the whole width.
+        let (x0, x1) = if f.ring || f.x0 < 0 || f.x1 > lay.w as isize {
+            (0, gw)
+        } else {
+            (across(f.x0) / cell, across(f.x1).div_ceil(cell).min(gw))
+        };
+        let (y0, y1) = (f.y0 / cell, f.y1.div_ceil(cell).min(gh));
+        if !(x0 < x1 && y0 < y1) || proxy.w == 0 || proxy.h == 0 {
+            return Look::default();
+        }
+        let (lw, lh) = (x1 - x0, y1 - y0);
+        let s = Sensor::new(self.sizes[i].0, self.sizes[i].1, &lens.optics);
+        // Proxy pixels a frame pixel, and the proxy averaged so that a pixel of it is about a cell at the frame's
+        // middle: a cell is `cell` canvas pixels, and the canvas has `scale` of them where the frame has its
+        // focal length.
+        let per = [proxy.w as f64 / s.w as f64, proxy.h as f64 / s.h as f64];
+        let block = ((cell as f64 * lens.focal * s.half_diag / lay.scale * per[0]).round()
+            as usize)
+            .clamp(1, 32);
+        let small = averaged(proxy, block);
+        let gain = self.gains[i].ln();
+        let half = 0.5 * s.w.min(s.h) as f64;
+        let mut look = Look {
+            x0,
+            y0,
+            w: lw,
+            h: lh,
+            value: vec![0.0; lw * lh],
+            inner: vec![-1.0; lw * lh],
+            detail: vec![0.0; lw * lh],
+        };
+        for v in 0..lh {
+            let py = ((y0 + v) * cell + cell / 2).min(lay.h - 1);
+            for u in 0..lw {
+                let px = ((x0 + u) * cell + cell / 2).min(lay.w - 1);
+                let c = linalg::mulv(&r, lay.direction(px as f64, py as f64));
+                let Some(ug) = lens.project(c, 1) else {
+                    continue;
+                };
+                let p = s.to_pixel(ug);
+                if !s.inside(p, EDGE) {
+                    continue;
+                }
+                let edge = p[0]
+                    .min(s.w as f64 - 1.0 - p[0])
+                    .min(p[1])
+                    .min(s.h as f64 - 1.0 - p[1])
+                    - EDGE;
+                let log2 = sample_grey(
+                    &small,
+                    [
+                        (p[0] + 0.5) * per[0] / block as f64 - 0.5,
+                        (p[1] + 0.5) * per[1] / block as f64 - 0.5,
+                    ],
+                ) as f64;
+                let k = v * lw + u;
+                look.value[k] = (log2 * std::f64::consts::LN_2
+                    + gain
+                    + lens.flatten(ug[0].hypot(ug[1])).ln()) as f32;
+                look.inner[k] = (edge / half).clamp(0.0, 1.0) as f32;
+            }
+        }
+        look
     }
 
     /// Blend frame `i`: three floats a pixel at its full size, sensor orientation, white-balanced as the
@@ -1741,6 +2094,7 @@ impl Canvas {
         let mut alpha = Plane::new(bw, bh, 1);
         let mut mask = Plane::new(bw, bh, 1);
         let best = &self.best;
+        let apart = self.apart.get(i);
         let sample = |p: [f64; 2], ch: usize| -> f32 {
             let x = p[0].clamp(0.0, s.w as f64 - 1.001);
             let y = p[1].clamp(0.0, s.h as f64 - 1.001);
@@ -1769,6 +2123,13 @@ impl Canvas {
                     if !s.inside(pg, EDGE) {
                         continue;
                     }
+                    let xx = cx.rem_euclid(lay.w as isize) as usize;
+                    let mine = best[cy * lay.w + xx] == i as u16;
+                    // Kept out where the seams' cut found it apart from the frame the place was given to: filled
+                    // from its surroundings instead (`blend::fill`), as where it sees nothing.
+                    if !mine && apart.is_some_and(|a| a.at(xx, cy)) {
+                        continue;
+                    }
                     let flat = gain * lens.flatten(ug[0].hypot(ug[1])) as f32;
                     for ch in 0..3 {
                         let p = if ch == 1 {
@@ -1779,8 +2140,7 @@ impl Canvas {
                         v[x * 3 + ch] = sample(p, ch) * flat;
                     }
                     a[x] = 1.0;
-                    let xx = cx.rem_euclid(lay.w as isize) as usize;
-                    if best[cy * lay.w + xx] == i as u16 {
+                    if mine {
                         m[x] = 1.0;
                     }
                 }
@@ -2076,12 +2436,26 @@ mod tests {
         h: usize,
         projection: Projection,
     ) -> (Layout, f64, f64, Vec<bool>) {
+        stitch_error_with(t, w, h, projection, false)
+    }
+
+    /// The same, the seams cut first where `cut`.
+    fn stitch_error_with(
+        t: &Truth,
+        w: usize,
+        h: usize,
+        projection: Projection,
+        cut: bool,
+    ) -> (Layout, f64, f64, Vec<bool>) {
         let (inputs, frames) = inputs(t, w, h);
         let sol = solve(&inputs, &t.lens.optics, None).expect("solved");
         let sizes = vec![(w, h); t.rot.len()];
         let lay = layout(&sol, &sizes, Some(projection), 0.5, 50_000_000, false).unwrap();
         eprintln!("{lay:?}");
         let mut canvas = Canvas::new(&sol, &sizes, lay.clone());
+        if cut {
+            eprintln!("{}", canvas.cut(&inputs, 20_000, &|_| true).expect("cut"));
+        }
         for (i, f) in frames.iter().enumerate() {
             let rgb: Vec<f32> = f.iter().flat_map(|&v| [v, v, v]).collect();
             canvas.add(i, &rgb);
@@ -2131,6 +2505,188 @@ mod tests {
         assert!((y0..y1).all(|y| (x0..x1).all(|x| seen[y * lay.w + x])));
     }
 
+    /// Frames that agree everywhere are the scene as well with their seams cut as with the nearest frame's, and
+    /// what is covered is the same.
+    #[test]
+    fn seams_cut_where_nothing_moved_leave_the_scene_as_it_is() {
+        let (lay, median, p95, seen) =
+            stitch_error_with(&truth(), 720, 480, Projection::Cylindrical, true);
+        assert!(median < 0.01 && p95 < 0.04, "median {median}, p95 {p95}");
+        let (_, _, _, nearest) = stitch_error(&truth(), 720, 480, Projection::Cylindrical);
+        assert!(seen == nearest);
+        assert!(seen.iter().filter(|s| **s).count() > lay.w * lay.h / 2);
+    }
+
+    /// Something that moved: a bright disc one frame saw and the next did not, right where the nearest frame
+    /// changes from the one to the other. By the nearest frame the picture has half of it; with the seams cut it
+    /// comes whole from one frame, and every pixel a frame saw still has one. A cut that is stopped leaves the
+    /// canvas as it was.
+    #[test]
+    fn the_seams_are_cut_around_what_moved() {
+        let t = truth();
+        let (w, h) = (720, 480);
+        let (inputs, mut frames) = inputs(&t, w, h);
+        let sol = solve(&inputs, &t.lens.optics, None).expect("solved");
+        let sizes = vec![(w, h); t.rot.len()];
+        let lay = layout(
+            &sol,
+            &sizes,
+            Some(Projection::Cylindrical),
+            0.5,
+            50_000_000,
+            false,
+        )
+        .unwrap();
+        let nearest = Canvas::new(&sol, &sizes, lay.clone());
+        // Where the nearest frame changes between frames 1 and 2, in the middle row.
+        let y = lay.h / 2;
+        let x = (1..lay.w)
+            .find(|&x| {
+                let (a, b) = (nearest.best[y * lay.w + x - 1], nearest.best[y * lay.w + x]);
+                (a, b) == (1, 2) || (a, b) == (2, 1)
+            })
+            .expect("frames 1 and 2 meet in the middle row");
+        let middle = lay.direction(x as f64, y as f64);
+        let radius = 2f64.to_radians();
+        // Frame 1 alone saw the disc.
+        let s = Sensor::new(w, h, &sol.lens.optics);
+        let back = linalg::transpose(&sol.rotations[1].unwrap());
+        let mut painted = 0;
+        for (k, value) in frames[1].iter_mut().enumerate() {
+            let d = linalg::mulv(
+                &back,
+                sol.lens.ray(s.to_unit([(k % w) as f64, (k / w) as f64])),
+            );
+            if linalg::dot(d, middle) > radius.cos() {
+                *value = 0.9 * t.exposure[1] as f32;
+                painted += 1;
+            }
+        }
+        assert!(painted > 200, "{painted}");
+        let moved: Vec<Input> = frames
+            .iter()
+            .enumerate()
+            .map(|(i, f)| Input {
+                w,
+                h,
+                proxy: Grey::log_luminance(w, h, f.iter().copied()),
+                up: [0.0, -1.0],
+                light: t.exposure[i],
+                ceiling: 0.6,
+            })
+            .collect();
+        let mut cut = Canvas::new(&sol, &sizes, lay.clone());
+        let note = cut.cut(&moved, 20_000, &|_| true).expect("cut");
+        eprintln!("{note}");
+        assert!(note.starts_with("seams cut on a grid of "), "{note}");
+        // The frames the disc's pixels come from, out to `share` of its radius.
+        let within = |c: &Canvas, share: f64| -> std::collections::BTreeMap<u16, usize> {
+            let mut frames = std::collections::BTreeMap::new();
+            for (k, frame) in c.best.iter().enumerate() {
+                let d = lay.direction((k % lay.w) as f64, (k / lay.w) as f64);
+                if linalg::dot(d, middle) > (share * radius).cos() {
+                    *frames.entry(*frame).or_insert(0) += 1;
+                }
+            }
+            frames
+        };
+        let (before, after) = (within(&nearest, 0.75), within(&cut, 0.75));
+        eprintln!("the disc's pixels by frame: nearest {before:?}, cut {after:?}");
+        assert!(
+            before.len() == 2 && before.values().all(|n| *n > 20),
+            "the nearest frame's seam goes through it: {before:?}"
+        );
+        assert!(after.len() == 1, "it comes whole from one frame: {after:?}");
+        assert!(
+            nearest
+                .best
+                .iter()
+                .zip(&cut.best)
+                .all(|(a, b)| (*a == u16::MAX) == (*b == u16::MAX)),
+            "what a frame saw still has one"
+        );
+        // And in the picture: within it every pixel is the disc, or none is.
+        let picture = |mut c: Canvas| -> Vec<f32> {
+            for (i, f) in frames.iter().enumerate() {
+                let rgb: Vec<f32> = f.iter().flat_map(|&v| [v, v, v]).collect();
+                c.add(i, &rgb);
+            }
+            c.finish().0
+        };
+        let bright = |img: &[f32]| -> (usize, usize) {
+            let (mut lit, mut all) = (0, 0);
+            for k in 0..lay.w * lay.h {
+                let d = lay.direction((k % lay.w) as f64, (k / lay.w) as f64);
+                if linalg::dot(d, middle) > (0.6 * radius).cos() {
+                    all += 1;
+                    // The disc is 0.9 in frame 1's exposure, brighter than anything of the scene (0.83 at most).
+                    if img[k * 3 + 1] as f64 > 0.86 * t.exposure[sol.reference] {
+                        lit += 1;
+                    }
+                }
+            }
+            (lit, all)
+        };
+        let stopped = {
+            let mut c = Canvas::new(&sol, &sizes, lay.clone());
+            assert!(c.cut(&moved, 20_000, &|_| false).is_none());
+            assert!(c.best == nearest.best, "stopped, it is as it was");
+            c
+        };
+        // The seams cut, but the frame that saw the disc left in the blend beside it: what `apart` is for.
+        let shading = {
+            let mut c = Canvas::new(&sol, &sizes, lay.clone());
+            c.cut(&moved, 20_000, &|_| true).expect("cut");
+            assert!(c.apart.iter().any(|a| a.cells.iter().any(|c| *c)));
+            c.apart.clear();
+            c
+        };
+        let (by_nearest, by_cut, by_shading) = (picture(stopped), picture(cut), picture(shading));
+        let (half, all) = bright(&by_nearest);
+        let (whole, _) = bright(&by_cut);
+        eprintln!(
+            "of {all} pixels in the disc, lit: {half} by the nearest frame, {whole} with the seams cut"
+        );
+        // By the nearest frame a piece of it is there (dimmed: the blend spreads the dark half into it).
+        assert!(half > all / 20 && half < all * 4 / 5, "{half} of {all}");
+        assert_eq!(
+            whole, 0,
+            "the frame that did not see it was given the place"
+        );
+        // And little of it shades the place: there and a radius around, the picture is nearer the scene without
+        // the disc than when the frame that saw it is left in the blend. (What is left: that frame, filled from
+        // around the disc, does not know what was behind it.)
+        let q = linalg::mul(&linalg::transpose(&t.rot[0]), &sol.rotations[0].unwrap());
+        let off = |img: &[f32]| -> f64 {
+            let (mut sum, mut n) = (0.0, 0.0);
+            for k in 0..lay.w * lay.h {
+                let (x, y) = ((k % lay.w) as f64, (k / lay.w) as f64);
+                if linalg::dot(lay.direction(x, y), middle) < (2.0 * radius).cos() {
+                    continue;
+                }
+                let at =
+                    |dx: f64, dy: f64| radiance(linalg::mulv(&q, lay.direction(x + dx, y + dy)));
+                let v = at(0.0, 0.0);
+                if [(-2.0, 0.0), (2.0, 0.0), (0.0, -2.0), (0.0, 2.0)]
+                    .iter()
+                    .any(|&(a, b)| (at(a, b) - v).abs() > 1e-6)
+                {
+                    continue;
+                }
+                sum += (img[k * 3 + 1] as f64 / (v as f64 * t.exposure[sol.reference]) - 1.0).abs();
+                n += 1.0;
+            }
+            sum / n
+        };
+        let (shaded, clean) = (off(&by_shading), off(&by_cut));
+        eprintln!(
+            "about the disc, off the scene without it: {clean:.4}; {shaded:.4} with the frame that saw it left in the blend; {:.4} by the nearest frame",
+            off(&by_nearest)
+        );
+        assert!(clean < 0.025, "{clean}");
+        assert!(shaded > 1.5 * clean, "{shaded} against {clean}");
+    }
+
     /// Eight frames round a full turn close into a ring: the canvas wraps, and the seam where its edges meet
     /// is as good as the rest.
     #[test]
@@ -2153,6 +2709,24 @@ mod tests {
         assert_eq!(sphere.projection, Projection::Spherical);
         assert!(sphere.wrap && sphere.w == 2 * sphere.h, "{sphere:?}");
         assert!((sphere.origin[1] + std::f64::consts::FRAC_PI_2).abs() < 1e-9);
+        // A full turn's seams are cut too, and the picture is as good; what is covered is the same.
+        let (cut, median, p95, covered) =
+            stitch_error_with(&t, 480, 320, Projection::Spherical, true);
+        assert!(cut.wrap && (cut.w, cut.h) == (lay.w, lay.h));
+        assert!(median < 0.01 && p95 < 0.05, "median {median}, p95 {p95}");
+        assert!(covered == seen);
+        // Frames reach across the join: both sides of it are given a frame, as before the cut.
+        let mut ring = Canvas::new(&sol, &[(480, 320); 8], lay.clone());
+        let before = ring.best.clone();
+        let note = ring.cut(&inputs, 20_000, &|_| true).unwrap();
+        assert!(note.starts_with("seams cut on a grid of "), "{note}");
+        assert!(ring.best != before);
+        for x in [0, lay.w - 1] {
+            assert!(
+                (0..lay.h).all(|y| (ring.best[y * lay.w + x] == u16::MAX)
+                    == (before[y * lay.w + x] == u16::MAX))
+            );
+        }
     }
 
     /// The device's world (z up) to the tests' (y down): x the same, the device's y ahead.

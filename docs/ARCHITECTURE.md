@@ -38,7 +38,9 @@ tonality-devtools     tonality-dev: parity fixtures, ingest/develop of one file,
                      stock checks (module `film`), and the merges (feature `merge`)
 tonality-merge        aligning frames, HDR merge, panoramas, HDRIs, focus stacks, a burst merged on the mosaic, and a
                      panorama as Tonalité for iPhone packages it (`package`, `pano::Priors`, and `places` for its
-                     frames that hold no corner); tools only, through tonality-dev
+                     frames that hold no corner; `stitch`, the phone's own merge written again and held to the
+                     phone's `contract/phone/panorama-merge.json`, with the editor's ingest and DNG writer behind
+                     the feature `editor`); tools only, through tonality-dev
 tonality-camfit       measures each camera's own rendering from the JPEGs inside its RAW files (a study tool)
 
 tonality-ml           the models program (module `masks`): the GPU device, the socket protocol, preprocessing,
@@ -115,6 +117,7 @@ ranged, painted and edged by the brush passes before develop samples them.
 | What's stored in the sidecar | `crates/xmp` — it serializes `EditParams` generically, field names in PascalCase |
 | Edit history and versions | `crates/xmp/src/history.rs`, `web/src/lib/ui/HistoryPanel.svelte` |
 | Export and versions | `crates/api/src/export.rs`, `crates/worker/src/export.rs` |
+| A rectangle of a photo developed as export develops the whole: the loupe's tile, and the export in tiles of a picture larger than a texture | `crates/worker/src/regions.rs`, `Reader::region` in `crates/raw/src/linear_dng.rs`, `RetouchPass::spot` in `crates/engine/src/retouch.rs` |
 | The editor's tools: names, groups, order, module, glossary terms | `web/src/lib/editor/catalog.ts` (plain data: the app, the smoke scripts and the tests read it) |
 | A tool's controls | `web/src/lib/tools/<id>/Panel.svelte`, which wires `web/src/lib/ui/sections/*` (and a module's components) to the editor; `web/src/lib/tools/registry.ts` loads them and filters by what the server offers |
 | The editor's behaviour: develop, view, geometry, brush, pickers, gestures, keys | `web/src/lib/editor/editor.svelte.ts` (`createEditor`), with its pure parts beside it, each tested in `web/scripts/editor.test.mjs`: `viewport.ts`, `keys.ts`, `save-status.ts`, `retouch.ts`, `photo-info.ts` |
@@ -190,8 +193,9 @@ The global Saturation slider (PR #4: one commit for the core, one for the UI) is
   phone, through a tunnel to `./dev/serve`, since Safari's WebGPU needs HTTPS. The page posts its renders as a run
   under `<state>/parity/<run>/`. Then `tonality-dev parity compare web/static/parity testdata/parity-out <run dir>`
   checks them against this machine's native renders (run `parity native` first if the fixtures changed).
-- **Before pushing, run what CI runs** (`.github/workflows/ci.yml`). CI itself runs only on a release tag (`v*`) or
-  by hand, so that Actions minutes go to major releases: an ordinary push is checked here or not at all. `check` and
+- **Before pushing, run what CI runs:** `./dev/run ./dev/ci-checks` (docs/CI.md), every step or some (`--list`). The
+  owner's Beelink runs the same on every pushed branch head and posts `beelink/checks`; GitHub's own CI stays off (its
+  free minutes), so never start it. `check` and
   `test` passing is *not* the gate; Clippy is, with warnings denied:
 
   ```bash

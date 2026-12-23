@@ -35,7 +35,9 @@ pub struct RgbaF32 {
     pub data: Vec<f32>,
 }
 
-pub(crate) fn area_weights(src: u32, dst: u32) -> Vec<Vec<(usize, f32)>> {
+/// The area filter's weights from `src` pixels down to `dst`: for each output pixel, the source pixels it covers
+/// and the share of it each is.
+pub fn area_weights(src: u32, dst: u32) -> Vec<Vec<(usize, f32)>> {
     let scale = src as f64 / dst as f64;
     (0..dst)
         .map(|d| {

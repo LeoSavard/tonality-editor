@@ -25,11 +25,30 @@
 //! `tonality-dev align <raw> <raw>…`       each consecutive pair aligned, with inliers, overlap and motion
 //! `tonality-dev hdr <out.dng> <raw>…`     a bracket merged into one linear DNG
 //! `tonality-dev pano <out.dng> <raw>… [--projection rectilinear|cylindrical|spherical] [--scale s]
-//!                  [--no-crop] [--lensfun <dir>] [--png <out.png>]`  frames stitched into one linear DNG
-//! `tonality-dev pano-package <out.dng> <folder> [--bursts] [--no-motion] [--projection …] [--scale s]
-//!                  [--no-crop] [--png <out.png>]`  a panorama packaged by Tonalité for iPhone, carried on from
-//!                                        its folder: its frames (with `--bursts`, the sensor's own, merged
-//!                                        here), placed with the phone's motion, stitched into one linear DNG
+//!                  [--no-crop] [--nearest] [--lensfun <dir>] [--png <out.png>]`  frames stitched into one linear
+//!                                        DNG, the seams cut around what moved (`--nearest`: each direction
+//!                                        from the frame nearest it, as before the cut, to compare)
+//! `tonality-dev pano-package <out.dng> <folder> [--solve] [--decided <merge.json>] [--no-tones] [--no-seams]
+//!                  [--no-adjust] [--max-pixels n] [--max-edge n] [--larger] [--solution <out.json>]
+//!                  [--pictures <dir>] [--keep-pictures <dir>] [--png <out.png>]`
+//!                                        a panorama packaged by Tonalité for iPhone, into one linear DNG: drawn
+//!                                        as the phone's merge decided where its folder says (`merge.json`, or
+//!                                        the file `--decided` names), else merged here as the phone itself
+//!                                        merges it (`--solve`: here whatever the folder says); `--solution`
+//!                                        writes what was decided, `--pictures` merges frames the phone
+//!                                        developed and `--keep-pictures` keeps those developed here;
+//!                                        `--larger` draws what was decided at the frames' own scale, or as
+//!                                        near it as `--max-edge` allows (the editor's 16384 when not given)
+//!                                        (docs/research/multi-frame-and-denoise.md, "The phone's own merge, here")
+//! `tonality-dev pano-package <out.dng> <folder> --way phone|larger|server`  the same package as a server's
+//!                                        job merges it, one of its three ways (`tonality_merge::ways`): the
+//!                                        phone's picture, the same larger, or the server's own solve; says
+//!                                        first what each would make and need
+//! `tonality-dev pano-package <out.dng> <folder> --own [--bursts] [--no-motion] [--projection …] [--scale s]
+//!                  [--max-edge n] [--no-crop] [--nearest] [--png <out.png>]`  the same package by the server's own solve: its frames
+//!                                        (with `--bursts`, the sensor's own, merged here), placed with the
+//!                                        phone's motion, stitched as `pano` does
+//! `tonality-dev same <a.dng> <b.dng>`    how far two linear DNGs' pictures are from each other
 //! `tonality-dev hdri <out.exr|out.hdr> <raw>… [--brackets n] [--space rec709|rec2020|acescg] [--half]
 //!                  [--absolute] [--scale s] [--lensfun <dir>] [--png <out.png>]`  brackets merged per
 //!                                        direction, stitched onto the whole sphere
@@ -38,6 +57,8 @@
 #[cfg(feature = "merge")]
 mod merge;
 mod parity;
+#[cfg(feature = "merge")]
+mod phone_merge;
 #[cfg(feature = "film")]
 mod stock;
 
@@ -156,6 +177,8 @@ fn main() -> Result<()> {
         ["pano-package", out, args @ ..] if !args.is_empty() => {
             merge::pano_package(out.as_ref(), args)
         }
+        #[cfg(feature = "merge")]
+        ["same", a, b] => phone_merge::same(a.as_ref(), b.as_ref()),
         #[cfg(feature = "merge")]
         ["hdri", out, args @ ..] if !args.is_empty() => merge::hdri(out.as_ref(), args),
         #[cfg(feature = "merge")]

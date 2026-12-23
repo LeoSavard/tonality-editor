@@ -837,6 +837,9 @@ pub async fn capabilities(
         // Library mode's routes beyond the browser's (`originals`), under the `library` grant: a photo's own file
         // (`…/assets/{key}/original`) and what LibRaw unpacked of it (`…/assets/{key}/mosaic`, docs/DEVICES.md).
         "library": { "originals": true, "mosaic": true },
+        // The phone's panoramas (modules `video` with this one, `panoramas`): `receive` a package sent through
+        // `/api/device/push`, `merge` whether this server merges it; absent without them.
+        "panoramas": panoramas_capabilities(&app).await,
     }))
     .into_response()
 }
@@ -848,6 +851,16 @@ fn video_capabilities(app: &App) -> serde_json::Value {
 
 #[cfg(not(feature = "video"))]
 fn video_capabilities(_app: &App) -> serde_json::Value {
+    serde_json::Value::Null
+}
+
+#[cfg(feature = "video")]
+async fn panoramas_capabilities(app: &App) -> serde_json::Value {
+    crate::panoramas::capabilities(app).await
+}
+
+#[cfg(not(feature = "video"))]
+async fn panoramas_capabilities(_app: &App) -> serde_json::Value {
     serde_json::Value::Null
 }
 
@@ -1080,6 +1093,67 @@ pub(crate) mod tests {
         }
         assert_eq!(found, Some(videos.join(&filed)), "{name}");
         assert!(footage::picture(&app, &"0".repeat(40)).await.is_none());
+    }
+
+    /// Send footage from a device (the phone's panoramas) files into the library: only with the library open to it.
+    #[cfg(feature = "video")]
+    #[tokio::test]
+    async fn pushing_is_the_librarys() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = app(tmp.path());
+        let routes = routes(&app);
+        let code = code(&routes).await;
+        let v = json(paired(&routes, &code).await).await;
+        let (token, id) = (
+            v["token"].as_str().unwrap().to_string(),
+            v["deviceId"].as_str().unwrap().to_string(),
+        );
+        let asks = [
+            ("POST", "/api/device/push/plan"),
+            ("POST", "/api/device/push/uploads"),
+            ("GET", "/api/device/push/uploads/nothing"),
+        ];
+        for (method, uri) in &asks {
+            let resp = routes
+                .clone()
+                .oneshot(request(
+                    method,
+                    uri,
+                    Some(&token),
+                    Some(serde_json::json!({})),
+                ))
+                .await
+                .unwrap();
+            assert_eq!(
+                resp.status(),
+                StatusCode::FORBIDDEN,
+                "{method} {uri} before the library is open"
+            );
+        }
+        let open = request(
+            "PUT",
+            &format!("/api/devices/{id}/grants"),
+            None,
+            Some(serde_json::json!({ "library": true })),
+        );
+        routes.clone().oneshot(open).await.unwrap();
+        for (method, uri) in &asks {
+            let resp = routes
+                .clone()
+                .oneshot(request(
+                    method,
+                    uri,
+                    Some(&token),
+                    Some(serde_json::json!({})),
+                ))
+                .await
+                .unwrap();
+            assert_ne!(
+                resp.status(),
+                StatusCode::FORBIDDEN,
+                "{method} {uri} once the library is open"
+            );
+        }
     }
 
     /// A photo's model masks are open to the phone only with the library, as the rest of it is.

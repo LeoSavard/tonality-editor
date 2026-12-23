@@ -1,0 +1,45 @@
+{
+  "day": "2026-12-20",
+  "files": [
+    {
+      "name": "001-main-b01.dng",
+      "size": 16
+    },
+    {
+      "name": "001-main-b02.dng",
+      "size": 16
+    },
+    {
+      "name": "001-main-b03.dng",
+      "size": 16
+    },
+    {
+      "name": "001-main.dng",
+      "size": 12
+    },
+    {
+      "name": "002-main.dng",
+      "size": 12
+    },
+    {
+      "name": "motion.csv",
+      "size": 10
+    },
+    {
+      "name": "panorama.json",
+      "size": 3867
+    }
+  ],
+  "id": "pano-20261220-101010",
+  "merge": "later",
+  "missing": [],
+  "owner": "<varies>",
+  "progress": 0.0,
+  "state": "ready",
+  "ways": [
+    {
+      "state": "offered",
+      "way": "phone"
+    }
+  ]
+}
