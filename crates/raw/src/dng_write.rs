@@ -627,6 +627,8 @@ mod tests {
                 bottom: 0.95
             })
         );
+        // Told from the file's start alone, for a route that has not opened the photo.
+        assert!(crate::linear_dng::asks_for_a_crop(&path));
         let raw = crate::RawFile::open(&path).expect("LibRaw opens it");
         assert_eq!((raw.info().width, raw.info().height), (w, h));
         // A rectangle that is not inside the picture, or none: nothing is said.
@@ -638,6 +640,7 @@ mod tests {
             write_with(&path, w, h, &rgb, &meta, &notes).unwrap();
             let info = crate::linear_dng::info(&path, &Default::default()).unwrap();
             assert_eq!(info.user_crop, None, "{crop:?}");
+            assert!(!crate::linear_dng::asks_for_a_crop(&path), "{crop:?}");
         }
     }
 

@@ -1297,7 +1297,7 @@ sent, what was already here, and what was refused and why.
   **Panoramas here** (`Panoramas.svelte`, under the plan; the newest six packages of whoever asks) offers more
   from the same frames, each a photo of its own beside the first: **The same picture, larger** (the phone's merge
   drawn from the frames at their own size, with its size and how many times the phone's), **This server's own
-  merge** (matched again here, its seams cut around what moved and blended across, cut to a rectangle; it says
+  merge** (matched again here, its seams cut around what moved and blended across; it says
   that it is another picture, to compare with the phone's, and that it takes several times the memory and the
   time; flat, its lines kept straight, wherever the phone's is) and, for a wide capture the phone drew flat,
   **This server's own merge, on a cylinder** (it says that it takes less memory and is a smaller file, and that

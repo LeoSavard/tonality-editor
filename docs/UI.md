@@ -322,7 +322,8 @@ owner's call, and until then neither side changes to match the other.
   which rectangle its frames fill. On both, a merge never edited opens cropped to it; *Crop and straighten* shows
   all of the picture with the crop on it; its *Reset* gives the rest back and stays so. Nothing new on screen and
   no new words. The web keeps the starting crop unsaved until a change or an export; the phone makes it the first
-  version of a file it holds itself (PEER.md, S-52).
+  version of a file it holds itself (PEER.md, S-52). Every merge does so, this server's own included, and a merge
+  never opened is cropped the same in a library's tiles and in an export of it (S-54).
 
 ### Merging photos (the phone first, 2026-12-17; the web when it offers merges, ROADMAP item 9)
 

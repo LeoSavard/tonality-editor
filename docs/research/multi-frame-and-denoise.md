@@ -415,7 +415,8 @@ too (`pano::Canvas::cut`), before any frame is blended and from what the solve a
   by luminance alone: something that moved and is as bright as what is behind it is not seen to have moved.
 
 **Where the two still differ to the eye.** `server` is another picture, not the phone's made finer: its frames are
-matched and placed again (other framing, by a few pixels to a few tens), it is cut to a rectangle, and its seams
+matched and placed again (other framing, by a few pixels to a few tens), it was cut to a rectangle (it keeps
+all of its picture since `own-merge-whole`, below), and its seams
 are hidden by a blend across them in every band where the phone's are softened over a cell. Which of the two is
 the better picture is the owner's to judge by eye, on the three files a package gives. The owner, 2026-12-23, of
 three captures merged both ways: "I prefer the server's implementation with the crop already done. I wonder if it
@@ -471,7 +472,19 @@ heights with a stack, the well-known method; a few bytes a column, one pass), an
 `DefaultUserCrop`. Measured: 59 % of that picture (21,128 × 11,759 of 25,629 × 16,308) and 82 % of the 10-frame
 one, with no time added (21 s before and after). The largest rectangle, not the frames' bounding box cut at some
 share seen: any black inside the starting crop would be the first thing the eye lands on. The editor's part is in
-DESIGN.md, §15, "The crop a file asks for". This server's own merge cuts its picture itself and writes no tag.
+DESIGN.md, §15, "The crop a file asks for". This server's own merge cut its picture itself and wrote no tag,
+until the next paragraph.
+
+**The own merge, whole (2026-12-23, branch `own-merge-whole`).** The owner agreed that this server's own merge
+keep all of its picture too. It draws the whole canvas before anything is cut, so nothing more is held or
+computed; the cut only made a second copy, which is gone. What it costs is the file and what an editor opens: on
+a cylinder the canvas is 1.01 to 1.25 times the whole part (the widest capture: 509 MB where 460), but flat, the
+default since `flat-by-default`, the corners of a wide view stretch away from the frames and the canvas is 1.9
+times the whole part there (28,672 × 17,280 for 22,464 × 11,736; 717 MB where 581, the black rim compressing to
+little). Under 600 million pixels still, the layout's limit, which a wider flat capture would pass: such a
+picture is now made smaller instead of refused. With every merge saying where it is whole, a photo never edited
+is also drawn so where nobody opened it (a library's tile, an export): the routes tell the worker the edit is
+nobody's, and the worker, which has the file, adds its crop.
 
 **The merged file** is written as the phone writes its own (`stitch::editor::write`): half floats (rounded to the
 nearest, as the phone's writer does) in linear Rec. 2020 (D65), `ColorMatrix1` Rec. 2020's and the neutral 1, 1, 1,

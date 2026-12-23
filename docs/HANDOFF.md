@@ -34,6 +34,10 @@ machine without a GPU encoder catches the contract's machine-dependent values (b
 2026-12-22).
 
 **Landed since 2026-12-21** (newest first; PEER.md has the details the phone needs):
+- **The server's own merge keeps all of its picture, and a photo never edited is drawn cropped as its file asks**
+  (branch `own-merge-whole`, stacked on `flat-by-default`, not merged; PEER S-54; "The server's own merge, whole",
+  below): `server` and `cylinder` cut nothing and say where the picture is whole, as `phone` and `larger` do; a
+  library's tile and an export of a photo never opened follow that crop.
 - **Flat is the server's own merge's default; the cylinder is the way to ask for** (branch `flat-by-default`,
   stacked on `merge-crop`, not merged; PEER S-53; "Flat by default", below): `straight-lines-option` had it the
   other way round, which the owner corrected. `server` keeps straight lines straight wherever the phone's merge
@@ -150,6 +154,55 @@ phone's side is its branch of the same name (tonalite-ios, docs/PANORAMA.md, "Th
 - **Waiting on the owner:** whether the software renderer's ingest of clipped highlights is looked at (the research
   section, "What is not known", 3).
 
+## The server's own merge, whole (2026-12-23), branch `own-merge-whole`
+
+Stacked on `flat-by-default`; not merged, no pull request. `merge-crop` (two sections down) left two things: this
+server's own merge still cut its picture for good, and the tile of a merge never edited showed all of it, black
+rim included. Asked whether the own merge should keep all of its picture too, with tiles and exports of a photo
+never edited following the file's crop, the owner, 2026-12-23: "I agree with your suggestion".
+
+- **The own merge cuts nothing** (`own::Rim::Kept`, the default of `own::Shape`): the picture is the whole
+  canvas, and its file says where it is whole (`DefaultUserCrop`, the rectangle it was cut to before, found the
+  same way). `tonality-dev pano` and `pano-package --own` take the same default; `--cut` cuts as before and
+  `--no-crop` keeps all and says nothing. The picture is no longer copied before it is written, where the cut
+  made a second one.
+- **A picture of more than 600 million pixels is made smaller, not refused** (`own::stitch`, `MOST_PIXELS`). The
+  layout refused one outright, which only a capture far larger than any here met while the default was a
+  cylinder; a wide capture drawn flat is several times its frames.
+- **A photo never edited is drawn as the editor opens it, where its file asks for a crop.** The worker's
+  `/v1/preview` and `/v1/render` take `unedited`, and `export::Rendering::starting` adds the file's crop to an
+  edit without geometry. The routes say it where the stored edit is the default one and not a virtual copy's:
+  both tile routes (`render_thumb`) and an export (`export::create`). The crop alone: the lens correction and the
+  camera's exposure stay the editor's to show and save, so a tile is otherwise as it was.
+- **Immich's own thumbnail is not taken for such a file** (module `immich`): the tile routes read the start of a
+  DNG never edited (`linear_dng::asks_for_a_crop`, off the routes' threads) and render it here when it asks for a
+  crop. Other files keep Immich's thumbnail.
+- **Measured** on the NVIDIA card. The 44-frame capture, `server`: 28,672 × 17,280 in 61 s with 24.5 GB held, a
+  file of 717 MB (22,464 × 11,736 and 581 MB when cut: the same memory, the same time, a quarter more file; its
+  whole part is 53 % of the picture). `cylinder`: 20,864 × 12,160, 509 MB (460 cut). The 17-frame one 16,384 ×
+  12,800, 402 MB (326); the 10-frame one 13,184 × 8,448, 243 MB (225), its whole part 12,248 × 7,208. **The owner
+  was told "a file about 10 % larger", measured on the cylinder before `flat-by-default`: drawn flat it is 8 to 23
+  %, and the picture the editor opens is up to 1.9 times the pixels.**
+- **Checks run:** the merge crate's tests, `tonality-raw`'s writer test (the tag told from the file's start), the
+  worker's `a_file_that_says_where_it_is_whole_starts_cropped_to_it` (an export of the default edit said to be
+  nobody's is the cropped picture to the value; said outright, all of it stays all of it), the routes'
+  `a_tile_of_a_photo_never_edited_says_so`. `./dev/ci-checks` whole on the software renderer: ten steps passed
+  and `test-full` ended once in a segmentation fault inside the worker's tests, with no test failed (the crash
+  seen once before on this renderer, 2026-12-23, before these branches); run again three times, it passed each
+  time. In a browser,
+  against a dev server of this branch on the NVIDIA card, the 10-frame and the 44-frame captures sent from Send
+  footage: the ways in order (`phone`, `server`, `cylinder`, `larger` for the wide one, 29 and 18 GB said),
+  `server` made (495 million pixels in 73 s for the wide one); never opened, its tile by both routes and a JPEG
+  export of it cropped to the whole part (the export of the large one in tiles, 20 s); opened, cropped and
+  nothing saved; the crop tool showing the ragged picture; Reset, then the tile all of the picture.
+- **Not checked, and what it leaves:** (1) module `immich` with an Immich that has the file (the test server has
+  none: the check of the file's start ran, the thumbnail it stands in for did not). (2) A tile of a photo with a
+  crop is drawn from a proxy of 2,048 pixels and comes back about 1,700 wide where 256 were asked for: so for any
+  cropped photo before this, and now for a merge never opened (`preview`'s sizes). (3) A photo on a video
+  timeline, and the phone's own renders of a server's photo, are as `merge-crop` left them. (4) A browser with
+  WebGPU on a real display.
+- **For the phone:** PEER S-54. Nothing to change there: it reads `info.userCrop` already (its P-53).
+
 ## Flat by default (2026-12-23), branch `flat-by-default`
 
 Stacked on `merge-crop`; not merged, no pull request. `straight-lines-option` (two sections down) read the owner's
@@ -231,9 +284,10 @@ suggestion, the owner, 2026-12-23: "Go with your suggestion, also implement this
   the software renderer. In a browser, against a dev server of this branch on the NVIDIA card: a 10-frame
   package sent from Send footage and merged, opened cropped with nothing saved; the crop tool showing the whole
   picture; Reset saved as a version with the identity geometry; the page loaded again showing the whole picture.
-- **Not checked, and what it leaves:** (1) **a tile in the library, and the proxy a phone asks for, of a merge
-  never edited show all of the picture**, rim and all, until its first save: they render `EditParams::default()`,
-  as they do before the file's lens correction is saved. (2) History's *Original* is all of the picture; opened
+- **Not checked, and what it leaves** ((1) and (5) are done since, on `own-merge-whole`, above): (1) **a tile in
+  the library, and the proxy a phone asks for, of a merge never edited show all of the picture**, rim and all,
+  until its first save: they render `EditParams::default()`, as they do before the file's lens correction is
+  saved. (2) History's *Original* is all of the picture; opened
   and the page loaded again, the photo counts as never edited and opens cropped. (3) A look pasted with its crop
   from a photo with none can bring the starting crop back the same way. (4) A still on a video timeline does not
   apply geometry, so `unedited`'s crop does nothing there. (5) This server's own merge (`server`, `straight`) is

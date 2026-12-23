@@ -429,7 +429,8 @@ impl Shape {
             }
             "--scale" => self.shape.scale = value()?.parse()?,
             "--max-edge" => self.shape.max_edge = value()?.parse()?,
-            "--no-crop" => self.shape.crop = false,
+            "--no-crop" => self.shape.rim = tonality_merge::own::Rim::Unsaid,
+            "--cut" => self.shape.rim = tonality_merge::own::Rim::Cut,
             "--nearest" => self.shape.cut = false,
             "--png" => self.png = Some(std::path::PathBuf::from(value()?)),
             _ => return Ok(false),
@@ -583,7 +584,7 @@ pub fn pano_package(out: &std::path::Path, args: &[&str]) -> Result<()> {
             };
             match a {
                 a if options.option(a, &mut value)? => {}
-                "--bursts" | "--no-motion" | "--projection" | "--scale" | "--no-crop"
+                "--bursts" | "--no-motion" | "--projection" | "--scale" | "--no-crop" | "--cut"
                 | "--nearest" => bail!(
                     "{a} is the server's own solve's: with --own. Without it a package is merged as the phone \
                      merges it, which takes --no-tones, --no-seams, --no-adjust and --max-pixels"

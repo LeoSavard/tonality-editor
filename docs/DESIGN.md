@@ -1571,7 +1571,10 @@ never edited opens with it as its `sc:Geometry`'s crop, shown in the editor and 
 before an export, as the file's lens correction is. It is a crop like any other from there: the crop tool shows
 the rest of the picture and its Reset gives it back. For such a photo Reset stores an identity `sc:Geometry`
 rather than none: an edit equal to the original is not a version, and with none the photo would count as never
-edited and open cropped again. An absent `sc:Geometry` still means none wherever a stored edit is rendered.
+edited and open cropped again. An absent `sc:Geometry` still means none wherever a stored edit is rendered, with
+one exception: a photo never edited, drawn without being opened (its tile in a library, an export of it), is
+drawn with the file's crop, as the editor would open it. The routes say so to the worker (`unedited`), which has
+the file; a stored edit, or all of the picture said outright, is drawn as it stands.
 
 **Defringe.** Lateral CA is the lens profile's job; what it leaves is longitudinal CA — the lens focusing blue-violet and green at a different distance from the rest, so a high-contrast edge in front of or behind the focal plane carries a purple or green rim. No profile models it, because it depends on the focus distance and the edge's own defocus. Defringe (`EditParams.defringe`, Lens → Defringe) takes the colour out of such rims and only such rims:
 

@@ -41,9 +41,10 @@ pub enum Way {
     /// The phone's picture, larger: the same decisions at the frames' own scale, or as near it as the limits allow
     /// (`Decided::larger`). Only for a package the phone merged, smaller than that.
     Larger,
-    /// This server's own solve (`pano`, through `own`): its own matching, its bands blended across the seams, cut
-    /// to a rectangle, in the camera's own colour. Another picture, and several times the memory. Flat, its
-    /// straight lines straight, wherever the phone's is (`own::Lines::Straight`).
+    /// This server's own solve (`pano`, through `own`): its own matching, its bands blended across the seams, in
+    /// the camera's own colour. Another picture, and several times the memory. Flat, its straight lines
+    /// straight, wherever the phone's is (`own::Lines::Straight`); all of its picture kept, its file saying
+    /// where it is whole (`own::Rim::Kept`).
     Server,
     /// The server's own solve on a cylinder, as it lays a capture over 100° across or up by itself, where
     /// `Server` draws it flat: lines other than verticals bow, for less memory and a smaller file
@@ -105,14 +106,14 @@ pub fn needs(frames: u64, out: u64) -> u64 {
     (300_000_000 + frames * 71 / 10 + out * 12) / 6 * 7
 }
 
-/// The same for this server's own solve, whose picture before it is cut is `canvas` pixels (`own::needs`, kept
-/// here too so that it can be said without the feature `editor`).
+/// The same for this server's own solve, whose picture, ragged rim and all, is `canvas` pixels (`own::needs`,
+/// kept here too so that it can be said without the feature `editor`).
 pub fn needs_own(frames: u64, canvas: u64) -> u64 {
     (1_000_000_000 + frames * 67 / 10 + canvas * 42) / 6 * 7
 }
 
-/// How much larger than the picture it is cut to this server's own solve's picture is taken to be, for what it
-/// will need: 1.01 to 1.25 on the owner's packages.
+/// How much larger than its whole part this server's own solve's picture is taken to be, for what it will need:
+/// 1.01 to 1.25 on the owner's packages on a cylinder (more drawn flat, which the estimate's leave covers).
 const OWN_CANVAS: f64 = 1.15;
 
 /// The memory this machine can give now, bytes, where it says (Linux's `MemAvailable`).
@@ -159,7 +160,7 @@ pub fn fitted(limits: &Limits, frames: u64, memory: Option<u64>) -> Limits {
     }
 }
 
-/// The most pixels this server's own solve's picture may have before it is cut, for `frames` pixels in all and
+/// The most pixels this server's own solve's picture may have, for `frames` pixels in all and
 /// `memory` bytes to give (`needs_own`, turned about).
 pub fn fitted_own(frames: u64, memory: u64) -> u64 {
     (memory / 7 * 6).saturating_sub(1_000_000_000 + frames * 67 / 10) / 42
@@ -254,9 +255,9 @@ pub fn offers(folder: &Path, limits: &Limits, memory: Option<u64>) -> Result<Vec
             needs: needs(frames, (s.width * s.height) as u64),
         });
     }
-    // The server's own picture before it is cut, which is what its memory goes by: about the phone's at the
-    // frames' own scale, held to the limits in its own shape (a wide picture's long side meets the longest side
-    // allowed long before its pixels would fill a square of it), and a seventh more for what the cut removes;
+    // The server's own picture, which is what its memory goes by: about the phone's at the frames' own scale,
+    // held to the limits in its own shape (a wide picture's long side meets the longest side allowed long before
+    // its pixels would fill a square of it), and a seventh more for its ragged rim;
     // where the phone decided nothing, no more than its frames. An estimate, within three tenths over on the
     // owner's packages (29.1, 14.1 and 8.1 GB said where 24.5, 11.1 and 6.3 were taken, and 17.9 where 15.1 for
     // the widest on a cylinder): the merge itself asks again once it has solved, of the picture it will really
@@ -659,7 +660,7 @@ mod tests {
         assert_eq!(
             all[2].needs,
             needs_own(frames, (6000.0 * 3000.0 * OWN_CANVAS).round() as u64),
-            "its own picture taken to be the larger one's size, and what the cut removes"
+            "its own picture taken to be the larger one's size, and its rim"
         );
         // As a route says one: the size where it is known, nothing where it is not.
         assert_eq!(

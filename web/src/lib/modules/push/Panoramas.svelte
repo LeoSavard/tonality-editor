@@ -93,7 +93,7 @@ where the flat picture is wide, each said with the memory it needs before it is 
 		if (w.way === 'cylinder') {
 			return `This server's own merge on a cylinder: it takes less memory and its picture is a smaller file, but lines other than verticals bow toward the picture's edges, where the merge above keeps them straight${memory ? `. It takes ${memory}${free}` : ''}.`;
 		}
-		return `The same frames matched again by this server, its seams cut around what moved and blended across, and the picture cut to a rectangle: another picture, to compare with your phone's. It takes several times the memory and the time${memory ? `: ${memory}${free}` : ''}.`;
+		return `The same frames matched again by this server, its seams cut around what moved and blended across: another picture, to compare with your phone's. It takes several times the memory and the time${memory ? `: ${memory}${free}` : ''}.`;
 	}
 
 	/** Where a way's merge is, while it is under way. */

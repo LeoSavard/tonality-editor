@@ -48,7 +48,7 @@ grant, behind the token as everything under the prefix.
 | POST | `/api/device/library/folders/{root}/open` `{ path }` | `/api/folders/{root}/open`: `{ key }`, and the photo joins Recent |
 | GET | `/api/device/library/folders/{root}/thumb?path=&longEdge=` | `/api/folders/{root}/thumb`: a photo found by browsing as a tile (at most 256), without opening it |
 | GET | `/api/device/library/recent` | `/api/recent` |
-| GET | `/api/device/library/assets/{key}/meta` | `/api/assets/{key}/meta`, with `render`: the route below. `info.userCrop` (`{ left, top, right, bottom }`, shares of the upright picture) where the file asks for a crop to start with (a merged panorama's: where its picture is whole; PEER.md S-52), absent otherwise: a photo never edited opens cropped to it |
+| GET | `/api/device/library/assets/{key}/meta` | `/api/assets/{key}/meta`, with `render`: the route below. `info.userCrop` (`{ left, top, right, bottom }`, shares of the upright picture) where the file asks for a crop to start with (a merged panorama's: where its picture is whole; PEER.md S-52), absent otherwise: a photo never edited opens cropped to it, and its `…/thumb` is drawn so |
 | GET | `/api/device/library/assets/{key}/render` | none (the browser works it out itself): what the edit takes to render beyond the proxy, below |
 | GET | `/api/device/library/assets/{key}/camera-profile` | none: the camera profile the photo's file carries, below; `404` where it carries none |
 | GET | `/api/device/library/assets/{key}/original` | none: the photo's file as it is on disk, with ranges (below) |
@@ -617,7 +617,8 @@ never in its place: `merged_<package>_larger.dng` and `merged_<package>_server.d
   picture of any size at its own pixels), or as large as the worker's free memory allows where that is less.
   Offered only where the phone decided and the picture can be larger by a fiftieth or more.
 - `server`: this server's own merge of the same frames (its own matching, its seams cut around what moved between
-  frames and blended in bands, cut to a rectangle, in the camera's own colour). **Flat, its straight lines
+  frames and blended in bands, in the camera's own colour; all of its picture kept, its file saying where it is
+  whole, as the phone's merge does, so `info.userCrop` comes with it and it opens cropped). **Flat, its straight lines
   straight, wherever the phone's merge is** (the owner, 2026-12-23: "I much prefer flat", and "I did choose flat
   as the default"): while no frame reaches further than 55° from the picture's middle, across and up, also past
   100° across, where its solve by itself lays a capture on a cylinder. Wider than that it is a cylinder, which

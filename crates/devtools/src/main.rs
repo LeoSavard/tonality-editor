@@ -25,9 +25,11 @@
 //! `tonality-dev align <raw> <raw>…`       each consecutive pair aligned, with inliers, overlap and motion
 //! `tonality-dev hdr <out.dng> <raw>…`     a bracket merged into one linear DNG
 //! `tonality-dev pano <out.dng> <raw>… [--projection rectilinear|cylindrical|spherical] [--scale s]
-//!                  [--no-crop] [--nearest] [--lensfun <dir>] [--png <out.png>]`  frames stitched into one linear
-//!                                        DNG, the seams cut around what moved (`--nearest`: each direction
-//!                                        from the frame nearest it, as before the cut, to compare)
+//!                  [--cut|--no-crop] [--nearest] [--lensfun <dir>] [--png <out.png>]`  frames stitched into one
+//!                                        linear DNG, the seams cut around what moved (`--nearest`: each
+//!                                        direction from the frame nearest it, as before the cut, to compare);
+//!                                        all of the picture, its file saying where it is whole (`--cut`: cut
+//!                                        to that for good; `--no-crop`: all of it, nothing said)
 //! `tonality-dev pano-package <out.dng> <folder> [--solve] [--decided <merge.json>] [--no-tones] [--no-seams]
 //!                  [--no-adjust] [--max-pixels n] [--max-edge n] [--larger] [--solution <out.json>]
 //!                  [--pictures <dir>] [--keep-pictures <dir>] [--png <out.png>]`
@@ -46,7 +48,7 @@
 //!                                        wherever the phone's is), or that solve on a cylinder where it is
 //!                                        drawn flat; says first what each would make and need
 //! `tonality-dev pano-package <out.dng> <folder> --own [--bursts] [--no-motion] [--projection …] [--scale s]
-//!                  [--max-edge n] [--no-crop] [--nearest] [--png <out.png>]`  the same package by the server's own solve: its frames
+//!                  [--max-edge n] [--cut|--no-crop] [--nearest] [--png <out.png>]`  the same package by the server's own solve: its frames
 //!                                        (with `--bursts`, the sensor's own, merged here), placed with the
 //!                                        phone's motion, stitched as `pano` does
 //! `tonality-dev same <a.dng> <b.dng>`    how far two linear DNGs' pictures are from each other

@@ -1101,6 +1101,10 @@ pub struct PreviewRequest {
     /// A soft proof over the picture, as the browser's develop applies it after the look.
     #[serde(default)]
     pub proof: Option<ProofTable>,
+    /// The photo was never edited, and `edit` is nobody's choice: it is drawn as the editor opens it where its
+    /// file asks for a crop (`export::Rendering::starting`). A library's tile.
+    #[serde(default)]
+    pub unedited: bool,
 }
 
 /// A soft proof (module `proof`) as the api composes it for an editor without WebGPU (`proof::for_worker`): the table
@@ -1294,7 +1298,7 @@ fn preview_jpeg(
     Ok((export::jpeg_bytes(&img, 88, req.color_space)?, histogram))
 }
 
-async fn preview(State(w): State<Arc<Worker>>, Json(req): Json<PreviewRequest>) -> Response {
+async fn preview(State(w): State<Arc<Worker>>, Json(mut req): Json<PreviewRequest>) -> Response {
     if let Some(refused) = needs::refuse(&req.edit) {
         return refused;
     }
@@ -1309,6 +1313,14 @@ async fn preview(State(w): State<Arc<Worker>>, Json(req): Json<PreviewRequest>) 
         .lock()
         .unwrap()
         .insert(req.key.clone(), req.path.clone());
+    let rendering = match w.cached_meta(&req.key).await {
+        Ok(m) => export::Rendering::of(&m.info),
+        Err(e) => return internal(e),
+    };
+    // A photo never edited is drawn as the editor opens it, where its file asks for a crop.
+    if let Some(started) = rendering.starting(&req.edit, req.unedited) {
+        req.edit = started;
+    }
     let mut edge = req.long_edge.unwrap_or(1600).clamp(256, 4096);
     // A crop keeps part of the proxy: develop a larger one so what is kept still fills the screen. Rounded up
     // to a few sizes, since each new size is a decode of its own.
@@ -1329,10 +1341,6 @@ async fn preview(State(w): State<Arc<Worker>>, Json(req): Json<PreviewRequest>) 
     };
     // Zooming in or cropping asks for a larger proxy next: the photo's session makes it without the file.
     w.warm_session(req.key.clone(), req.path.clone(), tone_map);
-    let rendering = match w.cached_meta(&req.key).await {
-        Ok(m) => export::Rendering::of(&m.info),
-        Err(e) => return internal(e),
-    };
     let masks = w.mask_images(&req.key, &req.edit).await;
     let depth = w.depth_map(&req.key, &req.edit).await;
     // Focus peaking reads the focus mask made with this proxy.
@@ -4010,6 +4018,7 @@ mod tests {
             long_edge: Some(1024),
             sidecar: serde_json::json!({}),
             key: String::new(),
+            unedited: false,
         };
         let outbox = dir.join("outbox-photo");
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
@@ -5992,6 +6001,19 @@ mod tests {
         photo: &std::path::Path,
         edit: &tonality_color::EditParams,
         long_edge: Option<u32>,
+        limits: (u32, u32),
+    ) -> (u32, u32, Vec<u16>) {
+        tiff_export_of(kit, dir, photo, edit, false, long_edge, limits)
+    }
+
+    /// `tiff_export`, `unedited` saying whether the photo was never edited (`RenderRequest::unedited`).
+    fn tiff_export_of(
+        kit: &export::Kit,
+        dir: &std::path::Path,
+        photo: &std::path::Path,
+        edit: &tonality_color::EditParams,
+        unedited: bool,
+        long_edge: Option<u32>,
         (edge, tile): (u32, u32),
     ) -> (u32, u32, Vec<u16>) {
         let req = export::RenderRequest {
@@ -6005,6 +6027,7 @@ mod tests {
             long_edge,
             sidecar: serde_json::json!({}),
             key: String::new(),
+            unedited,
         };
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
         let export::Progress::Done { width, height, .. } =
@@ -6359,6 +6382,27 @@ mod tests {
         let (rw, rh, all) = tiff_export(&kit, &dir, &photo, &reset, None, (edge, export::TILE));
         assert_eq!((rw, rh), (400, 600));
         assert_eq!(apart(&whole, &all).0, 0.0);
+        // Never opened: a tile or an export of the default edit, said to be nobody's, is the cropped picture; of
+        // one that says all of the picture outright, all of it.
+        assert!(tonality_raw::linear_dng::asks_for_a_crop(&photo));
+        let rendering = export::Rendering::of(&info);
+        assert_eq!(
+            rendering.starting(&plain, true).and_then(|e| e.geometry),
+            unedited.geometry
+        );
+        assert!(rendering.starting(&plain, false).is_none());
+        assert!(rendering.starting(&reset, true).is_none());
+        let limits = (edge, export::TILE);
+        let (nw, nh, never) = tiff_export_of(&kit, &dir, &photo, &plain, true, None, limits);
+        assert_eq!((nw, nh), (360, 540));
+        let just_cropped = tonality_color::EditParams {
+            geometry: unedited.geometry.clone(),
+            ..Default::default()
+        };
+        let (_, _, same) = tiff_export(&kit, &dir, &photo, &just_cropped, None, limits);
+        assert_eq!(apart(&never, &same).0, 0.0);
+        let (aw, ah, _) = tiff_export_of(&kit, &dir, &photo, &reset, true, None, limits);
+        assert_eq!((aw, ah), (400, 600));
     }
 
     /// A spot too large for a texture to hold what it reads at the picture's own size is taken from the picture
@@ -6550,6 +6594,7 @@ mod tests {
                 long_edge,
                 sidecar: serde_json::json!({}),
                 key: String::new(),
+                unedited: false,
             };
             let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
             let t = std::time::Instant::now();

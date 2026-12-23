@@ -49,6 +49,10 @@ pub struct RenderRequest {
     /// The asset key, for the masks made from the photo's proxy.
     #[serde(default)]
     pub key: String,
+    /// The photo was never edited, and `edit` is nobody's choice: it is drawn as the editor opens it where its
+    /// file asks for a crop (`Rendering::starting`). An export made without the photo ever being opened.
+    #[serde(default)]
+    pub unedited: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -205,18 +209,38 @@ impl Rendering {
         if let Some(ev) = self.exposure_intent.filter(|ev| *ev != 0.0) {
             edit.exposure.ev = (ev * 100.0).round() / 100.0;
         }
-        if let Some(c) = self.user_crop {
-            edit.geometry = Some(tonality_color::geometry::Geometry {
-                crop: tonality_color::geometry::Crop {
-                    left: c.left,
-                    top: c.top,
-                    right: c.right,
-                    bottom: c.bottom,
-                },
-                ..Default::default()
-            });
-        }
+        edit.geometry = self.file_geometry();
         edit
+    }
+
+    /// The crop this rendering's file asks an editor to start with, as a geometry: nothing turned or straightened.
+    fn file_geometry(&self) -> Option<tonality_color::geometry::Geometry> {
+        let c = self.user_crop?;
+        Some(tonality_color::geometry::Geometry {
+            crop: tonality_color::geometry::Crop {
+                left: c.left,
+                top: c.top,
+                right: c.right,
+                bottom: c.bottom,
+            },
+            ..Default::default()
+        })
+    }
+
+    /// For a photo never edited (`unedited`), drawn without being opened (a library's tile, an export of it):
+    /// `edit` with the crop its file asks for, where it asks for one and `edit` has no geometry; `None` where
+    /// there is nothing to add. The crop alone, of what `unedited` gives: a tile without the black rim of a
+    /// merged panorama (the owner, 2026-12-23). The lens correction and the camera's exposure stay the editor's
+    /// to show and save (DESIGN.md §15).
+    pub fn starting(&self, edit: &EditParams, unedited: bool) -> Option<EditParams> {
+        if !unedited || edit.geometry.is_some() {
+            return None;
+        }
+        let geometry = self.file_geometry()?;
+        Some(EditParams {
+            geometry: Some(geometry),
+            ..edit.clone()
+        })
     }
 
     pub fn pack(&self, edit: &EditParams, display: DisplaySpace) -> Packed {
@@ -992,6 +1016,15 @@ pub fn render_within(
     stage(tx, "decode", 0.02);
     stage(tx, "demosaic", 0.15);
     let source = full_source_within(kit, &req.path, req.edit.camera_tone_map(), edge)?;
+    // A photo never edited is exported as the editor opens it, where its file asks for a crop.
+    let started = source
+        .rendering
+        .starting(&req.edit, req.unedited)
+        .map(|edit| RenderRequest {
+            edit,
+            ..req.clone()
+        });
+    let req = started.as_ref().unwrap_or(req);
     let coded = match &source.full {
         Some(full) => in_tiles(kit, req, masks, depth, &source, full, tile, tx)?,
         None => whole(kit, req, masks, depth, source, tx)?,
