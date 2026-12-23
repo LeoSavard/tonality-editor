@@ -112,8 +112,13 @@ fn read(path: &FilePath) -> anyhow::Result<Vec<u8>> {
             }
         }
     }
-    // A film with no sound has nothing to map: ffmpeg says so and writes nothing, which is its answer here.
-    let _ = child.wait();
+    // A film with no sound has nothing to map (`0:a:0?`): ffmpeg writes nothing and ends well, which is its answer
+    // here. One that ends badly was cut short or couldn't be read: an error, so that half a sound isn't kept, and
+    // drawn, as the whole of it.
+    let status = child.wait()?;
+    if !status.success() {
+        anyhow::bail!("ffmpeg ended with {status}");
+    }
     Ok(reducer.finish())
 }
 
@@ -206,6 +211,15 @@ mod tests {
             pieces.feed(chunk);
         }
         assert_eq!(whole.finish(), pieces.finish());
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_is_an_error_not_silence() {
+        let tmp = tempfile::tempdir().unwrap();
+        let broken = tmp.path().join("broken.mp4");
+        std::fs::write(&broken, b"not a film").unwrap();
+        assert!(read(&broken).is_err());
+        assert!(read(&tmp.path().join("gone.mp4")).is_err());
     }
 
     #[test]

@@ -1,6 +1,6 @@
 # Audio sync — an external microphone and the camera's scratch audio
 
-*Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub; begun in Tonalité NLE. A plan; nothing is built yet.*
+*Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub; begun in Tonalité NLE. A plan, of which the first part is built (2026-12-23): "What is built", at the end.*
 
 *Brought from tonality-nle with its history on 2026-12-16 (ONE-SERVER.md, step 1); tonality-nle is archived. Its PLAN.md, HANDOFF.md, MODULES.md and INSTALL.md, named below, stayed there: the video plan is now [VIDEO.md](VIDEO.md) and [ONE-SERVER.md](ONE-SERVER.md); the app's documents (APP.md) are tonalite-ios's; the ProRes RAW decoder's clean room and specification are its own, private (VIDEO.md, "ProRes RAW").*
 
@@ -120,3 +120,54 @@ external recording by a few parts per million, which changes no pitch anyone can
   drift, the time taken, and whether it was right by eye and by ear.
 - **The bar:** every pair from a normal shoot synced automatically to within one audio sample at the start, and
   within a millisecond at the end of a 30-minute take.
+
+## 9. What is built (2026-12-23)
+
+The owner's request that day: "Selecting a video and an audio and pressing a sync button runs the two files through a
+series of checks to match them", on the server's timeline and the phone's.
+
+**Built.**
+
+- **The method** (§3), `tonality_video::sync` (`crates/video/src/sync.rs`, cargo feature `timeline`), and the same
+  line for line on the phone (tonalite-ios `Cut/SoundMatch.swift`), both held to `contract/server/sound-match.json`:
+  the sounds the tests make from the numbers written there must be found in the same places by both. Both sounds are
+  read in mono at 8 kHz. Coarse: each sound's onsets (the rise of its loudness, a hundred a second) correlated at
+  every lag at once, the six best lags kept. Fine: at each, windows of 4.1 s along what the two share, correlated
+  with the phase transform (the magnitude raised to 0.8, the band 100 Hz to 3.6 kHz), each giving the lag there to a
+  fraction of a sample; the candidate whose windows agree most is the match. Drift: where the windows span a minute
+  or more, the median of the slopes between them (Theil–Sen) is the rate. No resampling library and no FFT library:
+  the transform is forty lines, so the phone's is the same one.
+- **The series of checks** (§2), `sync::check`, each with a sentence saying what it found: `sound` (both files have
+  some), `waveform` (the match, and how many stretches agree), `drift` (the clocks' rate, or that the stretch is too
+  short to tell), `timecode` (a film's timecode or a Broadcast Wave file's time reference: agreeing with the sounds
+  makes the match sure; standing in for them, as "likely", where the sounds found nothing and the timecodes put the
+  two together), `clock` (the files' dates against the match: a second opinion, which says so when a clock is a
+  whole number of hours off).
+- **How sure** (§3.4), in the review's words: *sure*, *likely*, *unsure*. Sure and likely matches are laid at once;
+  an unsure one waits for "Use it".
+- **The route.** `POST /api/video/sync` `{ video, audio }` (two clips' keys): the report. Also at
+  `/api/device/library/video/sync` (docs/VIDEO.md, "Sync audio").
+- **The action** (§6), on the timeline's page and on the phone's: a clip (or several) and one sound chosen, and Sync.
+  What it does to the timeline is one rule on both, `syncSound` (docs/VIDEO.md, "Sync audio").
+
+**Not built, in the order it matters.**
+
+1. **A recorder's own files in the library.** The library takes films only (`library::EXTENSIONS`), and the phone
+   imports movies only: a WAV has no way in. Until it has, Sync serves two cameras (or a phone and a camera) of one
+   moment, or a recording kept in a film's container. What it takes: a clip that is sound alone (probe, proxy as
+   AAC, no poster), the browser and the timeline's rows laying it as a sound, the phone's importer and library
+   likewise. The time reference of a Broadcast Wave file is already read (`Clip::time_of_day`).
+2. **The thresholds on real recordings** (§8). They are set on synthetic sounds (noise in bursts, another
+   microphone's echo and hiss, AAC at 48 kb/s through ffmpeg): `Z_MIN`, the verdict's limits, `RIVAL`. The owner's
+   camera and recorder pairs are to say whether "sure" is sure.
+3. **The sync group** (§4): a synced sound is a sound like any other once laid. It doesn't follow its clip when the
+   clip is trimmed or moved (it says what it was synced to, `sync.to`, so Sync pressed again puts it right).
+4. **Drift by resampling** (§4). A drift that would move the sound more than 20 ms over the piece is played out
+   through the sound's `speed`, which every player and the export already keep the pitch of (ffmpeg's `atempo`, at
+   1.00008): the owner is to judge by ear whether that is clean enough on speech, against a resample by parts in a
+   million. A smaller drift is split about the piece's middle.
+5. Finding the pairs of a whole shoot by itself (§6), split recordings (§1), LTC on a sound channel (§2.1), the
+   clocks narrowing the search (§2.3: every lag is searched, which an hour against an hour does in seconds), the
+   waveforms side by side for an unsure match with a nudge (§6), multicam angles (§1), the full-rate refinement of
+   §3.3 (the lag is found to a fraction of a sample at 8 kHz, a few tens of microseconds).
+

@@ -20,6 +20,10 @@ What the server and the phone send each other, as files both sides' tests read (
     server writes; `timeline-save.json` the save's answer, `timelines.json` the list, `timeline-history.json` its
     versions, `timeline-exports.json` its exports.
   - `capabilities.json`: `GET /api/device/capabilities`.
+  - `sound-match.json`: Sync audio (docs/VIDEO.md, "Sync audio"). Written by `cargo test -p tonality-video --features
+    timeline the_contracts_cases` (with `TONALITY_CONTRACT_WRITE=1`), not by the api's tests: the cases `tonality_video::sync`
+    is held to (the numbers its test sounds are made from, and where each must be found), which the phone's own
+    method must find too, and one whole report as `POST /api/video/sync` answers it.
   - `library-folders.json`, `library-folder-list.json`: the library's folders and one folder's list.
   - `push-plan.json`: `POST /api/push/plan` for a camera's card.
   - `import.json`: `POST /api/video/imports`, a picture.

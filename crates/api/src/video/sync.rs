@@ -47,10 +47,7 @@ fn read(path: &FilePath) -> anyhow::Result<Vec<i16>> {
     let out = child.wait_with_output()?;
     read?;
     if !out.status.success() {
-        anyhow::bail!(
-            "{}",
-            String::from_utf8_lossy(&out.stderr).trim().to_string()
-        );
+        anyhow::bail!("{}", String::from_utf8_lossy(&out.stderr).trim());
     }
     Ok(bytes
         .as_chunks::<2>()

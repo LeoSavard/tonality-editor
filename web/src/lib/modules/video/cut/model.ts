@@ -466,7 +466,7 @@ export function syncPair(t: Timeline, chosen: Sel[]): { videos: Sel[]; sound: Se
  *  (`sync`). The piece's own sound is muted, kept under it. A sound already synced to another piece that is still
  *  there stays as it is, and a new one is laid for this piece: one recording chosen once serves every clip of a
  *  shoot. Null where the recording has nothing of what the piece shows, or `video` isn't a clip. The sound's index. */
-export function syncSound(t: Timeline, video: Sel, sound: Sel, found: Omit<Synced, 'to' | 'key'>, soundSeconds = Infinity): Placed | null {
+export function syncSound(t: Timeline, video: Sel, sound: Sel, found: Omit<Synced, 'to'>, soundSeconds = Infinity): Placed | null {
 	const was = soundsOf(t)[sound.index];
 	const piece = video.kind === 'item' ? t.items[video.index] : video.kind === 'overlay' ? overlaysOf(t)[video.index] : undefined;
 	const where = span(t, video);
@@ -484,7 +484,7 @@ export function syncSound(t: Timeline, video: Sel, sound: Sel, found: Omit<Synce
 	s = setNumber(s, 'speed', clampSpeed(speed * rate), 1);
 	const [fadeIn, fadeOut] = keepFades(was.fade_in ?? 0, was.fade_out ?? 0, soundLength(s));
 	s = setNumber(setNumber(s, 'fade_in', fadeIn, 0), 'fade_out', fadeOut, 0);
-	const sync: Synced = { to: piece.id, key: piece.key, offset_s: found.offset_s, method: found.method, verdict: found.verdict };
+	const sync: Synced = { to: piece.id, offset_s: found.offset_s, method: found.method, verdict: found.verdict };
 	if (found.rate !== undefined && found.rate !== 1) sync.rate = found.rate;
 	s.sync = sync;
 	const audio = [...soundsOf(t)];

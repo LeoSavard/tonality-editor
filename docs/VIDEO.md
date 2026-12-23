@@ -203,6 +203,7 @@ api's `video/timelines.rs` the rest:
 | POST | `/api/video/imports?name=&day=` | A film or a picture from the browser, the body streamed to disk, filed as the phone's imports are: "Imports from a browser" |
 | POST | `/api/video/timelines/{id}/export` | `{ codec, edits }`, both optional: the export, each clip with the person's edit of it (a still's grade read from its sidecar), or with the one `edits` gives for its key (`{ key: ClipEdit }`, a device's own edit of a clip it keeps itself, in the body export's form; a pending clip's applies to the film developed for it; one that can't be rendered is refused, `422`): `202` with the job; its film at `/api/video/renders/{id}/file`, named after the timeline. A `pending` clip's take is developed first, in the same job (its stages `develop`, then the export's); a `missing` one is refused (`404`, naming them) |
 | GET | `/api/video/clips/{key}/peaks` | A clip's sound for the timeline to draw under its picture (a storyline clip's) or along its foot (a lane clip's, the lane no taller: `tracks/layout.ts`, `laneWave`), as the phone draws it: bytes, one per fiftieth of a second (`X-Peaks-Rate: 50`), each the loudest sample there from 0 to 255, read once by ffmpeg at 8 kHz in mono and kept while the server runs; no bytes for a clip without sound (`404`: no such clip) |
+| POST | `/api/video/sync` | `{ video, audio }`: two clips' files run through the checks that find one's sound in the other's, and their report ("Sync audio" below) |
 | GET | `/api/video/pictures/{key}/preview` | `?width=` (1280 where left out; 64 to 4096): a picture of a timeline (in its storyline or over it) for the web's viewer, the still the export lays (decoded, upright, a RAW developed as never edited), at most that wide and never larger than the file, as a clip's poster shows its frames: developed at the defaults for an SDR screen in sRGB. A JPEG; a PNG where the picture has its own transparency. Kept by the browser (its key names its content); `404` for a picture this server hasn't |
 | POST | `/v1/video/picture` (worker) | `{ key, path, width }`: that preview, kept in the worker's cache by key and width |
 | POST | `/v1/video/timeline` (worker) | `{ jobId, fileName, codec, timeline, clips, pictures, audio, overlays }`: each clip item's clip with its edit as the item cuts it, each picture of the storyline's file (`{ key, path }`, "Pictures in the storyline"; left out where there are none), each separated sound's clip with the clip's own edit, and each overlay with its clip and the clip's own edit, or a picture's file, or a title's words and look ("Overlays"; left out where there are none) |
@@ -669,6 +670,40 @@ the phone's `Project.Item.kind`, `addPicture`, `itemToLane` and `laneToStoryline
   2 s at half its size, with its sound, over a green clip on lane −1, then a white picture for a second: the green
   around the red, the red in the middle, then the picture over the whole frame, silent); the api's
   `a_picture_in_the_storyline_is_sent_with_its_file_and_is_no_clip`.
+
+**Sync audio** (the owner, 2026-12-23: "Selecting a video and an audio and pressing a sync button runs the two files
+through a series of checks to match them"; the method and what is left of the plan in AUDIO-SYNC.md, §9):
+- **The route.** `POST /api/video/sync` `{ video, audio }`, two clips' keys (also `/api/device/library/video/sync`):
+  each clip's first sound read once by ffmpeg in mono at 8 kHz (the last four kept while the server runs, so every
+  clip of a shoot is matched against one long recording read once; four hours at most each, `422` over), and
+  `tonality_video::sync::check`'s report: `{ method, offsetS, rate, verdict, confidence, driftMs, checks, match }`.
+  `offsetS`: where in `audio`'s sound, in seconds, `video`'s first moment is heard (negative: before it begins);
+  `rate`: `audio`'s seconds for one of `video`'s (1 where no drift was measured); `method` `waveform` or `timecode`;
+  `verdict` `sure`, `likely` or `unsure`; all null where the two couldn't be matched. `checks`: `[{ id, pass, words
+  }]`, in order `sound`, `waveform`, `drift`, `timecode`, `clock` (`pass` null where a check couldn't be made; the
+  first two only where both have sound). `404` a clip not here, `422` the same clip twice, each in a sentence.
+  `contract/server/sound-match.json` holds an example report, and the cases the phone's own method is held to.
+- **The format.** A sound laid by Sync keeps what was found, among its own fields: `sync: { to, offset_s, rate?, method,
+  verdict }` (`to` the id of the piece it was laid under; `rate` left out at 1).
+  The server keeps it as any field it doesn't read; the phone reads and writes it (`Sound.synced`).
+- **The rule** (`cut/model.ts`'s `syncSound`, the phone's `Project.syncSound`, with the same tests): the sound is cut
+  to what the piece shows, `offset_s + rate × in_s` to `offset_s + rate × out_s` of its own clip (less where the
+  recording begins later or ends sooner), starts where that is seen, and plays at the piece's speed. A drift that
+  would move it more than `DRIFT_PLAYED` (20 ms) over the piece is played out, the sound's `speed` multiplied by
+  `rate`; a smaller one is split about the piece's middle. The piece's own sound is muted (its `muted`), kept under
+  it. A sound already synced to another piece that is still on the timeline stays as it is, and a new sound is laid
+  for this piece: the one recording, chosen once, serves every clip. Refused where the recording has nothing of what
+  the piece shows.
+- **The page.** A clip and a sound chosen (⇧-click, or the box), then the Sync tool; or one of them chosen, the tool
+  pressed, and the other tapped (how a touch screen chooses two). Several clips and one sound: each is matched in
+  turn. The sheet that follows lists each clip with its verdict and every check's sentence; an unsure match is laid
+  only by its "Use it". All that one press laid is one step of Undo.
+- **Tests.** `sync`'s own (a clip in a long recording, a recording begun late, a clock 80 parts in a million fast
+  measured to five, another recording never "sure", silence, a stretch one microphone missed, timecodes read and
+  standing in, the report's words) and `the_contracts_cases_match_as_written`; the api's
+  `a_cameras_film_is_found_in_a_recorders_file_read_by_ffmpeg` (a WAV and a film of it begun 7.25 s in, through
+  echoes, a narrow band and AAC at 48 kb/s: found to 3 ms, sure); `scripts/cut.test.mjs` for the rule. No smoke of
+  the page in a browser yet.
 
 **Lane clips at their speed** (the owner, 2026-12-17: "any clip moves onto a lane", keeping its speed and its sound
 apart; the phone's `Overlay.swift`, `itemToLane`, `laneToStoryline`, `setOverlaySpeed`):

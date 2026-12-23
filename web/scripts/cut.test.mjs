@@ -532,7 +532,7 @@ test('a synced sound is cut to its clip, laid under it, and the clip muted', () 
 	assert.equal(r.index, 0);
 	const s = r.timeline.audio[0];
 	assert.deepEqual([s.id, s.in_s, s.out_s, s.at_s, s.speed, s.gain_db], ['s', 102, 106, 0, undefined, 3]);
-	assert.deepEqual(s.sync, { to: 'a', key: 'cam1', offset_s: 100, method: 'waveform', verdict: 'sure' });
+	assert.deepEqual(s.sync, { to: 'a', offset_s: 100, method: 'waveform', verdict: 'sure' });
 	assert.equal(r.timeline.items[0].muted, true);
 	assert.equal(t.items[0].muted, undefined, 'the timeline given is left as it was');
 });

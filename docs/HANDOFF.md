@@ -3,7 +3,7 @@
 *Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
 Where the work stands, what waits on the owner, and what comes next. Read this first, then ARCHITECTURE.md (the
-code map) and DESIGN.md (the specification). The sections below are dated, newest first. Last updated 2026-12-22.
+code map) and DESIGN.md (the specification). The sections below are dated, newest first. Last updated 2026-12-23.
 
 ## What this repository is
 
@@ -21,6 +21,44 @@ The three integration plans that brought them back are finished ([INTEGRATION-PL
 [part 2](INTEGRATION-PLAN-2.md), [part 3](INTEGRATION-PLAN-3.md), the installer). Production is an installed build
 of this repository ("Production", below). What comes next is in "Next, in order", near the end, and in
 ROADMAP.md.
+
+## Sync audio, and a review of the timeline (2026-12-23), branch `timeline-audio-sync`
+
+The owner's request: look at ways of improving the video editor's timeline on the server and the phone, and "add the
+server's audio matching capabilities to the timeline editor. Selecting a video and an audio and pressing a sync
+button runs the two files through a series of checks to match them". The server had none: AUDIO-SYNC.md was a plan.
+
+**Built** (VIDEO.md, "Sync audio"; AUDIO-SYNC.md, §9): the method (`tonality_video::sync`), the route
+(`POST /api/video/sync`), the timeline page's Sync tool and its review sheet, and the same on the phone
+(tonalite-ios, branch `timeline-audio-sync`, P-46), its method held to this one by `contract/server/sound-match.json`.
+
+**Waits on the owner.**
+- Real recordings: the thresholds are from synthetic sounds. A camera clip and a recorder's file of the same
+  moment, in a film's container for now, say whether "sure" is sure.
+- A recorder's WAV has no way into the library yet (AUDIO-SYNC.md §9, "Not built", 1): the next step, and the one
+  that makes Sync serve an external recorder.
+- By ear: a long take's drift played out through the sound's `speed` (`atempo` at about 1.0001), against a resample.
+- By eye: the page in a browser. `npm run check` and the model's tests pass; no smoke script drives the tool yet.
+
+**Found in the review and fixed here:** what is chosen was let go by every save (`Editor.adopt` now finds it again by
+id, several chosen too); a clip's peaks read badly by ffmpeg were answered as no sound and kept a day (now `500`).
+
+**Found and left, most useful first** (each read in the code by a review pass, 1 and 8 read again here; none measured or run):
+1. The page lays the storyline out in unrounded seconds (`storyline.ts`'s `starts`) where the viewer and the export
+   give each item a whole number of frames (`timeline::frames_of`): on a 24 fps timeline of 23.976 clips the tracks
+   drift from the picture by a frame every few clips, and a sound separated is laid where the tracks say. One
+   frame-quantised `starts` for both, and the phone's (`Project.starts`, which rounds to 1/600 s) with it.
+2. A trim re-derives the whole page on every pointer move (`Tracks.svelte` to `Viewer.svelte`'s layers, O(n²) in
+   `veils`): one a frame would do. `posterUrl` hashes the whole edit for every tile each time.
+3. Peaks are asked for every clip as the page opens, each a whole-file ffmpeg read with no limit and no disk cache.
+4. Snapping is to the playhead only, and only for sounds and overlays moved: none to cuts or other pieces' edges,
+   none for a trim.
+5. Cut works only on the storyline clip under the playhead; both halves keep both fades, where the phone asks.
+6. No way back to the fitted zoom; no keys for cut, zoom or jumping to a cut.
+7. Overlays, titles and sounds don't follow the storyline when a clip before them is trimmed or removed.
+8. `rejoinSound` removes every sound of the same clip over the same part, where the phone removes only the piece's
+   own (`Sound.owner`, which the web doesn't write): a clip used twice, both sounds apart, loses both.
+9. The export's sound is one ffmpeg with an input per sounding item: a timeline of hundreds of cuts is untested.
 
 ## A phone's panorama, carried on here (2026-12-22), branch `panorama-package`
 
