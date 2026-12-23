@@ -419,6 +419,14 @@ pub(crate) fn split_key(key: &str) -> Option<(&str, Option<&str>)> {
     }
 }
 
+/// The key a client's route names for the photo's own edit or its virtual copy's: `split_key` the other way.
+pub(crate) fn full_key(key: &str, copy: Option<&str>) -> String {
+    match copy {
+        Some(c) => format!("{key}~{c}"),
+        None => key.to_string(),
+    }
+}
+
 /// The asset record, if the photo has been opened and is still where it was. A photo that moved is opened
 /// again from its folder: its key is its content, so its sidecar and cached proxies are found again.
 pub(crate) async fn asset_for(app: &App, key: &str) -> Option<AssetRecord> {
@@ -979,8 +987,9 @@ impl From<tonality_xmp::Committed> for Outcome {
 }
 
 /// Change a photo's sidecar through the guarded writer, off the async runtime, and answer with the edit state
-/// it leaves. `change` says what it did to the history (`Outcome`; a bare `bool` is whether it forked). The failures a person can act on carry their own
-/// message and status; anything else is a bug here and goes to the log as one.
+/// it leaves, told on the event stream too (`events::edit`). `change` says what it did to the history (`Outcome`;
+/// a bare `bool` is whether it forked). The failures a person can act on carry their own message and status;
+/// anything else is a bug here and goes to the log as one.
 async fn write_sidecar<O: Into<Outcome>>(
     app: &Arc<App>,
     key: &str,
@@ -990,6 +999,9 @@ async fn write_sidecar<O: Into<Outcome>>(
 ) -> Response {
     let roots = app.config.canonical_mounts();
     let path = rec.path.clone();
+    // What the stream names: the entry written, as the client's route has it.
+    #[cfg_attr(not(feature = "video-editor"), allow(unused_variables))]
+    let heard_as = full_key(key, copy.as_deref());
     let key = key.to_string();
     let existed = tonality_xmp::sidecar_path_for(&path).exists();
     let result = tokio::task::spawn_blocking(move || {
@@ -1040,6 +1052,10 @@ async fn write_sidecar<O: Into<Outcome>>(
             if !existed {
                 crate::hooks::sidecar_created(app, &rec.path);
             }
+            // Every write to the history is heard on the event stream (module `video-editor`), so another device
+            // showing this photo can read the edit again.
+            #[cfg(feature = "video-editor")]
+            events::edit(app, &heard_as, &state.head, &state.etag);
             state.into_response()
         }
         Ok(Err(resp)) => *resp,

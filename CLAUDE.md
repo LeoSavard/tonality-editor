@@ -55,7 +55,10 @@ Tonalité is published as an Apache-2.0 image. Every file you add must keep that
   slower on Metal).
 - Uniform structs are written once, in Rust, with `#[derive(Uniform)]`; their WGSL in `shaders/uniforms/` is
   generated (`npm run uniforms`), committed, and checked against the struct and by naga in tests.
-- Parity: `web/scripts/parity-browser.mjs` + `tonality-dev parity …`; mean ΔE2000 ≤ 0.5, p99 ≤ 2.
+- Parity: `web/scripts/parity-browser.mjs` + `tonality-dev parity …`; mean ΔE2000 ≤ 0.5, p99 ≤ 2
+  (`tonality_color::parity`).
+- The phone's pipeline is this one: a process version bump, a new develop constant or a new stage is one change on
+  both sides, carried by `contract/server/pipeline.json` (docs/PEER.md, "The rule", 5; the worker's `contract` test).
 - Anything about highlights or the RAW decode: render with `tonality-dev ingest` (the server's GPU path), not
   `tonality-dev develop` (LibRaw's own demosaic, for comparisons only).
 - A change to the browser's ingest (`web/src/lib/gpu/ingest.ts`, `levels.ts`) is a change to

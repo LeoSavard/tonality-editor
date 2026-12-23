@@ -6,6 +6,7 @@
  * The storyline's edits are in `storyline.ts`.
  */
 import { api } from '$lib/api';
+import { listen } from '$lib/events';
 import type { Clip, Codec } from './video';
 import type { Timeline } from './storyline';
 
@@ -103,14 +104,11 @@ export async function exportTimeline(id: string, codec: Codec = 'av1'): Promise<
  *  or deleted. A tab's saves within minutes amend one version, so `updated` changes where `head` may not. */
 export type Changed = { id: string; head: string; updated: number; deleted: boolean };
 
-/** Hear this person's timelines change (`/api/events`): `on` with each change, and with `null` where the server
- *  can't say what was missed (restarted, or too long away), so everything should be fetched again. The browser
- *  reconnects by itself, from the last event it heard. Answers the function that stops it. */
+/** Hear this person's timelines change (`$lib/events`, the page's one stream): `on` with each change, and with
+ *  `null` where the server can't say what was missed (restarted, or too long away), so everything should be fetched
+ *  again. Answers the function that stops it. */
 export function changes(on: (e: Changed | null) => void): () => void {
-	const source = new EventSource('/api/events');
-	source.addEventListener('timeline', (m) => on(JSON.parse((m as MessageEvent).data)));
-	source.addEventListener('reset', () => on(null));
-	return () => source.close();
+	return listen<Changed>('timeline', on);
 }
 
 /** An export of a timeline, kept with its versions (`tonality_api::video::versions::Export`): the version it was made

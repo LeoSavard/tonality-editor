@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
+# dev/check — the fast, optional gate before a push: dev/ci-checks' steps for what a change touched, not the whole
+# workspace's (the owner, 2026-12-22, asking that updates take less time to release). dev/ci-checks, which the
+# owner's Beelink runs on every pushed branch head, stays the full gate; the step commands live there alone.
+#
+#   ./dev/run ./dev/check [--base REV]   what changed since REV (default: the branch's upstream, else origin/main;
+#                                        the merge-base with it), committed or not, then those steps
+#   ./dev/run ./dev/check --list         the plan alone: changed paths → crates → steps, and why the rest is left out
+#   ./dev/run ./dev/check --paths -      plan (and run) for the paths on stdin instead of git's: `--list --paths -`
+#                                        shows what a change to them would run
+#   ./dev/check …                        the same from the host: it runs itself in the dev container, with the
+#                                        repository's git directory mounted read-only (a worktree's lives outside it)
+#
+# The plan is dev/check-plan.mjs's (its header says how paths map to crates). It runs `./dev/ci-checks <steps>` with
+# CI_PACKAGES, CI_FULL_PACKAGES and CI_FULL_FEATURES set to the affected crates; when it can't tell (the toolchain, the
+# workspace's Cargo.toml or Cargo.lock, dev/Dockerfile, .cargo/, deny.toml, dev/ci-checks itself, a path no rule
+# covers) it runs all of dev/ci-checks as the Beelink does, and says why. The last line is dev/ci-checks'.
+set -uo pipefail
+here="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$here" || exit 1
+
+if [ ! -f /.dockerenv ]; then
+  extra=""
+  common="$(git rev-parse --path-format=absolute --git-common-dir)"
+  case "$common" in "$here"/*) ;; *) extra="-v $common:$common:ro" ;; esac
+  TONALITY_DEV_EXTRA="$extra ${TONALITY_DEV_EXTRA:-}" exec ./dev/run ./dev/check "$@"
+fi
+
+git() { command git -c safe.directory='*' "$@"; }
+base=""; list=0; paths_in=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --list) list=1; shift ;;
+    --base) base="${2:?--base needs a revision}"; shift 2 ;;
+    --paths) paths_in="${2:?--paths needs - (stdin)}"; shift 2 ;;
+    -h|--help) sed -n '4,/^set -uo/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
+    *) echo "unknown argument: $1 (see --help)" >&2; exit 2 ;;
+  esac
+done
+
+if [ "$paths_in" = - ]; then
+  changed="$(cat)"
+  say_what="the paths given"
+else
+  if ! git rev-parse --git-dir > /dev/null 2>&1; then
+    echo "git can't see this checkout from inside the container (a worktree's git directory is outside it):" >&2
+    echo "run ./dev/check from the host; it mounts that directory read-only and runs itself here" >&2
+    exit 2
+  fi
+  [ -n "$base" ] || base="$(node dev/check-plan.mjs --default-base)"
+  if ! git rev-parse --verify -q "$base" > /dev/null; then echo "no such revision: $base" >&2; exit 2; fi
+  since="$(git merge-base "$base" HEAD)"
+  changed="$( { git diff --name-only --no-renames "$since" HEAD; git status --porcelain --no-renames --untracked-files=all | cut -c4-; } | sort -u )"
+  say_what="changes since $base ($(git rev-parse --short "$since")) and in the working tree, on $(git rev-parse --abbrev-ref HEAD) at $(git rev-parse --short HEAD)"
+fi
+
+plan="$(printf '%s\n' "$changed" | node dev/check-plan.mjs)" || { echo "the planner failed (dev/check-plan.mjs)" >&2; exit 2; }
+steps=(); packages=""; full_packages=""; full_features=""; all=(); notes=()
+echo "$say_what:"
+[ -n "$changed" ] || echo "  (nothing changed)"
+while IFS=$'\t' read -r kind a b; do
+  case "$kind" in
+    path) printf '  %-56s %s\n' "$a" "$b" ;;
+    crate) printf '  → %-28s %s\n' "$a" "$b" ;;
+    steps) read -ra steps <<< "$a" ;;
+    packages) packages="$a" ;;
+    full-packages) full_packages="$a" ;;
+    full-features) full_features="$a" ;;
+    all) all+=("$a") ;;
+    note) notes+=("$a") ;;
+  esac
+done <<< "$plan"
+
+if [ ${#all[@]} -gt 0 ]; then
+  echo "  every step, for every crate (all of dev/ci-checks, as the Beelink runs it), because:"
+  printf '    %s\n' "${all[@]}"
+  run=(./dev/ci-checks)
+else
+  echo "  steps: ${steps[*]}"
+  [ -z "$packages" ] || echo "  core: $packages"
+  [ -z "$full_packages" ] || echo "  full: $full_packages --features $full_features"
+  [ ${#notes[@]} = 0 ] || printf '  left out: %s\n' "${notes[@]}"
+  run=(env CI_PACKAGES="$packages" CI_FULL_PACKAGES="$full_packages" CI_FULL_FEATURES="$full_features" ./dev/ci-checks "${steps[@]}")
+fi
+[ "$list" = 1 ] && exit 0
+exec "${run[@]}"

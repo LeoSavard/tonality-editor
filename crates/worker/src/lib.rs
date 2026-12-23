@@ -2134,6 +2134,10 @@ async fn focus_handler(
     }
 }
 
+/// The pipeline's contract with the phone: `contract/server/pipeline.json`, written from the constants.
+#[cfg(test)]
+mod contract;
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -119,6 +119,29 @@ planner on top of `dev/ci-checks`. The golden renders were blessed on 2026-12-22
 (P-37) and plays the Level slider while it moves (P-38), on its branch `web-ui-port`. Answered in S-38: P-23,
 P-24, P-27, P-36, P-41. For the owner: P-25 (device routes to import and remove a colour stock) and P-42 (a panorama
 package, merged on the server and kept whole by Send footage).
+## The everyday gate, `./dev/check` (2026-12-22, reworked 2026-12-23), branch `helper/everyday-check`
+
+The owner asked to "streamline the test suite, CI runner, crawler, regression testing, so that it takes less time for
+updates to be released/deployed", then (2026-12-23): "rework #59 as a fast planner on top of the Beelink's
+dev/ci-checks".
+
+- **Built:** `./dev/run ./dev/check`, the fast, optional gate before a push (ARCHITECTURE.md, "Before pushing").
+  `dev/check-plan.mjs` maps the paths changed since the branch's upstream (else `origin/main`; `--base` overrides) and
+  in the working tree to crates: the crate that holds a path, the crates that embed it and their dependants, and the
+  crates whose tests read it at run time (`CARGO_MANIFEST_DIR` joined with a path, now scanned as `include_str!` was:
+  `contract/`, `shaders/`, `web/src/lib/formats.ts`, `deploy/`, `docs/MODULES.md`). dev/check then runs
+  `./dev/ci-checks <steps>` with `CI_PACKAGES`, `CI_FULL_PACKAGES` and `CI_FULL_FEATURES` set; dev/ci-checks reads
+  them in its four cargo steps and is unchanged when they are unset (the Beelink's run). The toolchain files, the
+  workspace's `Cargo.toml`/`Cargo.lock`, `dev/Dockerfile`, `.cargo/`, `deny.toml`, dev/ci-checks itself and a path no
+  rule covers run all of dev/ci-checks, and say why. The step commands are dev/ci-checks' alone: dev/check's own
+  copies and its `--all` are gone. In a worktree, `./dev/check` from the host (it mounts the git directory
+  read-only into the container). The planner's tests (`dev/check-plan.test.mjs`) run in the web's `npm test`.
+- **Kept from the first version:** dev/release-check's `software-renderer` step runs the GPU crates alone
+  (`dev/check-plan.mjs --gpu-crates`), and its `say`/`record`/`step` live in `dev/steps.sh`. Dropped: the workflow's
+  Playwright cache (Actions are off).
+- **Left out of dev/check on purpose:** the software-renderer pass the first version ran (dev/ci-checks has no such
+  step; the Beelink has no GPU, so its run is the software renderer's).
+
 ## The phone's merge and the server's are one (2026-12-22), branch `panorama-agree`
 
 The owner, that day: "get the server and phone to agree completely in how they merge images … the phone and server
@@ -586,6 +609,69 @@ phone's panorama".
 - **For the phone:** PEER.md, S-36 and S-37.
 
 ## Clarity calibrated to the common range (2026-12-21), branch `helper/clarity`, merged and deployed
+## Live photo edit events (2026-12-22), branch `helper/edit-events`
+
+A photo's edit made on one device reached another only when it opened the photo again: the event stream carried
+`timeline` alone. Stacked on `helper/pipeline-contract` (PR #58), so the PEER.md and HANDOFF.md entries don't clash.
+
+- **Built:** `events::edit` (`crates/api/src/events.rs`), kind `edit`, `{ key, head, etag }` (`at` added on the
+  wire as every event's), pushed from `write_sidecar` (`crates/api/src/lib.rs`), which every write to a photo's
+  history goes through: `PUT …/edit` (browser and device routes), checkout, delete-after, label, and the `copies`
+  module's make, rename and remove. `key` is the full key the route named (`full_key`, `split_key`'s inverse), so a
+  save to a virtual copy is heard as `<key>~<copy id>` with the copy's head. `capabilities().events.kinds` is
+  `["timeline", "edit"]`; `contract/server/capabilities.json` regenerated and `contract/server/event-edit.json` added,
+  written by `contract::the_servers_answers_are_its_examples` from a save on the device route, read off the device's
+  stream (`events::testing::Frames`, the stream reader the events tests had, shared). The web: `web/src/lib/events.ts`,
+  one `EventSource` for the page (`listen(kind, on)`, opened by the first listener, closed after the last; `reset`
+  reaches every listener as `null`), the timeline module's `changes()` now through it; `web/src/lib/state/edit-events.ts`,
+  the decision alone (`reaction`: `reload` where another head is told and nothing is unsaved or saving, `behind`
+  where changes are unsaved, `none` for another photo, the head shown, or while a save is out); `EditSession.listen()`
+  / `end()` / `behind`, the editor calling them around `begin` and in its mount's cleanup, only where the server has
+  module `video-editor` (the stream is that module's). A reload reads `GET …/edit`, shows it, keeps the view, and
+  starts the in-session undo over, as a version opened does. No UI for `behind` yet.
+- **Checked:** `cargo fmt --all --check`; Clippy with warnings denied on `tonality-api`, core and `--all-features`;
+  `cargo test -p tonality-api --all-features` (the new `events::a_photo_s_history_write_is_heard_with_its_key_and_head`:
+  a save, a checkout, a copy made and the copy's save, each heard with its key and head; the contract test first
+  writing `event-edit.json` then holding it); `npm run check`; `npm test` (`web/scripts/edit-events.test.mjs`).
+- **The phone:** PEER.md S-43 (the event, the key's form, `capabilities.events.kinds`, and the ask: read again on a
+  differing head with nothing unsaved, else let the save merge).
+- **Not done:** the stream itself is still module `video-editor`'s (`events` is `#[cfg(feature = "video-editor")]`),
+  so a build without it has no live photo events; making it the core's is a few `cfg` lines in `lib.rs` and a line
+  in DEVICES.md, the owner's call. An export recorded in the sidecar (`export.rs`, `record_export`) changes no head
+  and sends no event. The web shows nothing for `behind` yet, and gives no word when a reload replaced what was
+  shown (the timeline page's "Changed on another device" notice is the model).
+
+## The pipeline as a contract with the phone (2026-12-22), branch `helper/pipeline-contract`
+
+The owner's rule for the two pipelines (2026-12-22): "Each new feature or process version change is systematically
+done for both platforms in parallel", and they "have to agree systematically on each step in order to keep results
+consistent", a user getting "the exact same result on both platforms". The server's half of what holds it by test
+(PEER.md, "The rule", item 5; contract/README.md).
+
+- **Built:** `contract/server/pipeline.json`, written from the code's constants by the worker's test
+  `contract::the_pipeline_is_its_example` (`crates/worker/src/contract.rs`, test-only; the worker sees every
+  constant: `tonality-color`, `tonality-engine` and its own generations) and compared on every run, the api's
+  compare-or-write convention (`TONALITY_CONTRACT_WRITE=1` writes it again; a difference fails, naming each key).
+  Grouped, keys the constants' names in camelCase, sorted: `process` (the version and the versions each change of
+  rendering took), `ingest` (the three generations), `develop` (the maps' layers and long edge; every pixel-shaping
+  `pub const` of `params.rs` and `params/pack.rs` under `localContrast`, `tone`, `light`, `grading`, `negative`,
+  `defringe`, `mixer`, `film`, `masks`; the engine's `haze` and `sky`) and `parity`. The parity bounds moved from
+  `tonality-dev` to `tonality_color::parity` (`MEAN_LIMIT`, `P99_LIMIT`; devtools re-exports them) so the worker can
+  read them. A second test, `contract::the_phones_pipeline_is_the_servers`, holds every key of the phone's
+  `contract/phone/pipeline.json` to the server's value once `dev/peer --contract` has copied one, and passes, saying
+  so, until then. Single-precision constants are written as their shortest decimal (`0.06`, not the double it widens
+  to).
+- **Checked:** `cargo fmt --all --check`; Clippy with warnings denied on the three crates, core and with every module
+  of theirs on; the two contract tests, first writing the file, then holding it, then with a tampered copy and a
+  made-up phone file (both fail naming the keys); the colour crate's and `tonality-dev`'s tests; `npm test`.
+- **The phone:** PEER.md S-42 (the file's shape, and the ask: its `ContractTests` reading the server's copy in place
+  of the hard-coded 14, and its own `contract/phone/pipeline.json`).
+- **Not done:** constants outside `params.rs` that also shape pixels are not in the file yet (`jmh.rs`'s vibrance
+  and gamut mapping, `depth.rs`'s blur and haze reach, `spline::LUT_SIZE`, `tone.rs`'s headroom); the shaders'
+  own `const`s (`GUIDED_LUMA`, `GUIDED_LOG_FLOOR`) have no Rust twin to write from. Add them as the phone comes to
+  implement each.
+
+## Clarity calibrated to the common range (2026-12-21), branch `helper/clarity`
 
 The owner's decision on Clarity's strength (it was waiting on them, "Waiting on the owner" below): "The aim of the
 project is to offer choices for all different users, I think that it's fine to let people go beyond what I would

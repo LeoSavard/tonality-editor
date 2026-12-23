@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 // Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! The event stream (docs/DEVICES.md, "The event stream"): what changed of a person's things, as Server-Sent
-//! Events, so a phone or a browser tab hears another device's change instead of fetching to find it. For now a
-//! timeline's new head (`timeline`); photos can follow. The server keeps the last events in memory, each with its
-//! person and time, so a stream that dropped picks up where it was (`?since=` or `Last-Event-ID`). An id is the
-//! server's start (`epoch`, random each start) and a number counting up from it: an id from before a restart, or
-//! one whose events are no longer held, gets `reset`, and the client fetches everything again.
+//! Events, so a phone or a browser tab hears another device's change instead of fetching to find it. A timeline's
+//! new head (`timeline`) and a photo's (`edit`: every write to its sidecar's history). The server keeps the last
+//! events in memory, each with its person and time, so a stream that dropped picks up where it was (`?since=` or
+//! `Last-Event-ID`). An id is the server's start (`epoch`, random each start) and a number counting up from it: an
+//! id from before a restart, or one whose events are no longer held, gets `reset`, and the client fetches
+//! everything again.
 //!
-//! A handler that changes something calls one function here (`timeline`); the streams are `web` (a signed-in
-//! browser, `/api/events`) and `device` (a phone in library mode, `/api/device/library/events`).
+//! A handler that changes something calls one function here (`timeline`, `edit`); the streams are `web` (a
+//! signed-in browser, `/api/events`) and `device` (a phone in library mode, `/api/device/library/events`).
 
 use std::collections::{HashMap, VecDeque};
 use std::convert::Infallible;
@@ -201,6 +202,20 @@ pub fn timeline(app: &App, id: &str, head: &str, updated: u64, deleted: bool) {
     );
 }
 
+/// Photo `key` of whoever is asking now has edit `etag` at history head `head`: saved (a merge and a fork too), a
+/// version made current again, the versions after one deleted, a version named, a virtual copy made, renamed or
+/// removed — every write to its sidecar's history (`write_sidecar`). `key` is the full key the client's route
+/// names, `<photo key>` or `<photo key>~<copy id>` for a save to a virtual copy, and `head` that entry's head: the
+/// photo's or the copy's. A client showing `key` at another head, with nothing unsaved, reads the edit again; one
+/// with unsaved changes leaves it to its next save's merge.
+pub fn edit(app: &App, key: &str, head: &str, etag: &str) {
+    app.events.push(
+        person::id(),
+        "edit",
+        json!({ "key": key, "head": head, "etag": etag }),
+    );
+}
+
 /// `?since=`: the last event's id the client heard.
 #[derive(Deserialize)]
 pub struct Since {
@@ -346,58 +361,30 @@ async fn still_listening(_app: &App, _device: &str) -> bool {
 
 /// What `/api/device/capabilities` says of the stream: where it is and the events it sends.
 pub fn capabilities() -> Value {
-    json!({ "path": "/api/device/library/events", "kinds": ["timeline"], "resume": true })
+    json!({ "path": "/api/device/library/events", "kinds": ["timeline", "edit"], "resume": true })
 }
 
+/// Reading a stream in tests, here and in `contract`.
 #[cfg(test)]
-mod tests {
+pub(crate) mod testing {
     use super::*;
 
-    /// An id follows on from where it was, for its own person; one from another start, a number not reached or
-    /// past what is held for its person is a reset.
-    #[test]
-    fn a_since_follows_on_or_resets() {
-        let e = Events::default();
-        assert_eq!(e.start("ann", None), Start::Now);
-        e.push("ann".into(), "timeline", json!({}));
-        e.push("bob".into(), "timeline", json!({}));
-        assert_eq!(e.start("ann", Some(&e.id(0))), Start::After(0));
-        assert_eq!(e.start("ann", Some(&e.id(2))), Start::After(2));
-        assert_eq!(e.start("ann", Some(&e.id(3))), Start::Reset("unknown"));
-        assert_eq!(e.start("ann", Some("0000-1")), Start::Reset("restarted"));
-        assert_eq!(e.start("ann", Some("nonsense")), Start::Reset("unknown"));
-        assert!(matches!(e.after("ann", 0), Next::Event(h) if h.seq == 1));
-        assert!(matches!(e.after("ann", 1), Next::Nothing(2)));
-        // Bob's events push Ann's first out: Ann, from before it, is reset; Bob is not.
-        for _ in 0..HELD {
-            e.push("bob".into(), "timeline", json!({}));
-        }
-        assert_eq!(e.start("ann", Some(&e.id(0))), Start::Reset("too-old"));
-        assert!(matches!(e.after("ann", 0), Next::Lost));
-        assert_eq!(e.start("ann", Some(&e.id(1))), Start::After(1));
-        assert_eq!(e.start("bob", Some(&e.id(1))), Start::Reset("too-old"));
-        assert_eq!(e.start("bob", Some(&e.id(2))), Start::After(2));
-    }
-
     /// One event as read off a stream.
-    #[cfg(all(feature = "devices", feature = "immich"))]
     #[derive(Debug, Default)]
-    struct Frame {
-        id: String,
-        event: String,
-        data: Value,
+    pub(crate) struct Frame {
+        pub(crate) id: String,
+        pub(crate) event: String,
+        pub(crate) data: Value,
     }
 
     /// A stream's body, read event by event.
-    #[cfg(all(feature = "devices", feature = "immich"))]
-    struct Frames {
+    pub(crate) struct Frames {
         body: axum::body::BodyDataStream,
         buf: String,
     }
 
-    #[cfg(all(feature = "devices", feature = "immich"))]
     impl Frames {
-        fn of(resp: Response) -> Self {
+        pub(crate) fn of(resp: Response) -> Self {
             assert_eq!(resp.status(), axum::http::StatusCode::OK);
             let kind = resp.headers()[axum::http::header::CONTENT_TYPE].clone();
             assert_eq!(kind, "text/event-stream");
@@ -408,7 +395,7 @@ mod tests {
         }
 
         /// The next event within `wait`, comments passed over; `None` when none came.
-        async fn next(&mut self, wait: Duration) -> Option<Frame> {
+        pub(crate) async fn next(&mut self, wait: Duration) -> Option<Frame> {
             use futures_util::StreamExt;
             let until = tokio::time::Instant::now() + wait;
             loop {
@@ -434,6 +421,37 @@ mod tests {
                     .push_str(std::str::from_utf8(&chunk.unwrap()).unwrap());
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{testing::*, *};
+
+    /// An id follows on from where it was, for its own person; one from another start, a number not reached or
+    /// past what is held for its person is a reset.
+    #[test]
+    fn a_since_follows_on_or_resets() {
+        let e = Events::default();
+        assert_eq!(e.start("ann", None), Start::Now);
+        e.push("ann".into(), "timeline", json!({}));
+        e.push("bob".into(), "timeline", json!({}));
+        assert_eq!(e.start("ann", Some(&e.id(0))), Start::After(0));
+        assert_eq!(e.start("ann", Some(&e.id(2))), Start::After(2));
+        assert_eq!(e.start("ann", Some(&e.id(3))), Start::Reset("unknown"));
+        assert_eq!(e.start("ann", Some("0000-1")), Start::Reset("restarted"));
+        assert_eq!(e.start("ann", Some("nonsense")), Start::Reset("unknown"));
+        assert!(matches!(e.after("ann", 0), Next::Event(h) if h.seq == 1));
+        assert!(matches!(e.after("ann", 1), Next::Nothing(2)));
+        // Bob's events push Ann's first out: Ann, from before it, is reset; Bob is not.
+        for _ in 0..HELD {
+            e.push("bob".into(), "timeline", json!({}));
+        }
+        assert_eq!(e.start("ann", Some(&e.id(0))), Start::Reset("too-old"));
+        assert!(matches!(e.after("ann", 0), Next::Lost));
+        assert_eq!(e.start("ann", Some(&e.id(1))), Start::After(1));
+        assert_eq!(e.start("bob", Some(&e.id(1))), Start::Reset("too-old"));
+        assert_eq!(e.start("bob", Some(&e.id(2))), Start::After(2));
     }
 
     /// A phone in library mode hears its person's timelines change, and only theirs; dropped, it picks up where it
@@ -691,6 +709,168 @@ mod tests {
         t["head"] = json!(heads[1]);
         let saved = json_of(ask("PUT", &one, Who::Session("sa"), Some(t)).await.unwrap()).await;
         assert_eq!(old.next(wait).await.unwrap().data["head"], saved["head"]);
+    }
+
+    /// Every write to a photo's history is heard as `edit`, with the key the client's route names and the head and
+    /// etag the write left: a save, a version made current again; and a virtual copy's save with the copy's key and
+    /// head (module `copies`). The photo's own edit is read as the stream says.
+    #[tokio::test]
+    async fn a_photo_s_history_write_is_heard_with_its_key_and_head() {
+        use axum::{
+            Router,
+            body::Body,
+            extract::Request,
+            http::{StatusCode, header},
+            routing::get,
+        };
+        use tower::ServiceExt;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().canonicalize().unwrap();
+        let photos = dir.join("photos");
+        std::fs::create_dir_all(&photos).unwrap();
+        let original = photos.join("DSC_1.NEF");
+        std::fs::write(&original, b"raw").unwrap();
+        let mut config = crate::config::Config::default();
+        config.server.state_dir = dir.join("state");
+        config
+            .roots
+            .push(crate::config::Root::new("Photos", &photos));
+        let app = App::new(config).unwrap();
+        let key = "a".repeat(40);
+        app.store
+            .put(
+                "assets",
+                &key,
+                &crate::AssetRecord {
+                    path: original.clone(),
+                    file_name: "DSC_1.NEF".into(),
+                },
+            )
+            .await
+            .unwrap();
+        let routes = Router::new()
+            .route(
+                "/api/assets/{key}/edit",
+                get(crate::get_edit).put(crate::put_edit),
+            )
+            .route(
+                "/api/assets/{key}/history/checkout",
+                axum::routing::post(crate::checkout),
+            )
+            .route("/api/events", get(web));
+        #[cfg(feature = "copies")]
+        let routes = routes.route(
+            "/api/assets/{key}/copies",
+            axum::routing::post(crate::copies::create),
+        );
+        let routes = routes.with_state(app.clone());
+        let ask = |method: &str, path: &str, body: Option<Value>| {
+            let r = Request::builder().method(method).uri(path);
+            let r = match body {
+                Some(b) => r
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(b.to_string())),
+                None => r.body(Body::empty()),
+            };
+            routes.clone().oneshot(r.unwrap())
+        };
+        let json_of = |r: Response| async move {
+            assert_eq!(r.status(), StatusCode::OK);
+            let b = axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap();
+            serde_json::from_slice::<Value>(&b).unwrap()
+        };
+        let wait = Duration::from_secs(5);
+        let quiet = Duration::from_millis(300);
+        let mut heard = Frames::of(ask("GET", "/api/events", None).await.unwrap());
+        assert_eq!(heard.next(wait).await.expect("ready").event, "ready");
+
+        // A save: the key, and the head and etag the save answered.
+        let mut edit = serde_json::to_value(tonality_color::EditParams::default()).unwrap();
+        edit["exposure"]["ev"] = json!(0.7);
+        let at = format!("/api/assets/{key}/edit");
+        let saved = json_of(
+            ask(
+                "PUT",
+                &at,
+                Some(json!({ "edit": edit, "base": "original" })),
+            )
+            .await
+            .unwrap(),
+        )
+        .await;
+        assert_ne!(saved["head"], json!("original"));
+        let e = heard.next(wait).await.expect("the save");
+        assert_eq!(e.event, "edit");
+        assert_eq!(
+            (&e.data["key"], &e.data["head"], &e.data["etag"]),
+            (&json!(key), &saved["head"], &saved["etag"])
+        );
+        assert!(e.data["at"].is_u64());
+        // What the stream says is what a read gives.
+        let read = json_of(ask("GET", &at, None).await.unwrap()).await;
+        assert_eq!(
+            (&read["head"], &read["etag"]),
+            (&saved["head"], &saved["etag"])
+        );
+
+        // The original made current again: heard at `original`.
+        let back = json_of(
+            ask(
+                "POST",
+                &format!("/api/assets/{key}/history/checkout"),
+                Some(json!({ "node": "original" })),
+            )
+            .await
+            .unwrap(),
+        )
+        .await;
+        assert_eq!(back["head"], json!("original"));
+        let e = heard.next(wait).await.expect("the checkout");
+        assert_eq!(
+            (&e.data["key"], &e.data["head"]),
+            (&json!(key), &json!("original"))
+        );
+        assert_eq!(e.data["etag"], back["etag"]);
+
+        // A virtual copy made (the photo's own key, its head unchanged), then saved: the copy's key and head.
+        #[cfg(feature = "copies")]
+        {
+            let made = json_of(
+                ask(
+                    "POST",
+                    &format!("/api/assets/{key}/copies"),
+                    Some(json!({ "name": "Mono" })),
+                )
+                .await
+                .unwrap(),
+            )
+            .await;
+            let copy = made["copies"][0]["id"].as_str().unwrap().to_string();
+            let e = heard.next(wait).await.expect("the copy made");
+            assert_eq!(
+                (&e.data["key"], &e.data["head"]),
+                (&json!(key), &json!("original"))
+            );
+            let copy_key = format!("{key}~{copy}");
+            edit["exposure"]["ev"] = json!(-0.3);
+            let saved = json_of(
+                ask(
+                    "PUT",
+                    &format!("/api/assets/{copy_key}/edit"),
+                    Some(json!({ "edit": edit, "base": made["copies"][0]["head"] })),
+                )
+                .await
+                .unwrap(),
+            )
+            .await;
+            let e = heard.next(wait).await.expect("the copy's save");
+            assert_eq!(
+                (&e.data["key"], &e.data["head"], &e.data["etag"]),
+                (&json!(copy_key), &saved["head"], &saved["etag"])
+            );
+        }
+        assert!(heard.next(quiet).await.is_none());
     }
 
     #[cfg(all(feature = "devices", feature = "immich"))]

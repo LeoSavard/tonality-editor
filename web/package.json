@@ -16,7 +16,7 @@
 		"build": "vite build",
 		"preview": "vite preview",
 		"prepare": "svelte-kit sync || echo ''",
-		"test": "node --test scripts/*.test.mjs",
+		"test": "node --test scripts/*.test.mjs ../dev/*.test.mjs",
 		"glossary": "node scripts/glossary.mjs",
 		"check": "npm run -s generate && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json"
 	},

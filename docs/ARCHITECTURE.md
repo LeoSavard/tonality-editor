@@ -117,6 +117,7 @@ ranged, painted and edged by the brush passes before develop samples them.
 | What's stored in the sidecar | `crates/xmp` — it serializes `EditParams` generically, field names in PascalCase |
 | Edit history and versions | `crates/xmp/src/history.rs`, `web/src/lib/ui/HistoryPanel.svelte` |
 | Export and versions | `crates/api/src/export.rs`, `crates/worker/src/export.rs` |
+| The event stream (module `video-editor`): a timeline's or a photo edit's new head told to the other devices as it happens | `crates/api/src/events.rs` (`timeline`, `edit`; pushed from `video/timelines.rs` and `write_sidecar` in `lib.rs`), `web/src/lib/events.ts` (one `EventSource` for the page), `web/src/lib/state/edit-events.ts` (what the photo editor does with one); [`DEVICES.md`](DEVICES.md), "The event stream" |
 | A rectangle of a photo developed as export develops the whole: the loupe's tile, and the export in tiles of a picture larger than a texture | `crates/worker/src/regions.rs`, `Reader::region` in `crates/raw/src/linear_dng.rs`, `RetouchPass::spot` in `crates/engine/src/retouch.rs` |
 | The editor's tools: names, groups, order, module, glossary terms | `web/src/lib/editor/catalog.ts` (plain data: the app, the smoke scripts and the tests read it) |
 | A tool's controls | `web/src/lib/tools/<id>/Panel.svelte`, which wires `web/src/lib/ui/sections/*` (and a module's components) to the editor; `web/src/lib/tools/registry.ts` loads them and filters by what the server offers |
@@ -193,29 +194,45 @@ The global Saturation slider (PR #4: one commit for the core, one for the UI) is
   phone, through a tunnel to `./dev/serve`, since Safari's WebGPU needs HTTPS. The page posts its renders as a run
   under `<state>/parity/<run>/`. Then `tonality-dev parity compare web/static/parity testdata/parity-out <run dir>`
   checks them against this machine's native renders (run `parity native` first if the fixtures changed).
-- **Before pushing, run what CI runs:** `./dev/run ./dev/ci-checks` (docs/CI.md), every step or some (`--list`). The
-  owner's Beelink runs the same on every pushed branch head and posts `beelink/checks`; GitHub's own CI stays off (its
-  free minutes), so never start it. `check` and
-  `test` passing is *not* the gate; Clippy is, with warnings denied:
+- **Before pushing.** `./dev/run ./dev/check` is the fast, optional gate for what you touched. `./dev/run
+  ./dev/ci-checks` is the full gate (docs/CI.md): every step or some (`--list`), and the owner's Beelink runs it on
+  every pushed branch head and posts the result as the commit status `beelink/checks`. GitHub's own CI stays off (its
+  free minutes), so never start it. `check` and `test` passing is *not* the gate; Clippy is, with warnings denied.
 
   ```bash
-  ./dev/run cargo fmt --all --check
-  ./dev/run cargo clippy --workspace --exclude 'tonality-ml*' --all-targets -- -D warnings
-  ./dev/run cargo test --workspace --exclude 'tonality-ml*'    # tonality-ml (module `masks`) is checked on its own
-  # the full build too (docs/MODULES.md): the same two with --features tonality/full,tonality-devtools/full
-  ./dev/run bash -c 'cd /src && TS_RS_EXPORT_DIR=/src/web/src/lib/generated cargo test -q -p tonality-color --features ts export_bindings'
-  git status --porcelain -- web/src/lib/generated   # must be empty: CI fails on drift
+  ./dev/run ./dev/check                # dev/ci-checks' steps for what changed since the upstream (committed or not)
+  ./dev/run ./dev/check --list         # the plan alone: changed paths → crates → steps, and what is left out and why
+  ./dev/run ./dev/check --base origin/main
+  printf 'contract/server/capabilities.json\n' | ./dev/run ./dev/check --list --paths -   # a plan for given paths
+  ./dev/check                          # the same from the host; in a worktree, the way that works (below)
+  ./dev/run ./dev/ci-checks            # the full gate, as the Beelink runs it
   ```
+
+  dev/check compares with the branch's upstream (what is already pushed; `origin/main` when there is none) and the
+  working tree. `dev/check-plan.mjs` (from `cargo metadata`) maps each path to crates: the crate whose directory holds
+  it (`shaders/` is `tonality-shaders`, `third_party/` `tonality-libraw-sys`), every crate that embeds it
+  (`include_str!`, `include_bytes!`, a build script's path), and then their dependants; and the crates whose tests
+  read it at run time (`Path::new(env!("CARGO_MANIFEST_DIR")).join("../../contract")`, `concat!(env!(…), …)`), for
+  their own tests only: so `contract/`, `shaders/uniforms/`, `web/src/lib/formats.ts` and `docs/MODULES.md` reach the
+  tests that read them. It then runs `./dev/ci-checks <steps>` with `CI_PACKAGES`, `CI_FULL_PACKAGES` and
+  `CI_FULL_FEATURES` set to those crates: fmt and web always (the attribution check covers every file), Clippy and
+  the tests core and full, the licences when a `Cargo.toml` changed, the generated TypeScript when `tonality-color` is
+  built from the change, `ml`, `install` and `parity` when what they build changed. The step commands live in
+  dev/ci-checks alone. What the planner can't tell (the workspace's `Cargo.toml` or `Cargo.lock`,
+  `rust-toolchain.toml`, `.cargo/`, `deny.toml`, `dev/Dockerfile`, `dev/ci-checks` itself, a path no rule covers) runs
+  all of dev/ci-checks, and the plan says why. In a worktree, git's own files are outside what the container mounts:
+  run `./dev/check` from the host, which starts the container itself with that directory mounted read-only. The
+  planner's tests are `dev/check-plan.test.mjs`, run by the web's `npm test`.
 
   CI's other job is parity. It builds the fixtures, renders them natively and in Chromium's WebGPU under
   SwiftShader, compares the two, and checks the browser's clip level (`levels-check.mjs`).
-  `TONALITY_GPU=none ./dev/run cargo test --workspace` runs everything on the software renderer, as a machine without
-  a GPU would.
+  `TONALITY_GPU=none ./dev/run cargo test --package <crate>` runs a crate's tests on the software renderer, as a
+  machine without a GPU would; only the crates that depend on `tonality-engine` or on `wgpu` can differ there.
 - **Before a major release, run `./dev/release-check`.** It runs everything above and every browser test, locally,
-  with one report. That covers the gates (CI's, plus the workspace tests on the software renderer, `npm run check`
-  and `npm test`), parity on this GPU and on SwiftShader, the installer test, every smoke script against a fresh
-  server per profile, and the crawler. The profiles are full, core, film standards, no GPU at all, and the three
-  Immich set-ups against the stand-in. It takes hours, not minutes.
+  with one report. That covers the gates (CI's, plus the GPU crates' tests on the software renderer, `npm run
+  check`, `npm test` and Clippy on the newest stable Rust), parity on this GPU and on SwiftShader, the installer
+  test, every smoke script against a fresh server per profile, and the crawler. The profiles are full, core, film
+  standards, no GPU at all, and the three Immich set-ups against the stand-in. It takes hours, not minutes.
   - Its manifests are in `dev/release/`: `smoke.tsv` (each case's profile, module, script and arguments),
     `not-run.tsv` (the scripts it deliberately doesn't run, and why), `fixtures.tsv` (the photos, copied afresh from
     `testdata/cache` for each profile and checked by SHA-1), and `config/` (the Immich profiles' configurations).

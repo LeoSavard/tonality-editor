@@ -14,7 +14,8 @@
   },
   "events": {
     "kinds": [
-      "timeline"
+      "timeline",
+      "edit"
     ],
     "path": "/api/device/library/events",
     "resume": true
