@@ -166,168 +166,7 @@ impl Seams {
         if !progress(0.1) {
             return None;
         }
-        // The overlaps, in cells, for the order.
-        let count = frames.len();
-        let mut overlap = vec![vec![0i64; count]; count];
-        for i in 0..count {
-            for j in (i + 1)..count {
-                let (a, b) = (&looks[i], &looks[j]);
-                let (x0, x1) = (a.x0.max(b.x0), (a.x0 + a.w).min(b.x0 + b.w));
-                let (y0, y1) = (a.y0.max(b.y0), (a.y0 + a.h).min(b.y0 + b.h));
-                if !(x0 < x1 && y0 < y1) {
-                    continue;
-                }
-                let mut n = 0;
-                for y in y0..y1 {
-                    for x in x0..x1 {
-                        if a.index(x, y).is_some() && b.index(x, y).is_some() {
-                            n += 1;
-                        }
-                    }
-                }
-                overlap[i][j] = n;
-                overlap[j][i] = n;
-            }
-        }
-        // The first of those the others overlap most, then each time the first of those that overlap the laid
-        // most.
-        let mut order: Vec<usize> = vec![];
-        let mut laid = vec![false; count];
-        if count > 0 {
-            let mut start = 0;
-            for i in 1..count {
-                if overlap[start].iter().sum::<i64>() < overlap[i].iter().sum::<i64>() {
-                    start = i;
-                }
-            }
-            order.push(start);
-            laid[start] = true;
-        }
-        while order.len() < count {
-            let with =
-                |a: usize| -> i64 { (0..count).filter(|l| laid[*l]).map(|l| overlap[a][l]).sum() };
-            let mut next = None;
-            for i in (0..count).filter(|i| !laid[*i]) {
-                match next {
-                    Some(best) if !(with(best) < with(i)) => {}
-                    _ => next = Some(i),
-                }
-            }
-            let next = next.unwrap();
-            order.push(next);
-            laid[next] = true;
-        }
-
-        let mut labels = vec![-1i16; gw * gh];
-        let mut laid_value = vec![0.0f32; gw * gh];
-        let mut laid_inner = vec![0.0f32; gw * gh];
-        let mut laid_detail = vec![0.0f32; gw * gh];
-        let mut cost: i64 = 0;
-        let mut shared = 0usize;
-        for (step, &k) in order.iter().enumerate() {
-            let look = &looks[k];
-            // The cells this frame covers: those already laid are cut between the laid and this frame.
-            let mut node = vec![-1i32; look.w * look.h];
-            let mut cells: Vec<(usize, usize)> = vec![];
-            for v in 0..look.h {
-                for u in 0..look.w {
-                    let at = v * look.w + u;
-                    if !(look.inner[at] >= 0.0) {
-                        continue;
-                    }
-                    let (x, y) = (look.x0 + u, look.y0 + v);
-                    let g = y * gw + x;
-                    if labels[g] < 0 {
-                        labels[g] = k as i16;
-                        laid_value[g] = look.value[at];
-                        laid_inner[g] = look.inner[at];
-                        laid_detail[g] = look.detail[at];
-                    } else {
-                        node[at] = cells.len() as i32;
-                        cells.push((x, y));
-                    }
-                }
-            }
-            shared += cells.len();
-            if !cells.is_empty() {
-                // The graph: the source keeps what is laid, the sink takes this frame. Costs in thousandths of a
-                // log unit.
-                let mut graph = MaxFlow::new(cells.len());
-                let scale = 1000.0f64;
-                // How much the laid frame and this one differ at a cell: their logs apart, at most 1 (a moving
-                // thing is as bad as can be wherever it is).
-                let differ = |x: usize, y: usize| -> f64 {
-                    match look.index(x, y) {
-                        Some(i) => (laid_value[y * gw + x] - look.value[i]).abs().min(1.0) as f64,
-                        None => 1.0,
-                    }
-                };
-                let floor = 0.02f64;
-                for (n, &(x, y)) in cells.iter().enumerate() {
-                    let (i, g) = (look.index(x, y).unwrap(), y * gw + x);
-                    // A frame near its own edge is a little worse (its fall-off, its lens's softness).
-                    let mut keep = 0.05 * (1.0 - laid_inner[g]) as f64;
-                    let mut take = 0.05 * (1.0 - look.inner[i]) as f64;
-                    // A frame blurred where the other is sharp is worse, by how much detail it lacks.
-                    let sharper = (look.detail[i] - laid_detail[g]).min(2.0).max(-2.0) as f64;
-                    if sharper > 0.0 {
-                        keep += SHARPNESS * sharper;
-                    } else {
-                        take -= SHARPNESS * sharper;
-                    }
-                    // Neighbours not in the graph: the laid alone (the cut must not take this frame beside it
-                    // without paying) or this frame alone (the same, the other way).
-                    for (dx, dy) in [(1i64, 0i64), (-1, 0), (0, 1), (0, -1)] {
-                        let (qx, qy) = (x as i64 + dx, y as i64 + dy);
-                        if !(qx >= 0 && qy >= 0 && qx < gw as i64 && qy < gh as i64) {
-                            continue;
-                        }
-                        let (qx, qy) = (qx as usize, qy as usize);
-                        let in_frame = look.index(qx, qy);
-                        if let Some(j) = in_frame
-                            && node[j] >= 0
-                        {
-                            continue;
-                        }
-                        let there = labels[qy * gw + qx];
-                        let laid_there = there >= 0 && there != k as i16;
-                        let d = 2.0 * differ(x, y) + floor;
-                        if in_frame.is_none() && laid_there {
-                            take += d; // beside the laid only
-                        } else if in_frame.is_some() && !laid_there {
-                            keep += d; // beside this frame only
-                        }
-                    }
-                    graph.set_terminals(n, (take * scale) as i64, (keep * scale) as i64);
-                    // Edges to the right and below, within the graph.
-                    for (dx, dy) in [(1usize, 0usize), (0, 1)] {
-                        let (qx, qy) = (x + dx, y + dy);
-                        let Some(j) = look.index(qx, qy) else {
-                            continue;
-                        };
-                        if node[j] < 0 {
-                            continue;
-                        }
-                        let c = ((differ(x, y) + differ(qx, qy) + floor) * scale) as i64;
-                        graph.add_edge(n, node[j] as usize, c, c);
-                    }
-                }
-                cost += graph.solve();
-                for (n, &(x, y)) in cells.iter().enumerate() {
-                    if graph.on_source_side(n) {
-                        continue;
-                    }
-                    let (i, g) = (look.index(x, y).unwrap(), y * gw + x);
-                    labels[g] = k as i16;
-                    laid_value[g] = look.value[i];
-                    laid_inner[g] = look.inner[i];
-                    laid_detail[g] = look.detail[i];
-                }
-            }
-            if !progress(0.1 + 0.8 * (step + 1) as f64 / order.len() as f64) {
-                return None;
-            }
-        }
+        let (labels, cost, shared) = laid(&looks, gw, gh, progress)?;
 
         let (soft_frames, soft_shares) = soften(&labels, &looks, gw, gh, blend);
         if !progress(1.0) {
@@ -346,6 +185,182 @@ impl Seams {
             ),
         })
     }
+}
+
+/// The frame each cell of a grid of `gw` × `gh` cells comes from (-1 none), for frames the grid sees as `looks`: the
+/// frame the others overlap most first, then each time the frame that overlaps those laid most, each cut against
+/// what is laid where the two agree. With it, what the cuts cost (thousandths of a log unit) and how many cells
+/// two frames or more saw. `None` when `progress` (told 0.1 to 0.9) stops it. This server's own merge cuts its
+/// seams with it too (`pano::Canvas::cut`), from looks of its own making.
+pub(crate) fn laid(
+    looks: &[Look],
+    gw: usize,
+    gh: usize,
+    progress: &(dyn Fn(f64) -> bool + Sync),
+) -> Option<(Vec<i16>, i64, usize)> {
+    // The overlaps, in cells, for the order.
+    let count = looks.len();
+    let mut overlap = vec![vec![0i64; count]; count];
+    for i in 0..count {
+        for j in (i + 1)..count {
+            let (a, b) = (&looks[i], &looks[j]);
+            let (x0, x1) = (a.x0.max(b.x0), (a.x0 + a.w).min(b.x0 + b.w));
+            let (y0, y1) = (a.y0.max(b.y0), (a.y0 + a.h).min(b.y0 + b.h));
+            if !(x0 < x1 && y0 < y1) {
+                continue;
+            }
+            let mut n = 0;
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    if a.index(x, y).is_some() && b.index(x, y).is_some() {
+                        n += 1;
+                    }
+                }
+            }
+            overlap[i][j] = n;
+            overlap[j][i] = n;
+        }
+    }
+    // The first of those the others overlap most, then each time the first of those that overlap the laid
+    // most.
+    let mut order: Vec<usize> = vec![];
+    let mut laid = vec![false; count];
+    if count > 0 {
+        let mut start = 0;
+        for i in 1..count {
+            if overlap[start].iter().sum::<i64>() < overlap[i].iter().sum::<i64>() {
+                start = i;
+            }
+        }
+        order.push(start);
+        laid[start] = true;
+    }
+    while order.len() < count {
+        let with =
+            |a: usize| -> i64 { (0..count).filter(|l| laid[*l]).map(|l| overlap[a][l]).sum() };
+        let mut next = None;
+        for i in (0..count).filter(|i| !laid[*i]) {
+            match next {
+                Some(best) if !(with(best) < with(i)) => {}
+                _ => next = Some(i),
+            }
+        }
+        let next = next.unwrap();
+        order.push(next);
+        laid[next] = true;
+    }
+
+    let mut labels = vec![-1i16; gw * gh];
+    let mut laid_value = vec![0.0f32; gw * gh];
+    let mut laid_inner = vec![0.0f32; gw * gh];
+    let mut laid_detail = vec![0.0f32; gw * gh];
+    let mut cost: i64 = 0;
+    let mut shared = 0usize;
+    for (step, &k) in order.iter().enumerate() {
+        let look = &looks[k];
+        // The cells this frame covers: those already laid are cut between the laid and this frame.
+        let mut node = vec![-1i32; look.w * look.h];
+        let mut cells: Vec<(usize, usize)> = vec![];
+        for v in 0..look.h {
+            for u in 0..look.w {
+                let at = v * look.w + u;
+                if !(look.inner[at] >= 0.0) {
+                    continue;
+                }
+                let (x, y) = (look.x0 + u, look.y0 + v);
+                let g = y * gw + x;
+                if labels[g] < 0 {
+                    labels[g] = k as i16;
+                    laid_value[g] = look.value[at];
+                    laid_inner[g] = look.inner[at];
+                    laid_detail[g] = look.detail[at];
+                } else {
+                    node[at] = cells.len() as i32;
+                    cells.push((x, y));
+                }
+            }
+        }
+        shared += cells.len();
+        if !cells.is_empty() {
+            // The graph: the source keeps what is laid, the sink takes this frame. Costs in thousandths of a
+            // log unit.
+            let mut graph = MaxFlow::new(cells.len());
+            let scale = 1000.0f64;
+            // How much the laid frame and this one differ at a cell: their logs apart, at most 1 (a moving
+            // thing is as bad as can be wherever it is).
+            let differ = |x: usize, y: usize| -> f64 {
+                match look.index(x, y) {
+                    Some(i) => (laid_value[y * gw + x] - look.value[i]).abs().min(1.0) as f64,
+                    None => 1.0,
+                }
+            };
+            let floor = 0.02f64;
+            for (n, &(x, y)) in cells.iter().enumerate() {
+                let (i, g) = (look.index(x, y).unwrap(), y * gw + x);
+                // A frame near its own edge is a little worse (its fall-off, its lens's softness).
+                let mut keep = 0.05 * (1.0 - laid_inner[g]) as f64;
+                let mut take = 0.05 * (1.0 - look.inner[i]) as f64;
+                // A frame blurred where the other is sharp is worse, by how much detail it lacks.
+                let sharper = (look.detail[i] - laid_detail[g]).min(2.0).max(-2.0) as f64;
+                if sharper > 0.0 {
+                    keep += SHARPNESS * sharper;
+                } else {
+                    take -= SHARPNESS * sharper;
+                }
+                // Neighbours not in the graph: the laid alone (the cut must not take this frame beside it
+                // without paying) or this frame alone (the same, the other way).
+                for (dx, dy) in [(1i64, 0i64), (-1, 0), (0, 1), (0, -1)] {
+                    let (qx, qy) = (x as i64 + dx, y as i64 + dy);
+                    if !(qx >= 0 && qy >= 0 && qx < gw as i64 && qy < gh as i64) {
+                        continue;
+                    }
+                    let (qx, qy) = (qx as usize, qy as usize);
+                    let in_frame = look.index(qx, qy);
+                    if let Some(j) = in_frame
+                        && node[j] >= 0
+                    {
+                        continue;
+                    }
+                    let there = labels[qy * gw + qx];
+                    let laid_there = there >= 0 && there != k as i16;
+                    let d = 2.0 * differ(x, y) + floor;
+                    if in_frame.is_none() && laid_there {
+                        take += d; // beside the laid only
+                    } else if in_frame.is_some() && !laid_there {
+                        keep += d; // beside this frame only
+                    }
+                }
+                graph.set_terminals(n, (take * scale) as i64, (keep * scale) as i64);
+                // Edges to the right and below, within the graph.
+                for (dx, dy) in [(1usize, 0usize), (0, 1)] {
+                    let (qx, qy) = (x + dx, y + dy);
+                    let Some(j) = look.index(qx, qy) else {
+                        continue;
+                    };
+                    if node[j] < 0 {
+                        continue;
+                    }
+                    let c = ((differ(x, y) + differ(qx, qy) + floor) * scale) as i64;
+                    graph.add_edge(n, node[j] as usize, c, c);
+                }
+            }
+            cost += graph.solve();
+            for (n, &(x, y)) in cells.iter().enumerate() {
+                if graph.on_source_side(n) {
+                    continue;
+                }
+                let (i, g) = (look.index(x, y).unwrap(), y * gw + x);
+                labels[g] = k as i16;
+                laid_value[g] = look.value[i];
+                laid_inner[g] = look.inner[i];
+                laid_detail[g] = look.detail[i];
+            }
+        }
+        if !progress(0.1 + 0.8 * (step + 1) as f64 / order.len() as f64) {
+            return None;
+        }
+    }
+    Some((labels, cost, shared))
 }
 
 /// Softened: each cell's share of each frame, the mean over the cells `blend` around it of those whose frame
@@ -397,23 +412,24 @@ fn soften(
 
 /// Each frame as the grid sees it: where it covers, the log of its corrected luminance and how far from its edges.
 #[derive(Default)]
-struct Look {
-    x0: usize,
-    y0: usize,
-    w: usize,
-    h: usize,
-    value: Vec<f32>,
+pub(crate) struct Look {
+    pub(crate) x0: usize,
+    pub(crate) y0: usize,
+    pub(crate) w: usize,
+    pub(crate) h: usize,
+    pub(crate) value: Vec<f32>,
     /// From 0 at its edge to 1 a half of its short side in; -1 outside.
-    inner: Vec<f32>,
+    pub(crate) inner: Vec<f32>,
     /// How much fine detail it has there: the log of the mean size of its luminance's Laplacian (of the log) at
     /// its finest level, over the cell and the cells around. Where two frames see the same, the one with less is
     /// blurred: shaken, or out of focus.
-    detail: Vec<f32>,
+    pub(crate) detail: Vec<f32>,
 }
 
 impl Look {
+    /// Where in its own cells the grid's cell (x, y) is, if it sees it.
     #[inline(always)]
-    fn index(&self, x: usize, y: usize) -> Option<usize> {
+    pub(crate) fn index(&self, x: usize, y: usize) -> Option<usize> {
         if !(x >= self.x0 && y >= self.y0) {
             return None;
         }

@@ -612,10 +612,11 @@ never in its place: `merged_<package>_larger.dng` and `merged_<package>_server.d
   a large panorama's picture is smaller than its frames; this is the same picture with every pixel the frames
   have, up to 16,384 on its longer side (what Tonalité's editor opens whole). Offered only where the phone decided
   and the picture can be larger by a fiftieth or more.
-- `server`: this server's own merge of the same frames (its own matching, its seams blended in bands, cut to a
-  rectangle, in the camera's own colour). Another picture, not the phone's made better: it does not cut around
-  what moved between frames, and takes three to four times the memory and the time. It can also be asked for where
-  the first merge failed.
+- `server`: this server's own merge of the same frames (its own matching, its seams cut around what moved between
+  frames and blended in bands, cut to a rectangle, in the camera's own colour). Another picture, not the phone's
+  made finer: the frames are matched and placed again, so its framing and its seams are its own, and it takes two
+  to four times the memory and the time. Its step under way reads `Developing`, `Solving`, `Cutting seams`,
+  `Blending`, `Finishing`, `Writing`. It can also be asked for where the first merge failed.
 
 A single package's answer (`GET …/panoramas/{id}`, and what `PUT`, `POST …/merge` and `DELETE …/merge` answer) says
 them in `ways`, with `memoryFree`, the worker's free memory in bytes where it says. Each entry is `{ way, state }`

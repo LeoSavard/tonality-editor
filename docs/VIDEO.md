@@ -1297,8 +1297,9 @@ sent, what was already here, and what was refused and why.
   **Panoramas here** (`Panoramas.svelte`, under the plan; the newest six packages of whoever asks) offers two more
   from the same frames, each a photo of its own beside the first: **The same picture, larger** (the phone's merge
   drawn from the frames at their own size, with its size and how many times the phone's) and **This server's own
-  merge** (matched again here, blended across its seams, cut to a rectangle; it says that it can leave a piece of
-  what moved behind, and that it takes several times the memory and the time). Each says the memory it needs
+  merge** (matched again here, its seams cut around what moved and blended across, cut to a rectangle; it says
+  that it is another picture, to compare with the phone's, and that it takes several times the memory and the
+  time). Each says the memory it needs
   before it is asked for, and the memory free; where that may not be enough it says so and can still be tried,
   the merge refusing itself with a sentence before it starts. Under way, a way shows its step and share, with
   **Stop**; made, its size and **Open** (the editor). The ways, their states and the routes' `way` are in

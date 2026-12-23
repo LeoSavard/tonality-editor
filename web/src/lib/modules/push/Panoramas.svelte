@@ -89,7 +89,7 @@ own beside the first; nothing is replaced. -->
 			return `The same merge drawn from the frames at their own size${dims(w) ? `: ${dims(w)}` : ''}${times ? `, ${times}` : ''}.${memory ? ` It takes ${memory}.` : ''}`;
 		}
 		if (made) return dims(w);
-		return `The same frames matched again by this server, blended across their seams and cut to a rectangle: another picture. Where something moved between frames it can leave a piece of it behind, which your phone's merge cuts around. It takes several times the memory and the time${memory ? `: ${memory}${free}` : ''}.`;
+		return `The same frames matched again by this server, its seams cut around what moved and blended across, and the picture cut to a rectangle: another picture, to compare with your phone's. It takes several times the memory and the time${memory ? `: ${memory}${free}` : ''}.`;
 	}
 
 	/** Where a way's merge is, while it is under way. */

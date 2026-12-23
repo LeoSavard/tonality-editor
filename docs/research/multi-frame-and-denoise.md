@@ -75,7 +75,9 @@ which every open stitcher descends from:
 5. **Exposure:** in linear raw a constant gain per frame is exact, so compensation is a solved scalar per
    frame, far better behaved than the gamma-domain version.
 6. **Seams** (graph cut, or a cheaper dynamic-programming seam) to route around moving things, then
-   **multi-band blending** (Burt & Adelson) on the shared pyramid.
+   **multi-band blending** (Burt & Adelson) on the shared pyramid. Built in two steps: first each direction from
+   the frame whose axis is nearest, blended ("Tonalité pano 1"); since 2026-12-23 the seams are cut first where
+   the frames agree ("Tonalité pano 2": "The server's own seams", under "Three ways" below).
 7. **Output:** the linear float DNG, with an optional crop to the largest rectangle.
 
 Licences: OpenCV's `stitching` module is Apache-2.0 and an allowed reference (but a heavy C++ dependency, and
@@ -247,7 +249,7 @@ top-level `merge`), in the phone's order and at its precision: `f32` where it ha
 sequence, the first of equals where it takes the first; what runs on every core is what gives the same answer in any
 order. `stitch::METHOD` ("Tonalité stitch 1") is the phone's `Merge.method`: the last of a merge's notes before the
 picture's size, so in the merged file's description. The solve of the section above stays, for any camera's frames
-(`pano`) and for a package by `pano-package --own`, and says `method: Tonalité pano 1` in what it makes. The
+(`pano`) and for a package by `pano-package --own`, and says `method: Tonalité pano 2` in what it makes. The
 package's numbers are read to the last digit (`serde_json`'s `float_roundtrip`, in this crate's manifest): without it
 a rotation's sixteenth digit came out one off.
 
@@ -338,7 +340,8 @@ phone would have, and two more pictures can then be asked for, each a file of it
   pixels. Tested on the contract's cases: the larger picture averaged back down is within 0.0075 of white of the
   small one on average, where a picture one pixel off is 0.036 away (`what_was_decided_is_drawn_larger`).
 - **`server`**: the solve of "Panoramas", above (`own`, moved from `tonality-dev` into the library): its own
-  matches, its seams by the nearest frame and blended in bands, cut to the largest rectangle, in the camera's colour.
+  matches, its seams cut around what moved and blended in bands ("The server's own seams", below), cut to the
+  largest rectangle, in the camera's colour.
 
 **The limit is the editor's, not the merge's.** `tonality_raw::linear_dng::decode_with` opens a linear DNG whose
 longer side is over the graphics card's largest texture (16 384 pixels, the engine's `max_texture_dimension_2d`)
@@ -366,11 +369,47 @@ asks again of the real one before it blends. A merge that needs more than the ma
 refused with a sentence before it holds any of it, and nothing is written; a person is told, not stopped, where the
 estimate says it may not fit.
 
-**Where the two differ to the eye.** On the 17-frame package something moved between frames. The phone's method
-cuts its seams around what moved and keeps it whole; the server's own solve, whose seams go by the nearest frame,
-cut through it and left a piece of it apart from the rest. So `server` is another picture, not the phone's made
-better, and is offered in those words. Where nothing moved, which of the two is the better picture is the owner's
-to judge by eye, on the three files a package now gives.
+**The server's own seams (2026-12-23, `Tonalité pano 2`).** The owner asked that the server do better where it
+can, and on the 17-frame package it did worse in one thing: something moved between frames, the phone's method cut
+its seams around it and kept it whole, and the server's own solve, whose seams went by the nearest frame, cut
+through it, left a piece of it apart from the rest and showed another part of it twice. So its seams are now cut
+too (`pano::Canvas::cut`), before any frame is blended and from what the solve already holds:
+
+- **The cut** is the phone's (`stitch::seams::laid`, Kwatra et al.'s graph cut, the laying of the frames taken
+  out of `Seams::cut` as a function both use; the stitch's contract test holds it unchanged). Each frame is seen on
+  a grid of at most two million cells through its proxy (the log of its luminance, averaged to about a cell, with
+  its gain and its vignetting flattened), with how far in from its edges each cell is; the frames are laid one
+  after another, each cut against what is laid where the two agree. A frame its cells were given to then takes
+  every pixel of them it sees, a seam running straight between the cells' middles, and what is covered, so the
+  picture's size, is as before.
+- **Kept out of the blend where it differs.** A multi-band blend spreads a frame's coarse bands far past a seam,
+  and a seam cut around what moved passes right beside it: with the cut alone the piece was gone and a faint
+  shade of it stayed. So where a frame's luminance is outside what the frame a cell was given to shows in that
+  cell and those around it (or the other way round) by more than 0.05 in the log and a quarter of what those cells
+  span, and a cell around, the frame is left out of the blend and filled from its surroundings as past its own
+  edges (`blend::fill`); not in the cells beside its own, so that the filled meets the real clear of the seam. An
+  edge a fraction of a cell off between two frames is inside both ranges and is left alone.
+- **Measured.** On a made-up scene where one frame saw a disc the next did not, right on the nearest frame's seam
+  (`the_seams_are_cut_around_what_moved`): by the nearest frame, part of the disc; cut, none of it, and the place
+  1.7 % off the scene without it (3.6 % with the frame that saw it left in the blend). Where nothing moved
+  (`seams_cut_where_nothing_moved_leave_the_scene_as_it_is`) the picture is nearer the scene than by the nearest
+  frame (95th centile of the error 0.3 % against 1.2 %), a seam now passing where the frames agree. On the three
+  packages above, on the card: the same sizes, the same memory at its most (6.3, 11.2 and 13.3 GB), and 1 to 2
+  seconds more (12.6, 21 and 50 s). On the 17-frame package the piece apart and the part shown twice are gone;
+  1.6 % of the picture's values changed by more than 8 in 255 of a preview, the most of them at what moved and
+  where things at several distances meet (the places that changed most were looked at, not every one). `tonality-dev pano … --nearest` and `pano-package … --own --nearest` draw as
+  before the cut, to compare.
+- **What it does not do.** A camera that moved between frames leaves things at several distances apart whatever
+  the seam: this solve turns frames about one point and has neither the phone's place for where the camera stood
+  nor its warps, so a step can still show where a seam must cross something near in front of something far (it
+  does on the 17-frame package, behind what moved, as it did before elsewhere). On a full turn the grid does not
+  wrap: the seams are cut everywhere but across the column where the canvas's edges meet. The frames are compared
+  by luminance alone: something that moved and is as bright as what is behind it is not seen to have moved.
+
+**Where the two still differ to the eye.** `server` is another picture, not the phone's made finer: its frames are
+matched and placed again (other framing, by a few pixels to a few tens), it is cut to a rectangle, and its seams
+are hidden by a blend across them in every band where the phone's are softened over a cell. Which of the two is
+the better picture is the owner's to judge by eye, on the three files a package gives.
 
 **The merged file** is written as the phone writes its own (`stitch::editor::write`): half floats (rounded to the
 nearest, as the phone's writer does) in linear Rec. 2020 (D65), `ColorMatrix1` Rec. 2020's and the neutral 1, 1, 1,
@@ -393,8 +432,10 @@ against the phone's merge of them) is `--own`'s: the phone's method merges a kep
 not, as the phone does. (5) The larger picture's seams are the phone's on a coarser footing (a cell of the phone's
 grid is 9 pixels; drawn 1.15 times larger it stands for 10): against the same method deciding at full size, which
 cuts its seams again and so is another picture, it was not compared by eye. (6) The server's own solve against the
-phone's method where nothing moved, at full size: sharpness, noise and the seams were not compared ("Where the two
-differ to the eye", above). (7) The phone's side of the choice: it does not send a package yet.
+phone's method at full size: sharpness, noise and the seams were not compared ("Where the two still differ to the
+eye", above). (7) The phone's side of the choice: its engine sends a package and reads the ways (its P-47), its
+screen was not compiled. (8) The server's own seams on a full turn of real frames: the cut was run on a made-up
+ring only (`a_full_turn_wraps`).
 
 ## HDRIs
 

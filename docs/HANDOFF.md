@@ -158,24 +158,43 @@ cost of compute that not everyone can afford". The ways, the measurements and wh
   and folder); and a package was whole, and merging, once the files its record names had arrived, which
   `merge.json` is not, so a merge could start before what the phone decided was here (the page now sends each
   record last, and the phone is asked to: DEVICES.md, "The record goes last").
+- **The server's own seams** (the same day, after the owner's "if the server can do better, then by all means it
+  should"): its merge cut through something that moved where the phone's method cut around it. Its seams are now cut
+  around what moved too (`pano::Canvas::cut`, by the phone's cut, `stitch::seams::laid`, on the proxies the solve
+  holds), and a frame is kept out of the blend where it differs from the frame a place was given to, so that no
+  shade of what moved is left beside the seam; `Tonalité pano 2`; `--nearest` on `tonality-dev pano` and
+  `pano-package --own` draws as before, to compare. The same sizes and memory, 1 to 2 seconds more. The research
+  section, "The server's own seams", has the method, what was measured and what it does not do (things at several
+  distances where the camera moved; the column where a full turn's edges meet).
 - **Checked:** `cargo fmt`, clippy with warnings denied and the tests of `tonality-merge` (46), `tonality-worker` (28)
   and `tonality-api` (every module on: 150, with the contract's examples and a stand-in worker through every state
   of every way), `svelte-check`, `npm test`. Then for real, on the NVIDIA card: a dev server of this branch, the
   17-frame and the 44-frame packages sent from the Send footage page in a browser, merged on arrival as the phone
   decided, the larger and the server's own asked for from the page, the six photos filed and each opened in the
   editor (the table in the research section).
-- **Not checked:** the whole workspace's tests and `dev/ci-checks` on this branch head (the home server's session
-  runs them when it lands it); the page's smoke test has no panorama in it (`push-smoke.mjs`); a merge refused for
+  After the seams: `tonality-merge`'s tests (48, with and without `editor`), and `dev/ci-checks fmt clippy-core
+  test-core clippy-full test-full web` on the software renderer; the three packages merged with and without the cut
+  on the card and looked at where they differ, the 17-frame one also through `pano-package --way server`, the job's
+  own path (the same picture, every value).
+- **Seen once, not found:** `dev/ci-checks` on 8d463b2 (before the seams), on the software renderer: ten steps of
+  eleven passed, and `test-full` stopped with the worker's test binary crashing (SIGSEGV) while its video and
+  render tests ran, the panorama's three already passed. The same binary then passed six times of six, the worker's
+  tests three times of three, and the step itself after the seams.
+- **Not checked:** the page in a browser since the seams (one sentence of it changed, and a way's step can now read
+  `Cutting seams`); the page's smoke test has no panorama in it (`push-smoke.mjs`); a merge refused for
   memory on a machine that is really short (the refusal is tested with a stand-in, and by its arithmetic); the
   phone's side, which does not send a package yet.
 - **Waiting on the owner:** (1) **Full size.** Every way is held to 16 384 pixels on its longer side, because the
   editor opens a longer picture averaged down by a whole factor (the research section, "The limit is the editor's"):
   the 44-frame package could be 25 633 × 16 310 and is written at 16 384 × 10 425. Lifting it means the editor
   drawing a picture in tiles, which is work on the editor, not on the merge. (2) **Which picture is the better one**,
-  by eye: this server's own merge cut through something that moved in the 17-frame package where the phone's method
-  cut around it, so it is offered as another picture, not a better one. Whether it should learn the phone's cut
-  around what moved, or the phone's method the server's blending across seams, is a choice of look to make on the
-  three files a package now gives.
+  by eye. This server's own merge cut through something that moved in the 17-frame package where the phone's method
+  cut around it; that is mended (`Tonalité pano 2`: its seams are cut around what moved, by the phone's cut, and a
+  frame is kept out of the blend where it differs; the research section, "The server's own seams"). What is left
+  is a choice of look on the three files a package gives: the server's blend across its seams against the phone's
+  seams softened over a cell, and whether the phone's method should take that blend. Where the camera moved
+  between frames, the server's own merge can still step at a seam between something near and something far: it
+  has neither the phone's place for where the camera stood nor its warps.
 
 ## A phone's panorama, carried on here (2026-12-22), branch `panorama-package`
 

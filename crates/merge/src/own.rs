@@ -31,6 +31,9 @@ pub struct Shape {
     /// The memory this machine can give, bytes: a picture that needs more (`ways::needs_own`) is refused before
     /// it is begun.
     pub memory: Option<u64>,
+    /// The seams cut around what moved between the frames (`pano::Canvas::cut`); without, each direction from
+    /// the frame nearest it, as this solve's first version drew every picture: for comparing the two.
+    pub cut: bool,
 }
 
 impl Default for Shape {
@@ -41,6 +44,7 @@ impl Default for Shape {
             crop: true,
             max_edge: 0,
             memory: None,
+            cut: true,
         }
     }
 }
@@ -102,8 +106,9 @@ fn input(m: &tonality_raw::Mosaic) -> tonality_engine::MosaicInput<'_> {
     }
 }
 
-/// Frames solved on proxies, then each demosaiced at full resolution, warped and blended in turn, and the picture
-/// written at `out` as a linear DNG in the camera's own colour. `mosaic` gives a frame's sensor data, and is asked
+/// Frames solved on proxies, the seams cut on them around what moved, then each frame demosaiced at full
+/// resolution, warped and blended in turn, and the picture written at `out` as a linear DNG in the camera's own
+/// colour. `mosaic` gives a frame's sensor data, and is asked
 /// twice for each. `say` is told what was found, a line at a time; `progress` each step's name and the share of
 /// it done, and stops the stitch by answering false.
 #[allow(clippy::too_many_arguments)]
@@ -283,6 +288,17 @@ pub fn stitch(
         }
     }
     let mut canvas = Canvas::new(&sol, &sizes, lay.clone());
+    if shape.cut {
+        step("Cutting seams", 0.0)?;
+        match canvas.cut(&inputs, pano::SEAM_CELLS, &|share| {
+            progress("Cutting seams", share)
+        }) {
+            Some(note) => say(note),
+            None => return Err(STOPPED.to_string()),
+        }
+    } else {
+        say("each direction from the frame nearest it: the seams not cut".to_string());
+    }
     let placed = sol.rotations.iter().filter(|r| r.is_some()).count().max(1);
     let mut done = 0;
     for i in 0..files.len() {
