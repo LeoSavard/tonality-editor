@@ -49,6 +49,8 @@ tracing.workspace = true
 tonality-color.workspace = true
 tonality-raw.workspace = true
 tonality-engine.workspace = true
+# A panorama's package (`panorama`): its record's name, and the stitch to come.
+tonality-merge.workspace = true
 # Module `video`: clips, their edits and ffmpeg; a film served with ranges; a poster's cache key.
 tonality-video = { workspace = true, optional = true }
 # Module `video`: a take's mosaic developed through the phone's own WGSL.

@@ -5,6 +5,7 @@
 //! `POST /v1/ingest { path }`                 hash, read metadata, cache it, pre-build proxies
 //! `GET  /v1/assets/{key}/meta`               cached metadata
 //! `GET  /v1/assets/{key}/proxy?long_edge=N`  RGBA16F proxy bytes; `X-Width`, `X-Height` headers
+//! `POST /v1/panorama/merge { dir, out }`     a panorama's package merged into one DNG (`panorama`)
 
 pub mod camera;
 pub mod depth;
@@ -39,6 +40,7 @@ pub mod model_masks;
 pub mod models;
 pub mod needs;
 pub mod overlays;
+pub mod panorama;
 #[cfg(feature = "masks")]
 pub mod people;
 pub mod sample;
@@ -191,6 +193,8 @@ pub struct Worker {
     /// Clips' graded previews being made, by key and version (module `video`).
     #[cfg(feature = "video")]
     graded: video::Proxies,
+    /// Panoramas' packages being merged (`panorama`).
+    panoramas: Arc<panorama::Merges>,
 }
 
 /// What this worker provides beyond the core when it packs an edit (`tonality_color::params::Provided`).
@@ -364,6 +368,7 @@ impl Worker {
             proxies: Default::default(),
             #[cfg(feature = "video")]
             graded: Default::default(),
+            panoramas: Default::default(),
         }))
     }
 
@@ -1922,7 +1927,12 @@ pub fn router(worker: Arc<Worker>) -> Router {
         .route("/v1/assets/{key}/camera", get(camera_handler))
         .route("/v1/lensfun", get(lensfun_status))
         .route("/v1/lensfun/done", post(lensfun_done))
-        .route("/v1/lensfun/{name}", axum::routing::put(lensfun_put));
+        .route("/v1/lensfun/{name}", axum::routing::put(lensfun_put))
+        .route("/v1/panorama/merge", post(panorama::start_handler))
+        .route(
+            "/v1/panorama/merge/{id}",
+            get(panorama::status_handler).delete(panorama::cancel_handler),
+        );
     #[cfg(feature = "masks")]
     let routes = routes
         .route("/v1/models", get(models_status))
@@ -2048,6 +2058,8 @@ async fn capabilities(State(w): State<Arc<Worker>>) -> Response {
     #[allow(unused_mut)]
     let mut caps =
         serde_json::json!({ "gpu": w.gpu.is_some(), "adapter": adapter, "models": models });
+    // `panoramaMerge`: a panorama's package can be merged here (`panorama::merge_package` built, and a GPU).
+    caps["panoramaMerge"] = serde_json::json!(panorama::BUILT && w.gpu.is_some());
     // `maskNames`: the masks the models can make, in the editor's order, offered as buttons before any is made
     // (a photo's own set, once made, leaves out what isn't in it).
     #[cfg(feature = "masks")]
