@@ -1007,6 +1007,7 @@ pub async fn plan(
             p.refused("A panorama of that name sent by someone else is here already.".into());
         }
     }
+    crate::panoramas::announce(&app, &files).await;
     let count = |k: &[Kind]| {
         files
             .iter()
