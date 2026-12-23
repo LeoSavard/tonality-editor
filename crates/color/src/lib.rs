@@ -23,6 +23,7 @@ pub mod mat;
 pub mod needs;
 pub mod noise;
 pub mod params;
+pub mod parity;
 pub mod process;
 pub mod slide;
 pub mod spectral;

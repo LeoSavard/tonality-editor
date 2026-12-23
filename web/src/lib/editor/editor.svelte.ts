@@ -2190,6 +2190,9 @@ export function createEditor(editKey: string, url: () => URL) {
 			const asShot = packer.pack(defaults, meta!.info.color, meta!.info.sourceKind ?? 'raw', display);
 			asShotWb = { temperatureK: asShot.temperatureK, tint: asShot.tint };
 			await session.begin(state, meta!.info.lensProfile, meta!.info.exposureIntent);
+			// Saved on another device while open here: shown as it lands (`$lib/events`; the stream is module
+			// `video-editor`'s, so only where the server has it). Stopped as the page's canvas goes (`mount`).
+			if (hasModule(capabilities, 'video-editor')) session.listen();
 			const prefs = await settings();
 			display = prefs.outputSpace;
 			displaySpace = display;
@@ -2668,12 +2671,15 @@ export function createEditor(editKey: string, url: () => URL) {
 		addEventListener('offline', onNet);
 		document.addEventListener('visibilitychange', onHide);
 		canvas.addEventListener('wheel', wheel, { passive: false });
+		// Mounted again (another canvas) after the photo opened: hear its saves elsewhere again.
+		if (hasModule(capabilities, 'video-editor')) session.listen();
 		if (!started) {
 			started = true;
 			start();
 		}
 		const el = canvas;
 		return () => {
+			session.end();
 			cancelAnimationFrame(frame);
 			frame = 0;
 			ro.disconnect();

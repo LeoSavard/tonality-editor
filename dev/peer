@@ -94,7 +94,7 @@ case "${1:-}" in
       [[ -d contract/phone ]] && diff -rq -x SOURCE contract/phone contract/phone.new || true
       rm -rf contract/phone
       mv contract/phone.new contract/phone
-      echo "peer: the phone's examples copied from $ref ${head:0:7}; run the contract tests (cargo test -p tonality-api contract)"
+      echo "peer: the phone's examples copied from $ref ${head:0:7}; run the contract tests (cargo test -p tonality-api contract, and -p tonality-worker contract for the pipeline)"
     fi
     exit 0 ;;
   --all) since="" ; all=1 ;;

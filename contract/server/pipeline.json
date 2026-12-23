@@ -1,0 +1,108 @@
+{
+  "develop": {
+    "defringe": {
+      "fringeEdgeStops": [
+        0.7,
+        1.5
+      ],
+      "fringeReach": 0.0008
+    },
+    "film": {
+      "filmInterlayer": 0.6,
+      "frameMicrons": 36000.0,
+      "grainStops": 0.6,
+      "halationGreen": 0.15,
+      "halationMax": 0.15,
+      "halationMm": 0.12
+    },
+    "grading": {
+      "gradeChroma": 0.06,
+      "gradeLightness": 0.15
+    },
+    "haze": {
+      "omega": 0.95,
+      "patch": 0.012,
+      "refineEps": 0.01,
+      "refineRadius": 0.04
+    },
+    "light": {
+      "contrastScale": 7.0,
+      "lightContrastGain": 0.5,
+      "lightSlopeRange": 0.75
+    },
+    "localContrast": {
+      "clarityDevelopedRange": [
+        -6.0,
+        2.47
+      ],
+      "clarityEps": 0.25,
+      "clarityGainLinear": 0.5,
+      "clarityGainMax": 2.5,
+      "clarityHighlightRamp": 1.5,
+      "clarityRadius": 0.025,
+      "clarityShadowRamp": 2.5,
+      "clarityWideEps": 0.5,
+      "clarityWideRadius": 0.03,
+      "localLimit": 1.5,
+      "textureEps": 0.04,
+      "textureRadius": 0.003
+    },
+    "mapLayers": 4,
+    "mapLong": 1024,
+    "masks": {
+      "maskNames": [
+        "subject",
+        "skin",
+        "face-skin",
+        "body-skin",
+        "hair",
+        "clothes",
+        "depth",
+        "sky"
+      ],
+      "maxEdge": 0.05,
+      "maxMasks": 8
+    },
+    "mixer": {
+      "primaryHueDegrees": 20.0,
+      "primaryStrength": 0.5
+    },
+    "negative": {
+      "negativeScale": 0.0018
+    },
+    "sky": {
+      "band": 0.02,
+      "far": 0.06,
+      "farReach": 0.25,
+      "green": 0.38,
+      "neighbourhood": 0.04,
+      "rough": 0.2,
+      "skyDrop": 1.5
+    },
+    "tone": {
+      "baselineEv": 1.15,
+      "cameraBlackEv": -5.8,
+      "cameraWhiteEv": 4.65,
+      "defaultBlackEv": -8.0,
+      "defaultWhiteEv": 3.63,
+      "newPerChannel": 50.0,
+      "newToWhite": 25.0,
+      "shoulderOrder": 3.0
+    }
+  },
+  "ingest": {
+    "cameraGeneration": 2,
+    "generation": 8,
+    "metaRevision": 6
+  },
+  "parity": {
+    "meanDeltaE2000": 0.5,
+    "p99DeltaE2000": 2.0
+  },
+  "process": {
+    "cameraPoints": 12,
+    "cameraToneMap": 13,
+    "clarity": 14,
+    "version": 14
+  }
+}
