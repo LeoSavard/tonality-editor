@@ -46,7 +46,7 @@ A photo's edit made on one device reached another only when it opened the photo 
   `cargo test -p tonality-api --all-features` (the new `events::a_photo_s_history_write_is_heard_with_its_key_and_head`:
   a save, a checkout, a copy made and the copy's save, each heard with its key and head; the contract test first
   writing `event-edit.json` then holding it); `npm run check`; `npm test` (`web/scripts/edit-events.test.mjs`).
-- **The phone:** PEER.md S-42 (the event, the key's form, `capabilities.events.kinds`, and the ask: read again on a
+- **The phone:** PEER.md S-43 (the event, the key's form, `capabilities.events.kinds`, and the ask: read again on a
   differing head with nothing unsaved, else let the save merge).
 - **Not done:** the stream itself is still module `video-editor`'s (`events` is `#[cfg(feature = "video-editor")]`),
   so a build without it has no live photo events; making it the core's is a few `cfg` lines in `lib.rs` and a line
@@ -77,7 +77,7 @@ consistent", a user getting "the exact same result on both platforms". The serve
 - **Checked:** `cargo fmt --all --check`; Clippy with warnings denied on the three crates, core and with every module
   of theirs on; the two contract tests, first writing the file, then holding it, then with a tampered copy and a
   made-up phone file (both fail naming the keys); the colour crate's and `tonality-dev`'s tests; `npm test`.
-- **The phone:** PEER.md S-41 (the file's shape, and the ask: its `ContractTests` reading the server's copy in place
+- **The phone:** PEER.md S-42 (the file's shape, and the ask: its `ContractTests` reading the server's copy in place
   of the hard-coded 14, and its own `contract/phone/pipeline.json`).
 - **Not done:** constants outside `params.rs` that also shape pixels are not in the file yet (`jmh.rs`'s vibrance
   and gamut mapping, `depth.rs`'s blur and haze reach, `spline::LUT_SIZE`, `tone.rs`'s headroom); the shaders'
