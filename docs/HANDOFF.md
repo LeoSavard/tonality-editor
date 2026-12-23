@@ -34,6 +34,10 @@ machine without a GPU encoder catches the contract's machine-dependent values (b
 2026-12-22).
 
 **Landed since 2026-12-21** (newest first; PEER.md has the details the phone needs):
+- Panoramas' packages through Send footage (branch `pano-plumbing`, PEER S-41; not merged or deployed): kept whole in
+  `<state_dir>/panoramas/`, merged by the worker on arrival or later, filed as `merged_<package>.dng`; the device's
+  push routes mounted; `/api/panoramas` and library mode's. The merge itself waits for the stitch
+  (`tonality_worker::panorama::merge_package`, `BUILT`), which another session fills in.
 - The phone's UI decisions on the web (PEER P-32, P-34; S-31): Masks → Add in groups; one "Medium" menu for B&W,
   colour film and film negative; colour stocks without None; the clip page plays through the timeline's own player and
   strip; a storyline clip's sound drawn along its foot.
