@@ -647,11 +647,9 @@ mod tests {
         let mut e = EditParams::default();
         assert_eq!(
             amount(&e, SourceKind::Raw),
-            1.0,
-            "a new edit starts compressed"
+            0.0,
+            "a new edit starts at Clip (the owner, 2026-12-08)"
         );
-        e.tone.gamut_map = 0.0;
-        assert_eq!(amount(&e, SourceKind::Raw), 0.0);
         e.tone.gamut_map = 100.0;
         assert_eq!(amount(&e, SourceKind::Raw), 1.0);
         e.tone.gamut_map = 40.0;

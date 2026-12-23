@@ -36,6 +36,19 @@ pub struct DngMeta<'a> {
     pub linear_response_limit: Option<f64>,
 }
 
+/// What a merge may say of itself besides: nothing of it changes how the file is read.
+#[derive(Clone, Copy, Default)]
+pub struct DngNotes<'a> {
+    /// DNG's `UniqueCameraModel`, where it is not the make and the model (a merge's own name).
+    pub unique_camera_model: Option<&'a str>,
+    /// TIFF's `ImageDescription`: what was done to make the picture.
+    pub description: Option<&'a str>,
+    /// When it was taken, as EXIF writes local time (`YYYY:MM:DD HH:MM:SS`), and that time's offset from UTC
+    /// (`+HH:MM`) where it is known: TIFF's `DateTime`, and EXIF's `DateTimeOriginal` and `OffsetTimeOriginal`
+    /// in a directory of their own, where a library looks for the day a photo was taken.
+    pub taken: Option<(&'a str, Option<&'a str>)>,
+}
+
 const TILE: usize = 256;
 
 /// DNG's illuminant code for a calibration's temperature: the nearest of the standard light sources.
@@ -76,6 +89,7 @@ const SRATIONAL: u16 = 10;
 const BYTE: u16 = 1;
 const ASCII: u16 = 2;
 const DOUBLE: u16 = 12;
+const UNDEFINED: u16 = 7;
 
 fn shorts(tag: u16, v: &[u16]) -> Entry {
     Entry {
@@ -95,8 +109,49 @@ fn longs(tag: u16, v: &[u32]) -> Entry {
     }
 }
 
+/// TIFF 6.0's ASCII is 7-bit: an accented letter is written as its letter (é → e), degrees and times spelt out,
+/// and anything else beyond ASCII left out, as Tonalité for iPhone writes its files' text (its `TIFF.ascii`), so
+/// that the same words come out the same from both.
+pub fn plain(s: &str) -> String {
+    // The letters of Latin-1 (from U+00C0) and Latin Extended-A (from U+0100) that are a letter and a mark, by
+    // their letter; a space for those that are not (ø, æ, ß, đ, ł …), which are left out.
+    const LATIN_1: &str = "AAAAAA CEEEEIIII NOOOOO  UUUUY  aaaaaa ceeeeiiii nooooo  uuuuy y";
+    const EXTENDED_A: &str = concat!(
+        "AaAaAaCcCcCcCcDd  EeEeEeEeEeGgGgGgGgHh  IiIiIiIiI   JjKk LlLlLl    NnNnNn   ",
+        "OoOoOo  RrRrRrSsSsSsSsTtTt  UuUuUuUuUuUuWwYyYZzZzZz "
+    );
+    const _: () = assert!(LATIN_1.len() == 64 && EXTENDED_A.len() == 128);
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '\0' => {}
+            c if c.is_ascii() => out.push(c),
+            '°' => out.push_str(" deg"),
+            '×' => out.push('x'),
+            '→' => out.push_str("->"),
+            '’' => out.push('\''),
+            '\u{C0}'..='\u{FF}' => out.extend(
+                LATIN_1
+                    .as_bytes()
+                    .get(c as usize - 0xC0)
+                    .filter(|b| **b != b' ')
+                    .map(|b| *b as char),
+            ),
+            '\u{100}'..='\u{17F}' => out.extend(
+                EXTENDED_A
+                    .as_bytes()
+                    .get(c as usize - 0x100)
+                    .filter(|b| **b != b' ')
+                    .map(|b| *b as char),
+            ),
+            _ => {}
+        }
+    }
+    out
+}
+
 fn ascii(tag: u16, s: &str) -> Entry {
-    let mut bytes: Vec<u8> = s.bytes().filter(|b| b.is_ascii() && *b != 0).collect();
+    let mut bytes: Vec<u8> = plain(s).into_bytes();
     bytes.push(0);
     Entry {
         tag,
@@ -186,6 +241,18 @@ fn tile_bytes(rgb: &[f32], w: usize, h: usize, tx: usize, ty: usize) -> std::io:
 
 /// Write `rgb` (`w × h` pixels, three floats each, camera-native linear, white = 1) as a linear DNG at `path`.
 pub fn write(path: &Path, w: u32, h: u32, rgb: &[f32], meta: &DngMeta) -> std::io::Result<()> {
+    write_with(path, w, h, rgb, meta, &DngNotes::default())
+}
+
+/// `write`, with what a merge says of itself besides (`DngNotes`).
+pub fn write_with(
+    path: &Path,
+    w: u32,
+    h: u32,
+    rgb: &[f32],
+    meta: &DngMeta,
+    notes: &DngNotes,
+) -> std::io::Result<()> {
     let (w, h) = (w as usize, h as usize);
     if w == 0 || h == 0 || rgb.len() < w * h * 3 {
         return Err(std::io::Error::other("an image needs pixels"));
@@ -240,7 +307,10 @@ pub fn write(path: &Path, w: u32, h: u32, rgb: &[f32], meta: &DngMeta) -> std::i
             count: 4,
             bytes: vec![1, 4, 0, 0],
         },
-        ascii(50708, &format!("{} {}", meta.make, meta.model)),
+        match notes.unique_camera_model {
+            Some(name) => ascii(50708, name),
+            None => ascii(50708, &format!("{} {}", meta.make, meta.model)),
+        },
         // White is 1.0 — the specification's default for floating-point samples, stated because LibRaw assumes
         // the 16-bit integer white (65535) without it and scales every sample to zero.
         longs(50717, &[1, 1, 1]),
@@ -268,10 +338,28 @@ pub fn write(path: &Path, w: u32, h: u32, rgb: &[f32], meta: &DngMeta) -> std::i
             bytes: [s, o].iter().flat_map(|v| v.to_le_bytes()).collect(),
         });
     }
+    if let Some(text) = notes.description {
+        entries.push(ascii(270, text));
+    }
+    // EXIF's own directory (EXIF 2.32), after the first one's values: when the picture was taken.
+    let mut exif: Vec<Entry> = vec![];
+    if let Some((taken, offset)) = notes.taken {
+        entries.push(ascii(306, taken));
+        entries.push(longs(34665, &[0]));
+        exif.push(Entry {
+            tag: 36864,
+            kind: UNDEFINED,
+            count: 4,
+            bytes: b"0232".to_vec(),
+        });
+        exif.push(ascii(36867, taken));
+        if let Some(offset) = offset {
+            exif.push(ascii(36881, offset));
+        }
+    }
     entries.sort_by_key(|e| e.tag);
 
-    let serialize = |entries: &[Entry]| -> (Vec<u8>, Vec<u8>) {
-        let ifd = 8usize;
+    let serialize = |entries: &[Entry], ifd: usize| -> (Vec<u8>, Vec<u8>) {
         let mut values_at = ifd + 2 + entries.len() * 12 + 4;
         let (mut dir, mut values) = (Vec::new(), Vec::new());
         dir.extend((entries.len() as u16).to_le_bytes());
@@ -296,9 +384,17 @@ pub fn write(path: &Path, w: u32, h: u32, rgb: &[f32], meta: &DngMeta) -> std::i
         dir.extend(0u32.to_le_bytes());
         (dir, values)
     };
-    // Where the pixels start, and so where each tile goes.
-    let (dir, values) = serialize(&entries);
-    let mut at = 8 + dir.len() + values.len();
+    // Where the pixels start, and so where each tile goes. A directory and its values are a whole number of
+    // words, so EXIF's begins on one.
+    let (dir, values) = serialize(&entries, 8);
+    let exif_at = 8 + dir.len() + values.len();
+    let exif_bytes = if exif.is_empty() {
+        vec![]
+    } else {
+        let (dir, values) = serialize(&exif, exif_at);
+        [dir, values].concat()
+    };
+    let mut at = exif_at + exif_bytes.len();
     let mut offsets = Vec::with_capacity(tiles.len());
     for t in &tiles {
         at += at % 2;
@@ -313,12 +409,16 @@ pub fn write(path: &Path, w: u32, h: u32, rgb: &[f32], meta: &DngMeta) -> std::i
     if let Some(e) = entries.iter_mut().find(|e| e.tag == 324) {
         *e = longs(324, &offsets);
     }
-    let (dir, values) = serialize(&entries);
+    if let Some(e) = entries.iter_mut().find(|e| e.tag == 34665) {
+        *e = longs(34665, &[exif_at as u32]);
+    }
+    let (dir, values) = serialize(&entries, 8);
     let mut out: Vec<u8> = Vec::with_capacity(at);
     out.extend(b"II*\0");
     out.extend(8u32.to_le_bytes());
     out.extend(dir);
     out.extend(values);
+    out.extend(exif_bytes);
     for (t, &o) in tiles.iter().zip(&offsets) {
         out.resize(o as usize, 0);
         out.extend(t);
@@ -423,6 +523,68 @@ mod tests {
         assert_eq!(got.calibrations.len(), 2);
         assert!((got.calibrations[1].xyz_to_camera[1][2] - 0.2).abs() < 1e-6);
         assert_eq!(got.baseline_exposure, Some(0.35));
+    }
+
+    /// What a merge says of itself besides is in the file, in ASCII as Tonalité for iPhone writes it, and the
+    /// file reads as before.
+    #[test]
+    fn a_merges_notes_are_written() {
+        assert_eq!(
+            plain("Tonalité: 594 × 450, turned 0.44°, l’été → Ångström ß"),
+            "Tonalite: 594 x 450, turned 0.44 deg, l'ete -> Angstrom "
+        );
+        assert_eq!(plain("Čapek, Łódź, Őz, Žižkov"), "Capek, odz, Oz, Zizkov");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("noted.dng");
+        let (w, h) = (300u32, 260u32);
+        let rgb: Vec<f32> = (0..w * h * 3).map(|i| (i % 977) as f32 / 977.0).collect();
+        let c = color();
+        let meta = DngMeta {
+            make: "Apple",
+            model: "iPhone",
+            software: "Tonalité",
+            color: &c,
+            orientation: 1,
+            noise: None,
+            linear_response_limit: None,
+        };
+        let notes = DngNotes {
+            unique_camera_model: Some("Tonalité merge"),
+            description: Some("panorama of 4 frames; method: Tonalité stitch 1; 594 × 450, flat"),
+            taken: Some(("2026:11:03 10:00:00", Some("+02:00"))),
+        };
+        write_with(&path, w, h, &rgb, &meta, &notes).unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        let has = |text: &str| {
+            bytes
+                .windows(text.len() + 1)
+                .any(|w| &w[..text.len()] == text.as_bytes() && w[text.len()] == 0)
+        };
+        assert!(has("Tonalite merge") && !has("Apple iPhone"));
+        assert!(has(
+            "panorama of 4 frames; method: Tonalite stitch 1; 594 x 450, flat"
+        ));
+        // The date twice (TIFF's and EXIF's), and EXIF's directory where the first one says.
+        let u16_at = |at: usize| u16::from_le_bytes([bytes[at], bytes[at + 1]]) as usize;
+        let u32_at = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()) as usize;
+        let entry = |ifd: usize, tag: usize| {
+            (0..u16_at(ifd))
+                .map(|k| ifd + 2 + k * 12)
+                .find(|e| u16_at(*e) == tag)
+        };
+        let exif = u32_at(entry(8, 34665).expect("EXIF's directory is pointed to") + 8);
+        let taken = u32_at(entry(exif, 36867).expect("DateTimeOriginal") + 8);
+        assert_eq!(&bytes[taken..taken + 20], b"2026:11:03 10:00:00\0");
+        let offset = u32_at(entry(exif, 36881).expect("OffsetTimeOriginal") + 8);
+        assert_eq!(&bytes[offset..offset + 7], b"+02:00\0");
+        assert!(entry(8, 306).is_some() && entry(8, 270).is_some());
+        // And the picture reads as it did.
+        assert!(crate::linear_dng::is_supported(&path));
+        let back = crate::linear_dng::decode(&path, 10_000).unwrap();
+        assert_eq!((back.width, back.height), (w, h));
+        assert!((back.rgba[4 * 1234 + 1] - rgb[3 * 1234 + 1]).abs() < 1e-3);
+        let raw = crate::RawFile::open(&path).expect("LibRaw opens it");
+        assert_eq!((raw.info().width, raw.info().height), (w, h));
     }
 
     /// LibRaw, an independent DNG decoder, opens what this writes and reads the same picture: its linear output

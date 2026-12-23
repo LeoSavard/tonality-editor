@@ -405,13 +405,14 @@ pub fn masks_for<'a>(
 /// Full-resolution linear RGB on the GPU, the orientation still to apply, and how to develop it. RAW comes
 /// from LibRaw and the demosaic; a JPEG, HEIC or TIFF was developed by whatever wrote it, so it is decoded
 /// straight to display-linear light, with a colour model standing for its own primaries. `tone_map`: with the tone
-/// map a linear DNG carries (`EditParams::camera_tone_map`).
+/// map a linear DNG carries (`EditParams::camera_tone_map`). A picture larger than a texture comes averaged down
+/// (`full_source_kind`).
 pub fn full_source_for(
     kit: &Kit,
     path: &Path,
     tone_map: bool,
 ) -> Result<(wgpu::Texture, i32, Rendering)> {
-    full_source_kind(kit, path, tone_map).map(|(t, flip, r, _)| (t, flip, r))
+    full_source_kind(kit, path, tone_map).map(|s| (s.texture, s.flip, s.rendering))
 }
 
 /// How a photo's full-resolution source was decoded (`full_source_kind`), which says how a proxy can be made from it
@@ -428,12 +429,36 @@ pub enum SourceDecode {
     LibRaw,
 }
 
-/// `full_source_for`, and how the source was decoded.
-pub fn full_source_kind(
-    kit: &Kit,
-    path: &Path,
-    tone_map: bool,
-) -> Result<(wgpu::Texture, i32, Rendering, SourceDecode)> {
+/// A photo's source, decoded (`full_source_kind`).
+pub struct Source {
+    /// The picture on the GPU: all of it at its own size, or with `full` the whole averaged down by a whole
+    /// factor to fit a texture (its overview).
+    pub texture: wgpu::Texture,
+    /// The orientation still to apply.
+    pub flip: i32,
+    pub rendering: Rendering,
+    pub decode: SourceDecode,
+    /// For a picture larger than a texture (a linear DNG: a merged panorama): where its own pixels are read
+    /// from, a rectangle at a time (`crate::regions`).
+    pub full: Option<std::sync::Arc<crate::regions::Full>>,
+}
+
+/// `full_source_for`, how the source was decoded, and for a picture larger than one of this GPU's textures where
+/// its own pixels are read from.
+pub fn full_source_kind(kit: &Kit, path: &Path, tone_map: bool) -> Result<Source> {
+    full_source_within(
+        kit,
+        path,
+        tone_map,
+        kit.gpu.device.limits().max_texture_dimension_2d,
+    )
+}
+
+/// `full_source_kind` for textures of at most `edge` pixels a side: the GPU's own limit, or less for a test of
+/// what a larger picture gets.
+pub fn full_source_within(kit: &Kit, path: &Path, tone_map: bool, edge: u32) -> Result<Source> {
+    // Never under the whole-frame maps' size, which are made from the overview of a picture held averaged down.
+    let edge = edge.max(tonality_color::maps::MAP_LONG);
     if tonality_raw::decoded::is_supported(path) {
         let exif = tonality_raw::decoded::exif(path);
         let decoded = tonality_raw::decoded::decode(path, exif.orientation_flip, exif.space)?;
@@ -443,37 +468,39 @@ pub fn full_source_kind(
             data: decoded.rgba,
         };
         let rendering = Rendering::developed(decoded.space.camera_color());
-        return Ok((
-            tonality_engine::upload_rgba16(&kit.gpu, &img),
-            decoded.pending_flip,
+        return Ok(Source {
+            texture: tonality_engine::upload_rgba16(&kit.gpu, &img),
+            flip: decoded.pending_flip,
             rendering,
-            SourceDecode::Decoded,
-        ));
+            decode: SourceDecode::Decoded,
+            full: None,
+        });
     }
     if tonality_raw::linear_dng::is_supported(path) {
-        // Held to the largest texture the GPU takes: a merged panorama can be several times wider.
+        // A merged panorama can be several times wider than the largest texture the GPU takes: the texture is
+        // then the whole averaged down, and the picture's own pixels are read from the file as they are asked for.
         let info = kit.lensfun.described(
             path,
             tonality_raw::linear_dng::info(path, &tonality_raw::decoded::exif(path))?,
         );
         let mut rendering = Rendering::of(&info);
         rendering.lens_flip = 0;
-        let d = tonality_raw::linear_dng::decode_with(
-            path,
-            kit.gpu.device.limits().max_texture_dimension_2d,
-            tone_map,
-        )?;
+        let reader = tonality_raw::linear_dng::Reader::open(path, tone_map)?;
+        let d = reader.averaged(edge)?;
         let img = RgbaF32 {
             width: d.width,
             height: d.height,
             data: d.rgba,
         };
-        return Ok((
-            tonality_engine::upload_rgba16(&kit.gpu, &img),
-            info.orientation_flip,
+        let [w, h] = reader.size();
+        return Ok(Source {
+            texture: tonality_engine::upload_rgba16(&kit.gpu, &img),
+            flip: info.orientation_flip,
             rendering,
-            SourceDecode::LinearDng,
-        ));
+            decode: SourceDecode::LinearDng,
+            full: (w.max(h) > edge)
+                .then(|| std::sync::Arc::new(crate::regions::Full::new(reader, edge))),
+        });
     }
     let mut raw = RawFile::open(path)?;
     let info = kit.lensfun.described(path, raw.info());
@@ -486,7 +513,13 @@ pub fn full_source_kind(
     } else {
         SourceDecode::LibRaw
     };
-    Ok((texture, flip, rendering, decode))
+    Ok(Source {
+        texture,
+        flip,
+        rendering,
+        decode,
+        full: None,
+    })
 }
 
 /// Full-resolution camera-native linear RGB on the GPU, and the orientation still to apply.
@@ -576,20 +609,69 @@ pub fn icc_for(space: DisplaySpace) -> &'static [u8] {
 
 /// Display-linear RGBA → 8-bit sRGB-encoded RGB, dithered so gradients don't band.
 fn to_rgb8(img: &RgbaF32) -> Vec<u8> {
-    let mut rgb = Vec::with_capacity((img.width * img.height * 3) as usize);
-    for (i, p) in img.data.as_chunks::<4>().0.iter().enumerate() {
-        for (c, v) in p[..3].iter().enumerate() {
-            let n = tri_noise((i as u64) * 3 + c as u64);
-            rgb.push((srgb_encode(*v) * 255.0 + n + 0.5).clamp(0.0, 255.0) as u8);
-        }
-    }
+    let mut rgb = vec![0u8; img.width as usize * img.height as usize * 3];
+    put_rgb8(&mut rgb, img.width, 0, 0, img);
     rgb
+}
+
+/// `img` written into `rgb`, a picture `width` pixels across in 8-bit sRGB-encoded RGB, with its corner at
+/// `(x, y)`. The dither is each pixel's own by its place in the whole picture, so a picture written in parts is the
+/// picture written whole.
+fn put_rgb8(rgb: &mut [u8], width: u32, x: u32, y: u32, img: &RgbaF32) {
+    use rayon::prelude::*;
+    let (width, iw) = (width as usize, img.width as usize);
+    if iw == 0 {
+        return;
+    }
+    rgb[y as usize * width * 3..]
+        .par_chunks_mut(width * 3)
+        .zip(img.data.par_chunks(iw * 4))
+        .enumerate()
+        .for_each(|(row, (out, line))| {
+            let first = (y as usize + row) * width + x as usize;
+            for (col, p) in line.as_chunks::<4>().0.iter().enumerate() {
+                for (c, v) in p[..3].iter().enumerate() {
+                    let n = tri_noise((first + col) as u64 * 3 + c as u64);
+                    out[(x as usize + col) * 3 + c] =
+                        (srgb_encode(*v) * 255.0 + n + 0.5).clamp(0.0, 255.0) as u8;
+                }
+            }
+        });
+}
+
+/// The same in 16-bit samples, which need no dither.
+fn put_rgb16(rgb: &mut [u16], width: u32, x: u32, y: u32, img: &RgbaF32) {
+    use rayon::prelude::*;
+    let (width, iw) = (width as usize, img.width as usize);
+    if iw == 0 {
+        return;
+    }
+    rgb[y as usize * width * 3..]
+        .par_chunks_mut(width * 3)
+        .zip(img.data.par_chunks(iw * 4))
+        .for_each(|(out, line)| {
+            for (col, p) in line.as_chunks::<4>().0.iter().enumerate() {
+                for c in 0..3 {
+                    out[(x as usize + col) * 3 + c] = (srgb_encode(p[c]) * 65535.0 + 0.5) as u16;
+                }
+            }
+        });
 }
 
 /// A JPEG in memory: the export's encoder, and the server-rendered preview that stands in for the browser's
 /// develop pass where there is no WebGPU.
 pub fn jpeg_bytes(img: &RgbaF32, quality: u8, space: DisplaySpace) -> Result<Vec<u8>> {
-    if img.width > u16::MAX as u32 || img.height > u16::MAX as u32 {
+    jpeg_of(&to_rgb8(img), img.width, img.height, quality, space)
+}
+
+fn jpeg_of(
+    rgb: &[u8],
+    width: u32,
+    height: u32,
+    quality: u8,
+    space: DisplaySpace,
+) -> Result<Vec<u8>> {
+    if width > u16::MAX as u32 || height > u16::MAX as u32 {
         bail!("JPEG is limited to 65,535 pixels per side; export a TIFF or set a long edge");
     }
     let mut out = Vec::new();
@@ -597,35 +679,154 @@ pub fn jpeg_bytes(img: &RgbaF32, quality: u8, space: DisplaySpace) -> Result<Vec
     enc.set_sampling_factor(jpeg_encoder::SamplingFactor::R_4_4_4);
     enc.add_icc_profile(icc_for(space))?;
     enc.encode(
-        &to_rgb8(img),
-        img.width as u16,
-        img.height as u16,
+        rgb,
+        width as u16,
+        height as u16,
         jpeg_encoder::ColorType::Rgb,
     )?;
     Ok(out)
 }
 
-fn encode(img: &RgbaF32, req: &RenderRequest, out: &Path) -> Result<()> {
-    match req.format {
-        Format::Jpeg => std::fs::write(out, jpeg_bytes(img, req.quality, req.color_space)?)?,
-        Format::Tiff => {
-            use tiff::encoder::{TiffEncoder, colortype};
-            let data: Vec<u16> = img
-                .data
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .flat_map(|p| [0, 1, 2].map(|c| (srgb_encode(p[c]) * 65535.0 + 0.5) as u16))
-                .collect();
-            let mut t = TiffEncoder::new(std::io::BufWriter::new(std::fs::File::create(out)?))?;
-            let mut image = t.new_image::<colortype::RGB16>(img.width, img.height)?;
-            image
-                .encoder()
-                .write_tag(tiff::tags::Tag::IccProfile, icc_for(req.color_space))?;
-            image.write_data(&data)?;
+/// An export's picture in its file's own samples: what a whole render is turned into, and what a picture made in
+/// tiles is put together in, since a large one would not fit in memory as floats beside its file.
+struct Coded {
+    width: u32,
+    height: u32,
+    samples: Samples,
+}
+
+enum Samples {
+    /// A JPEG's.
+    Rgb8(Vec<u8>),
+    /// A TIFF's.
+    Rgb16(Vec<u16>),
+}
+
+impl Coded {
+    /// A picture `width × height` for `format`, nothing put in it yet. Refused with a sentence where the format
+    /// cannot hold one that size.
+    fn new(format: Format, width: u32, height: u32) -> Result<Self> {
+        let n = width as usize * height as usize * 3;
+        let samples = match format {
+            Format::Jpeg => {
+                if width > u16::MAX as u32 || height > u16::MAX as u32 {
+                    bail!(
+                        "JPEG is limited to 65,535 pixels per side; export a TIFF or set a long edge"
+                    );
+                }
+                Samples::Rgb8(vec![0; n])
+            }
+            Format::Tiff => {
+                // A classic TIFF's offsets are 32 bits: 4 GB with its directory, of 6 bytes a pixel.
+                if n as u64 * 2 > u32::MAX as u64 - (1 << 20) {
+                    bail!(
+                        "A 16-bit TIFF holds 4 GB, about 715 million pixels: this picture has {} million; set a long edge or export a JPEG",
+                        width as u64 * height as u64 / 1_000_000
+                    );
+                }
+                Samples::Rgb16(vec![0; n])
+            }
+        };
+        Ok(Self {
+            width,
+            height,
+            samples,
+        })
+    }
+
+    fn of(format: Format, img: &RgbaF32) -> Result<Self> {
+        let mut coded = Self::new(format, img.width, img.height)?;
+        coded.put(0, 0, img);
+        Ok(coded)
+    }
+
+    /// `img` (display-linear) put with its corner at `(x, y)`.
+    fn put(&mut self, x: u32, y: u32, img: &RgbaF32) {
+        match &mut self.samples {
+            Samples::Rgb8(rgb) => put_rgb8(rgb, self.width, x, y, img),
+            Samples::Rgb16(rgb) => put_rgb16(rgb, self.width, x, y, img),
         }
     }
-    Ok(())
+
+    fn write(&self, req: &RenderRequest, out: &Path) -> Result<()> {
+        match &self.samples {
+            Samples::Rgb8(rgb) => std::fs::write(
+                out,
+                jpeg_of(rgb, self.width, self.height, req.quality, req.color_space)?,
+            )?,
+            Samples::Rgb16(rgb) => {
+                use tiff::encoder::{TiffEncoder, colortype};
+                let mut t = TiffEncoder::new(std::io::BufWriter::new(std::fs::File::create(out)?))?;
+                let mut image = t.new_image::<colortype::RGB16>(self.width, self.height)?;
+                image
+                    .encoder()
+                    .write_tag(tiff::tags::Tag::IccProfile, icc_for(req.color_space))?;
+                image.write_data(rgb)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// A picture made a part at a time and averaged down as it comes, to at most `long_edge` on its longer side: the
+/// area filter `RgbaF32::downsampled` gives a whole picture, without the whole picture.
+struct Averaged {
+    /// For each of the picture's columns and rows, the output's it falls in and the share of each it is.
+    across: Vec<Vec<(usize, f32)>>,
+    down: Vec<Vec<(usize, f32)>>,
+    out: RgbaF32,
+}
+
+impl Averaged {
+    /// `None` where the picture is no longer than `long_edge`: there is nothing to average.
+    fn new(size: [u32; 2], long_edge: u32) -> Option<Self> {
+        let scale = (long_edge as f64 / size[0].max(size[1]) as f64).min(1.0);
+        if scale >= 1.0 {
+            return None;
+        }
+        let (dw, dh) = (
+            ((size[0] as f64 * scale).round() as u32).max(1),
+            ((size[1] as f64 * scale).round() as u32).max(1),
+        );
+        // `area_weights` says which source pixels each output pixel takes; turned about, where each goes.
+        let turned = |src: u32, dst: u32| {
+            let mut to = vec![vec![]; src as usize];
+            for (d, from) in tonality_engine::area_weights(src, dst)
+                .into_iter()
+                .enumerate()
+            {
+                for (s, w) in from {
+                    to[s].push((d, w));
+                }
+            }
+            to
+        };
+        Some(Self {
+            across: turned(size[0], dw),
+            down: turned(size[1], dh),
+            out: RgbaF32 {
+                width: dw,
+                height: dh,
+                data: vec![0.0; dw as usize * dh as usize * 4],
+            },
+        })
+    }
+
+    fn put(&mut self, x: u32, y: u32, img: &RgbaF32) {
+        let (iw, ow) = (img.width as usize, self.out.width as usize);
+        for (row, line) in img.data.chunks(iw * 4).enumerate() {
+            for &(dy, wy) in &self.down[y as usize + row] {
+                for (col, p) in line.as_chunks::<4>().0.iter().enumerate() {
+                    for &(dx, wx) in &self.across[x as usize + col] {
+                        let to = (dy * ow + dx) * 4;
+                        for c in 0..4 {
+                            self.out.data[to + c] += p[c] * (wx * wy);
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// The RAW's metadata copied into the export by ExifTool. Without ExifTool installed — the single binary on a
@@ -742,6 +943,9 @@ pub fn develop(
     )
 }
 
+/// The side of the tiles a picture larger than a texture is exported in.
+pub const TILE: u32 = 4096;
+
 /// `masks` are the edit's masks made from the photo, in the order it names them (`Worker::mask_images`).
 pub fn render(
     kit: &Kit,
@@ -751,16 +955,70 @@ pub fn render(
     outbox: &Path,
     tx: &Sender<Progress>,
 ) -> Result<Progress> {
+    let edge = kit.gpu.device.limits().max_texture_dimension_2d;
+    render_within(kit, req, masks, depth, outbox, tx, edge, TILE)
+}
+
+/// `render` for textures of at most `edge` pixels a side, a larger picture made in tiles of `tile`: the GPU's own
+/// limit and `TILE`, or less for a test of what a larger picture gets.
+#[allow(clippy::too_many_arguments)]
+pub fn render_within(
+    kit: &Kit,
+    req: &RenderRequest,
+    masks: &[Option<RgbaF32>],
+    depth: Option<&crate::depth::DepthMap>,
+    outbox: &Path,
+    tx: &Sender<Progress>,
+    edge: u32,
+    tile: u32,
+) -> Result<Progress> {
     stage(tx, "decode", 0.02);
     stage(tx, "demosaic", 0.15);
-    let (source, flip, rendering) = full_source_for(kit, &req.path, req.edit.camera_tone_map())?;
+    let source = full_source_within(kit, &req.path, req.edit.camera_tone_map(), edge)?;
+    let coded = match &source.full {
+        Some(full) => in_tiles(kit, req, masks, depth, &source, full, tile, tx)?,
+        None => whole(kit, req, masks, depth, source, tx)?,
+    };
+
+    stage(tx, "encode", 0.7);
+    let dir = outbox.join(&req.job_id);
+    std::fs::create_dir_all(&dir)?;
+    let out = dir.join(&req.file_name);
+    let tmp = dir.join(format!(".{}.tmp.{}", req.file_name, req.format.extension()));
+    coded.write(req, &tmp)?;
+
+    stage(tx, "metadata", 0.88);
+    copy_metadata(&req.path, &tmp, coded.width, coded.height)?;
+    tonality_xmp::embed_in_image(&tmp, &req.sidecar)?;
+    std::fs::rename(&tmp, &out)?;
+    let sha1 = tonality_xmp::sha1_file(&out)?;
+    let bytes = std::fs::metadata(&out)?.len();
+    Ok(Progress::Done {
+        file: req.file_name.clone(),
+        sha1,
+        bytes,
+        width: coded.width,
+        height: coded.height,
+    })
+}
+
+/// A picture that fits a texture: developed whole on the GPU, read back, averaged down where a long edge asks.
+fn whole(
+    kit: &Kit,
+    req: &RenderRequest,
+    masks: &[Option<RgbaF32>],
+    depth: Option<&crate::depth::DepthMap>,
+    source: Source,
+    tx: &Sender<Progress>,
+) -> Result<Coded> {
+    let (flip, rendering) = (source.flip, source.rendering);
     let developed = develop(
         kit,
         &rendering,
         &req.edit,
         masks,
         depth,
-        source,
+        source.texture,
         flip,
         req.color_space,
         |name, overall| stage(tx, name, overall),
@@ -781,32 +1039,159 @@ pub fn render(
         stage(tx, "resample", 0.6);
         img = img.downsampled(edge);
     }
+    Coded::of(req.format, &img)
+}
 
-    stage(tx, "encode", 0.7);
-    let dir = outbox.join(&req.job_id);
-    std::fs::create_dir_all(&dir)?;
-    let out = dir.join(&req.file_name);
-    let tmp = dir.join(format!(".{}.tmp.{}", req.file_name, req.format.extension()));
-    encode(&img, req, &tmp)?;
-
-    stage(tx, "metadata", 0.88);
-    copy_metadata(&req.path, &tmp, img.width, img.height)?;
-    tonality_xmp::embed_in_image(&tmp, &req.sidecar)?;
-    std::fs::rename(&tmp, &out)?;
-    let sha1 = tonality_xmp::sha1_file(&out)?;
-    let bytes = std::fs::metadata(&out)?.len();
-    Ok(Progress::Done {
-        file: req.file_name.clone(),
-        sha1,
-        bytes,
-        width: img.width,
-        height: img.height,
-    })
+/// A picture larger than a texture: each tile of the output developed from the part of the file it reads
+/// (`crate::regions`), and put straight into the file's own samples, or into the smaller picture a long edge
+/// asks for. Neither the source nor the developed picture is ever whole on the GPU, or whole in memory as floats.
+#[allow(clippy::too_many_arguments)]
+fn in_tiles(
+    kit: &Kit,
+    req: &RenderRequest,
+    masks: &[Option<RgbaF32>],
+    depth: Option<&crate::depth::DepthMap>,
+    source: &Source,
+    full: &std::sync::Arc<crate::regions::Full>,
+    tile: u32,
+    tx: &Sender<Progress>,
+) -> Result<Coded> {
+    let overview = std::sync::Arc::new(source.texture.clone());
+    let regions = crate::regions::Regions::new(
+        kit,
+        crate::regions::Photo {
+            source: &overview,
+            full: Some(full),
+            flip: source.flip,
+            noise: full.noise(kit)?,
+            rendering: &source.rendering,
+        },
+        &req.edit,
+        masks,
+        depth,
+        req.color_space,
+    )?;
+    let [width, height] = regions.output_size();
+    let mut averaged = req
+        .long_edge
+        .and_then(|edge| Averaged::new([width, height], edge));
+    // Before any tile is developed: a size the format cannot hold is said now.
+    let mut coded = match &averaged {
+        Some(a) => Coded::new(req.format, a.out.width, a.out.height)?,
+        None => Coded::new(req.format, width, height)?,
+    };
+    let tile = tile.max(16);
+    let tiles = width.div_ceil(tile) as usize * height.div_ceil(tile) as usize;
+    let mut done = 0;
+    for y in (0..height).step_by(tile as usize) {
+        for x in (0..width).step_by(tile as usize) {
+            if tx.is_closed() {
+                bail!("the export was given up");
+            }
+            let part = regions.output(x, y, tile.min(width - x), tile.min(height - y))?;
+            match &mut averaged {
+                Some(a) => a.put(x, y, &part),
+                None => coded.put(x, y, &part),
+            }
+            done += 1;
+            stage(tx, "develop", 0.2 + 0.45 * done as f32 / tiles as f32);
+        }
+    }
+    if let Some(a) = averaged {
+        stage(tx, "resample", 0.66);
+        coded.put(0, 0, &a.out);
+    }
+    Ok(coded)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn picture(w: u32, h: u32, seed: u32) -> RgbaF32 {
+        RgbaF32 {
+            width: w,
+            height: h,
+            data: (0..w * h * 4)
+                .map(|i| {
+                    ((i.wrapping_mul(2_654_435_761).wrapping_add(seed) >> 8) % 1000) as f32 / 900.0
+                })
+                .collect(),
+        }
+    }
+
+    fn part(img: &RgbaF32, x: u32, y: u32, w: u32, h: u32) -> RgbaF32 {
+        let mut data = Vec::with_capacity((w * h * 4) as usize);
+        for row in y..y + h {
+            let at = ((row * img.width + x) * 4) as usize;
+            data.extend_from_slice(&img.data[at..at + (w * 4) as usize]);
+        }
+        RgbaF32 {
+            width: w,
+            height: h,
+            data,
+        }
+    }
+
+    /// A picture put into its file's samples in parts is the picture put whole, sample for sample: the JPEG's
+    /// dither is each pixel's by its place in the picture, not in the part.
+    #[test]
+    fn samples_put_in_parts_are_the_picture_put_whole() {
+        let img = picture(53, 37, 7);
+        for format in [Format::Jpeg, Format::Tiff] {
+            let whole = Coded::of(format, &img).unwrap();
+            let mut parts = Coded::new(format, 53, 37).unwrap();
+            for (x, y, w, h) in [
+                (0, 0, 20, 16),
+                (20, 0, 33, 16),
+                (0, 16, 53, 1),
+                (0, 17, 7, 20),
+                (7, 17, 46, 20),
+            ] {
+                parts.put(x, y, &part(&img, x, y, w, h));
+            }
+            match (&whole.samples, &parts.samples) {
+                (Samples::Rgb8(a), Samples::Rgb8(b)) => assert!(a == b, "8 bits"),
+                (Samples::Rgb16(a), Samples::Rgb16(b)) => assert!(a == b, "16 bits"),
+                _ => panic!("two formats"),
+            }
+        }
+        assert_eq!(
+            to_rgb8(&img),
+            match Coded::of(Format::Jpeg, &img).unwrap().samples {
+                Samples::Rgb8(rgb) => rgb,
+                Samples::Rgb16(_) => unreachable!(),
+            }
+        );
+        // What a format cannot hold is said before anything is made.
+        assert!(Coded::new(Format::Jpeg, 65_536, 4).is_err());
+    }
+
+    /// A picture averaged down as its parts come is the picture averaged down whole (`RgbaF32::downsampled`), to
+    /// the rounding of sums taken in another order; one no longer than the edge asked for is left alone.
+    #[test]
+    fn a_picture_averaged_down_in_parts_is_the_picture_averaged_down_whole() {
+        let img = picture(301, 187, 3);
+        let whole = img.downsampled(120);
+        let mut parts = Averaged::new([301, 187], 120).unwrap();
+        assert_eq!(
+            (parts.out.width, parts.out.height),
+            (whole.width, whole.height)
+        );
+        for (x, y, w, h) in [(0, 0, 150, 90), (150, 0, 151, 90), (0, 90, 301, 97)] {
+            parts.put(x, y, &part(&img, x, y, w, h));
+        }
+        let worst = parts
+            .out
+            .data
+            .iter()
+            .zip(&whole.data)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0f32, f32::max);
+        assert!(worst < 1e-5, "{worst} apart at most");
+        assert!(Averaged::new([301, 187], 301).is_none());
+        assert!(Averaged::new([301, 187], 4000).is_none());
+    }
 
     /// Without ExifTool installed the export goes out without the camera's metadata, rather than failing: every
     /// export from the single binary failed on a desktop that never had it (9c13fc1; docs/REGRESSIONS.md). One that
