@@ -52,8 +52,12 @@ phone's side is its branch of the same name (tonalite-ios, docs/PANORAMA.md, "Th
 - **For whoever builds the job** (branch `video-prores-raw`, `crates/worker/src/panorama.rs`): the body of
   `merge_package` there is one call to `stitch::editor::merge_package`, with `tonality-merge`'s feature `editor`
   on. A pushed package keeps its `merge.json` with the folder: with it the job's picture is the phone's.
-- **Waiting on the owner:** nothing new. Whether the software renderer's ingest of clipped highlights is looked
-  at (the research section, "What is not known", 3) is the owner's to say.
+- **Waiting on the owner:** whether a package merged here keeps the phone's limit of 150 million pixels (the
+  research section, "Against the server's own solve": the 44-frame package comes out at 0.60 of its frames' scale,
+  where the server's own solve kept it whole; lifting the limit, or drawing the phone's decisions larger, makes a
+  picture that is no longer the phone's own), and which of the two methods' pictures the owner prefers where frames
+  disagree, by eye. Whether the software renderer's ingest of clipped highlights is looked at (the research section,
+  "What is not known", 3) is the owner's to say too.
 
 ## A phone's panorama, carried on here (2026-12-22), branch `panorama-package`
 

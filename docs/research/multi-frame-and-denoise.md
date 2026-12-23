@@ -283,6 +283,29 @@ frames; read where they are, nothing of them in the repository), the phone's eng
 On the card, deciding here takes 3 to 16 s and drawing as decided 1 to 14 s (the 44-frame package, 150 million
 pixels); the phone's engine on this machine's processor, its develop included, 7 to 92 s.
 
+**Against the server's own solve, 2026-12-23.** Four of the packages by both methods on the NVIDIA card: the time,
+the most memory held, and the picture written.
+
+| Frames | The server's own solve (`--own`) | The phone's method, deciding here | Drawn as the phone decided |
+|---|---|---|---|
+| 2 | 2.7 s, 1.5 GB, 3 008 × 4 208 cropped | 8.1 s, 0.7 GB, 3 028 × 4 228 | 1.2 s, 0.6 GB |
+| 10 | 12.3 s, 6.4 GB, 12 248 × 7 208 cropped (13 184 × 8 448 whole) | 5.5 s, 2.4 GB, 12 824 × 8 254 | 4.6 s, 2.3 GB |
+| 17 | 19.1 s, 11.1 GB, 12 200 × 11 072 cropped (16 384 × 12 800 whole) | 8.4 s, 3.5 GB, 13 828 × 10 846 | 6.6 s, 3.4 GB |
+| 44 | 53.1 s, 15.1 GB, 17 912 × 11 192 cropped (20 864 × 12 160 whole) | 18.6 s, 5.8 GB, 15 326 × 9 786 | 13.5 s, 5.5 GB |
+
+The phone's method is the quicker and the lighter from ten frames up. What it costs here is size: it writes at most
+150 million pixels (`Options::max_pixels`, the phone's own limit, for its memory), so the 17-frame picture is at
+0.87 of its frames' scale and the 44-frame one at 0.60, where the solve above keeps the frames' scale. Asked for
+more (`--max-pixels 400000000`, which decides here), the same method writes the 44-frame picture at 25 028 × 15 980
+in 24 s and 8.7 GB, and the 17-frame one at 15 982 × 12 536 in 8 s. A picture drawn as the phone decided is the
+phone's size: drawing those decisions larger is not built. The two also lay a picture out differently (the phone's
+stays flat up to a wider view and keeps the parts no frame saw, black: 12 to 26 % of these; the solve above takes a
+cylinder sooner and cuts to the largest whole rectangle) and keep its colour differently (the solve above in the
+camera's own RGB with the camera's matrices, the phone's in Rec. 2020 with the white balance applied). Which is the
+better picture where frames disagree (things at several distances, something that moved) was looked at on previews
+only, where the two fail differently, and is the owner's to judge; sharpness and noise at full size were not
+compared.
+
 **The merged file** is written as the phone writes its own (`stitch::editor::write`): half floats (rounded to the
 nearest, as the phone's writer does) in linear Rec. 2020 (D65), `ColorMatrix1` Rec. 2020's and the neutral 1, 1, 1,
 `BaselineExposure` the editor's 1.15 stops and what the headroom takes, `UniqueCameraModel` "Tonalite merge", the
