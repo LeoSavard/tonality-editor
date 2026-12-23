@@ -11,7 +11,7 @@
 #
 # Stages, in order:
 #   gates    what CI runs (fmt; clippy and tests, core and full; tonality-ml; the generated TypeScript), plus the
-#            workspace tests on the software renderer (TONALITY_GPU=none), `npm run check` and `npm test`, and
+#            GPU crates' tests on the software renderer (TONALITY_GPU=none), `npm run check` and `npm test`, and
 #            `cargo deny check licenses` when the dev image has cargo-deny, and Clippy on the newest stable Rust
 #            (GitHub's runners move before the dev image does)
 #   parity   fixtures, native renders, the browser's renders on this GPU and on SwiftShader, both compared;
@@ -58,6 +58,7 @@
 set -uo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 . "$here/dev/worktree.sh"
+. "$here/dev/steps.sh"
 cd "$here"
 
 stages="gates,parity,install,addons,smoke,crawl,stress"; profiles=""; only=""; list=0
@@ -101,19 +102,6 @@ extra=""
 if [ -L testdata/cache ]; then c="$(readlink -f testdata/cache)"; extra="-v $c:$c"; fi
 dev() { TONALITY_DEV_EXTRA="$extra ${DEV_EXTRA:-}" ./dev/run "$@"; }
 
-say() { printf '%s  %s\n' "$(date +%H:%M:%S)" "$*"; }
-record() { # stage name status seconds log [note]
-  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "$5" "${6:-}" >> "$results"
-  say "$(printf '%-8s %-24s %-7s %5ss' "$1" "$2" "$3" "$4")${6:+  $6}"
-}
-step() { # stage name command…: runs it, logs it, records pass/fail
-  local stage=$1 name=$2; shift 2
-  local log="$run/logs/$stage-$name.log" start=$SECONDS
-  "$@" > "$log" 2>&1 < /dev/null
-  local rc=$?
-  record "$stage" "$name" "$([ $rc = 0 ] && echo pass || echo FAIL)" $((SECONDS - start)) "$log" "$([ $rc = 0 ] || echo "exit $rc: $(grep -v '^\s*$' "$log" | tail -1 | cut -c1-140)")"
-}
-
 say "release check $stamp on $(git rev-parse --abbrev-ref HEAD) at $(git rev-parse --short HEAD) → $run"
 
 # ---------- fixtures: present and the right bytes, before anything long starts
@@ -139,7 +127,11 @@ if has "$stages" gates; then
   step gates clippy-ml dev cargo clippy -p 'tonality-ml*' --all-targets -- -D warnings
   step gates test-ml dev cargo test -p 'tonality-ml*'
   step gates generated-ts bash -c 'TONALITY_DEV_EXTRA="'"$extra"'" ./dev/run bash -c "TS_RS_EXPORT_DIR=/src/web/src/lib/generated cargo test -q -p tonality-color --features ts export_bindings && node web/scripts/attribute-generated.mjs" && git status --porcelain -- web/src/lib/generated | tee /dev/stderr | (! grep -q .)'
-  step gates software-renderer env TONALITY_GPU=none TONALITY_DEV_EXTRA="$extra" ./dev/run cargo test --workspace --exclude 'tonality-ml*'
+  # On lavapipe, only the tests that open a GPU can come out differently: the crates that depend on tonality-engine or
+  # on wgpu directly (dev/check-plan.mjs --gpu-crates reads them from cargo metadata, tonality-ml left out as above, so
+  # the list cannot rot). The other crates' tests just ran, bit for bit the same (2026-12-22).
+  read -ra gpu_crates <<< "$(dev node dev/check-plan.mjs --gpu-crates)"
+  step gates software-renderer env TONALITY_GPU=none TONALITY_DEV_EXTRA="$extra" ./dev/run cargo test "${gpu_crates[@]}"
   step gates web-check dev bash -c 'cd web && npm run check'
   step gates web-test dev bash -c 'cd web && npm test'
   # The newest stable Rust, beside the dev image's pinned one: GitHub's runners move first, and a lint only the newer

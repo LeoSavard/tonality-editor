@@ -188,28 +188,43 @@ The global Saturation slider (PR #4: one commit for the core, one for the UI) is
   phone, through a tunnel to `./dev/serve`, since Safari's WebGPU needs HTTPS. The page posts its renders as a run
   under `<state>/parity/<run>/`. Then `tonality-dev parity compare web/static/parity testdata/parity-out <run dir>`
   checks them against this machine's native renders (run `parity native` first if the fixtures changed).
-- **Before pushing, run what CI runs** (`.github/workflows/ci.yml`). CI itself runs only on a release tag (`v*`) or
-  by hand, so that Actions minutes go to major releases: an ordinary push is checked here or not at all. `check` and
-  `test` passing is *not* the gate; Clippy is, with warnings denied:
+- **Before pushing, run `./dev/check`: the gates of what the change touched.** CI itself runs only on a release tag
+  (`v*`) or by hand, so that Actions minutes go to major releases: an ordinary push is checked here or not at all.
+  `check` and `test` passing is *not* the gate; Clippy is, with warnings denied. An everyday change runs the tests of
+  what it touched (the owner, 2026-12-22, asking that updates take less time to release), not the whole workspace's
+  several times over:
 
   ```bash
-  ./dev/run cargo fmt --all --check
-  ./dev/run cargo clippy --workspace --exclude 'tonality-ml*' --all-targets -- -D warnings
-  ./dev/run cargo test --workspace --exclude 'tonality-ml*'    # tonality-ml (module `masks`) is checked on its own
-  # the full build too (docs/MODULES.md): the same two with --features tonality/full,tonality-devtools/full
-  ./dev/run bash -c 'cd /src && TS_RS_EXPORT_DIR=/src/web/src/lib/generated cargo test -q -p tonality-color --features ts export_bindings'
-  git status --porcelain -- web/src/lib/generated   # must be empty: CI fails on drift
+  ./dev/check            # what changed since origin/main (committed or not), the crates that hold it and depend on it
+  ./dev/check --list     # the plan alone: changed paths → crates → steps, and why the rest is skipped
+  ./dev/check --all      # every gate for every crate: the release check's gates
   ```
+
+  From `git diff --name-only` against the merge-base with `origin/main` (another BASE can be given) plus the working
+  tree's changes, `dev/check-plan.mjs` (run in the dev container, from `cargo metadata`) finds the crate each path
+  belongs to (`crates/<dir>`; `shaders/` is `tonality-shaders`; `third_party/` is `tonality-libraw-sys`; a file a
+  crate embeds with `include_str!` or `include_bytes!` is that crate's; `Cargo.toml` and `Cargo.lock` are every
+  crate's), then every workspace crate that depends on one of those. Then, in the dev container, as the release
+  check runs them: `cargo fmt --all --check` always; Clippy and the tests of the affected crates (`--package`); the
+  same with the module features (`tonality/full`, `tonality-devtools/full`) for the affected crates those features
+  change or that depend on one; the affected `tonality-ml*` crates on their own; the generated TypeScript's drift
+  check when `tonality-color` is affected; the affected GPU crates' tests on the software renderer; `npm run check`
+  and `npm test` when `web/`, `shaders/` or `tonality-color` changed; the licences when `Cargo.toml`, `Cargo.lock`
+  or `deny.toml` changed. A change under `docs/`, `dev/` or `.github/` alone runs fmt and says so. One line per step
+  with pass or FAIL and its seconds, the logs in `testdata/check/<time>/`, and a last line saying what was skipped
+  and why. A change to `crates/xmp` (the API, the worker and the server depend on it: six steps, 349 tests) ran in
+  2 min 29 s on a fresh worktree's first build and 1 min 08 s with the target directory warm; a change to
+  `tonality-color` reaches every crate and runs the whole list.
 
   CI's other job is parity. It builds the fixtures, renders them natively and in Chromium's WebGPU under
   SwiftShader, compares the two, and checks the browser's clip level (`levels-check.mjs`).
-  `TONALITY_GPU=none ./dev/run cargo test --workspace` runs everything on the software renderer, as a machine without
-  a GPU would.
+  `TONALITY_GPU=none ./dev/run cargo test --package <crate>` runs a crate's tests on the software renderer, as a
+  machine without a GPU would; only the crates that depend on `tonality-engine` or on `wgpu` can differ there.
 - **Before a major release, run `./dev/release-check`.** It runs everything above and every browser test, locally,
-  with one report. That covers the gates (CI's, plus the workspace tests on the software renderer, `npm run check`
-  and `npm test`), parity on this GPU and on SwiftShader, the installer test, every smoke script against a fresh
-  server per profile, and the crawler. The profiles are full, core, film standards, no GPU at all, and the three
-  Immich set-ups against the stand-in. It takes hours, not minutes.
+  with one report. That covers the gates (CI's, plus the GPU crates' tests on the software renderer, `npm run
+  check`, `npm test` and Clippy on the newest stable Rust), parity on this GPU and on SwiftShader, the installer
+  test, every smoke script against a fresh server per profile, and the crawler. The profiles are full, core, film
+  standards, no GPU at all, and the three Immich set-ups against the stand-in. It takes hours, not minutes.
   - Its manifests are in `dev/release/`: `smoke.tsv` (each case's profile, module, script and arguments),
     `not-run.tsv` (the scripts it deliberately doesn't run, and why), `fixtures.tsv` (the photos, copied afresh from
     `testdata/cache` for each profile and checked by SHA-1), and `config/` (the Immich profiles' configurations).

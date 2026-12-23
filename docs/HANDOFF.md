@@ -3,7 +3,7 @@
 *Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
 Where the work stands, what waits on the owner, and what comes next. Read this first, then ARCHITECTURE.md (the
-code map) and DESIGN.md (the specification). The sections below are dated, newest first. Last updated 2026-12-21.
+code map) and DESIGN.md (the specification). The sections below are dated, newest first. Last updated 2026-12-22.
 
 ## What this repository is
 
@@ -22,7 +22,34 @@ The three integration plans that brought them back are finished ([INTEGRATION-PL
 of this repository ("Production", below). What comes next is in "Next, in order", near the end, and in
 ROADMAP.md.
 
-## Clarity calibrated to the common range (2026-12-21), branch `helper/clarity`
+## The everyday gate, `./dev/check` (2026-12-22), branch `helper/everyday-check`
+
+The owner asked to "streamline the test suite, CI runner, crawler, regression testing, so that it takes less time for
+updates to be released/deployed". The everyday gate was the release check's: the whole workspace built and tested
+several times over (core, full, the software renderer, Clippy on the newest Rust), most of an hour for any change. The
+phone's repository already has the rule "an everyday change runs the tests of what it touched"; this is the server's.
+
+- **Built:** `dev/check [BASE]`, the gate before a push (ARCHITECTURE.md, "Working on it"). From the paths changed
+  since the merge-base with `origin/main` and in the working tree, `dev/check-plan.mjs` (in the dev container, from
+  `cargo metadata`) finds the crates that hold them, every crate that depends on those, and the steps: fmt always;
+  Clippy and the tests of the affected crates, core, and with the module features for the crates those change
+  (cargo takes `crate/feature` only for the selected crates, so the planner passes the fewest that turn on everything
+  the full build turns on in them); `tonality-ml*` on their own; the generated TypeScript when `tonality-color` is
+  affected; the software renderer for the affected crates that open a GPU; the web app's check and tests when
+  `web/`, `shaders/` or `tonality-color` changed; the licences when the manifests changed. `--list` shows the plan
+  and stops; `--all` runs the release check's gates. The release check's `software-renderer` step now runs the GPU
+  crates alone (`dev/check-plan.mjs --gpu-crates`: the crates depending on `tonality-engine` or on `wgpu`, six today),
+  as the other crates' tests cannot differ on lavapipe. Its `say`/`record`/`step` moved to `dev/steps.sh`, shared with
+  `dev/check`. CI's parity job keeps Playwright's Chromium between runs (`actions/cache`, keyed on the version
+  `web/package-lock.json` pins); the workflow itself still runs on a release tag or by hand only.
+- **Measured:** a comment added to `crates/xmp/src/lib.rs` (affected: `tonality-api`, `tonality-worker`, `tonality`;
+  six steps, 349 tests) ran in 2 min 29 s on the fresh worktree's first build and 1 min 08 s warm, against most of an
+  hour for the full gates. A change under `docs/`, `dev/` or `.github/` alone plans fmt and says so (0.4 s to plan).
+  The scoped `software-renderer` step, on lavapipe: the six GPU crates' 149 tests in 50 s with the target directory warm, where the whole workspace's 517 took 1 min 02 s warm (the step runs right after test-core, so it is always warm in the release check; the saving there is small, the point is that nothing that could differ is left out). `npm test`: 182 pass, the attribution
+  test skipped as it is in a worktree inside the container (checked by hand over the tree: no file misses the line).
+- **For the owner:** the release check's other stages (parity, install, add-ons, smoke, crawl, stress) are untouched;
+  they run before a release as before. Nothing in CI ran: the workflow runs on tags and by hand only.
+
 
 The owner's decision on Clarity's strength (it was waiting on them, "Waiting on the owner" below): "The aim of the
 project is to offer choices for all different users, I think that it's fine to let people go beyond what I would
