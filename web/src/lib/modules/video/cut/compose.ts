@@ -54,7 +54,7 @@ export function totalFrames(t: Timeline): number {
 	const fps = rate(t);
 	let frames = itemFrames(t).reduce((a, b) => a + b, 0);
 	const ends: number[] = [];
-	for (const s of t.audio ?? []) ends.push(Math.max(s.at_s, 0) + Math.max(0, s.out_s - s.in_s) / speedOf(s));
+	for (const s of t.audio ?? []) ends.push(s.at_s + Math.max(0, s.out_s - s.in_s) / speedOf(s));
 	for (const o of t.overlays ?? []) ends.push(number(o.at_s, 0) + overlaySeconds(o));
 	for (const end of ends) if (Number.isFinite(end)) frames = Math.max(frames, Math.max(0, Math.ceil(end * fps - HAIR)));
 	return frames;
@@ -217,7 +217,9 @@ export function sounds(t: Timeline, all: Layer[] = layers(t)): Sound[] {
 		.map((l) => ({ id: l.id, key: l.key, of: l.id, start: l.start, end: l.end, inS: l.inS, outS: l.outS, speed: l.speed, fadeIn: l.fadeIn, fadeOut: l.fadeOut, level: l.level }));
 	const apart: Sound[] = (t.audio ?? []).map((s, index) => {
 		const speed = speedOf(s);
-		const start = Math.max(s.at_s, 0);
+		// Where it is laid, before the timeline's start too (a synced sound kept whole): what lies there is never
+		// played, and the rest is heard at its own time (the server's `sound_args`).
+		const start = s.at_s;
 		return { id: s.id ?? `sound-${index}`, key: s.key, of: null, start, end: start + Math.max(0, s.out_s - s.in_s) / speed, inS: s.in_s, outS: s.out_s, speed, fadeIn: number(s.fade_in, 0), fadeOut: number(s.fade_out, 0), level: pieceLevel(s) };
 	});
 	return [...own, ...apart];

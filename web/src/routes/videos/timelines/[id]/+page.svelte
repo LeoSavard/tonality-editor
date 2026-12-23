@@ -348,6 +348,7 @@ slider under its speed and fades. The page's state and what it does with the tra
 					{@render tool('scissors', 'Cut the clip at the playhead', () => editor.split(), !t.items.length)}
 					{@render tool(editor.soundApart ? 'sound-back' : 'sound-apart', editor.soundApart ? 'Bring the clip’s sound back' : 'Separate the clip’s sound', () => editor.separate(), editor.selection?.kind !== 'item', editor.soundApart)}
 					{@render tool('sound-sync', editor.syncLabel, () => editor.sync(), !editor.canSync, editor.syncing || !!editor.syncFrom)}
+					{#if editor.wired}{@render tool('wire-off', editor.selection?.kind === 'sound' ? 'Take the wires off this sound: its clips move apart from it' : 'Take the wire off: the clip and its sound move apart', () => editor.unwire(), false)}{/if}
 					{@render tool('bin', removeLabel, () => editor.removeSelected(), !editor.selection && !editor.chosen.length)}
 				</div>
 

@@ -6,7 +6,7 @@ Transform's crop and turn, the scissors, the sound separated and brought back, t
 arrows, Text's "Aa", and where media comes from. -->
 <script lang="ts">
 	export type CutIconName =
-		| 'play' | 'pause' | 'gear' | 'ellipsis' | 'plus' | 'film' | 'film-edit' | 'crop-rotate' | 'scissors' | 'sound-apart' | 'sound-back' | 'sound-sync'
+		| 'play' | 'pause' | 'gear' | 'ellipsis' | 'plus' | 'film' | 'film-edit' | 'crop-rotate' | 'scissors' | 'sound-apart' | 'sound-back' | 'sound-sync' | 'wire-off'
 		| 'bin' | 'gauge' | 'fade-in' | 'fade-out' | 'text' | 'server' | 'takes' | 'folder' | 'picture' | 'chevron-back';
 	let { name, class: extra = 'size-[18px] pointer-fine:size-4' }: { name: CutIconName; class?: string } = $props();
 </script>
@@ -21,6 +21,7 @@ arrows, Text's "Aa", and where media comes from. -->
 	{:else if name === 'film-edit'}<rect x="1.5" y="2" width="10" height="9" rx="1.5" /><path d="M4 2v9M9 2v9" stroke-width="1" /><circle cx="12" cy="12" r="3.5" fill="var(--color-raised)" stroke="none" /><path d="M10 11h4M10 13.25h4" stroke-width="1" /><path d="M11.25 10.25v1.5M12.75 12.5v1.5" stroke-width="1.25" />
 	{:else if name === 'crop-rotate'}<path d="M4.5 1.5V11.5h10" /><path d="M1.5 4.5h10v7" /><path d="M9 1.5a5 5 0 0 1 4.5 3.5M13.5 2.5V5H11" stroke-width="1.25" />
 	{:else if name === 'sound-sync'}<path d="M1.5 5.5h2M4.5 3.5v4M7.5 2v7M10.5 4v3M13.5 5h1" /><path d="M1.5 11.5h1M4.5 10v3M7.5 8.5v7M10.5 10.5v3M13.5 11.5h1" opacity="0.55" /><path d="M7.5 1v14" stroke-width="0.75" stroke-dasharray="1 1.5" />
+	{:else if name === 'wire-off'}<path d="M1.5 3.5h13M1.5 12.5h13" /><path d="M8 3.5v2M8 10.5v2" /><path d="m5.5 6 5 4M10.5 6l-5 4" stroke-width="1" />
 	{:else if name === 'scissors'}<circle cx="4" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><path d="M5.4 10.6 12 2M10.6 10.6 4 2" />
 	{:else if name === 'sound-apart'}<path d="M1.5 7v2M4 4.5v7M6.5 6v4M9 3v10" /><circle cx="12.5" cy="12" r="3" fill="var(--color-raised)" stroke="none" /><path d="M11 12h3" />
 	{:else if name === 'sound-back'}<path d="M1.5 7v2M4 4.5v7M6.5 6v4M9 3v10" /><circle cx="12.5" cy="12" r="3" fill="var(--color-raised)" stroke="none" /><path d="M11 12h3M12.5 10.5v3" />

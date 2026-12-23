@@ -149,17 +149,76 @@ export function trimSound(t: Timeline, j: number, edge: { start?: number; end?: 
 	return { ...t, audio: sounds };
 }
 
-/** Sound `j` moved to start at `at` on the timeline (not before its start). */
+/** Sound `j` moved to start at `at` on the timeline (not before its start, or no further before it than it lies), and with it every video on a lane wired
+ *  to it, by as much (those may come to lie before the timeline's start: they are kept whole, and what lies there
+ *  is shown and not exported). A sound a storyline clip is wired to stays where that clip holds it. */
 export function moveSound(t: Timeline, j: number, at: number): Timeline {
-	const sounds = [...soundsOf(t)];
-	if (!sounds[j]) return t;
-	sounds[j] = { ...sounds[j], at_s: Math.max(0, at) };
-	return { ...t, audio: sounds };
+	const s = soundsOf(t)[j];
+	if (!s) return t;
+	if (s.id && wiredTo(t, s.id).items.length) return t;
+	const dt = Math.max(Math.min(0, s.at_s), at) - s.at_s;
+	return s.id && wiredTo(t, s.id).overlays.length ? shiftGroup(t, s.id, dt) : { ...t, audio: soundsOf(t).map((x, n) => (n === j ? { ...x, at_s: x.at_s + dt } : x)) };
+}
+
+// ---------- the wire (the owner, 2026-12-23: "a wire attaches the clip to the sound like in final cut pro, so they
+// always move together left and right. They can change lanes by being moved up and down")
+
+/** The pieces wired to sound `id`: storyline items and overlays, by index. */
+export function wiredTo(t: Timeline, id: string): { items: number[]; overlays: number[] } {
+	const at = (list: { wire?: string }[]) => list.flatMap((p, n) => (p.wire === id ? [n] : []));
+	return { items: at(t.items), overlays: at(overlaysOf(t)) };
+}
+
+/** The sound a piece is wired to, where that sound is still there: its index. */
+export function wireOf(t: Timeline, s: Sel): number | null {
+	const p = s.kind === 'item' ? t.items[s.index] : s.kind === 'overlay' ? overlaysOf(t)[s.index] : undefined;
+	const j = p?.wire ? soundsOf(t).findIndex((x) => x.id === p.wire) : -1;
+	return j < 0 ? null : j;
+}
+
+/** Sound `id` and every overlay wired to it moved by `dt` seconds, their places against each other kept. Nothing
+ *  stops at the timeline's start: a piece moved before it by another's movement is not cut (the owner, 2026-12-23).
+ *  Overlay `but` is left where it is. */
+export function shiftGroup(t: Timeline, id: string, dt: number, but = -1): Timeline {
+	if (!dt) return t;
+	const audio = soundsOf(t).map((s) => (s.id === id ? { ...s, at_s: s.at_s + dt } : s));
+	const overlays = overlaysOf(t).map((o, k) => (o.wire === id && k !== but ? { ...o, at_s: startOf(o) + dt } : o));
+	return { ...t, ...(t.audio ? { audio } : {}), ...(t.overlays ? { overlays } : {}) };
+}
+
+/** Where a storyline item holds what is wired to it: the timeline time of its clip's first moment. */
+const anchor = (t: Timeline, i: number) => starts(t)[i] - t.items[i].in_s / speedOf(t.items[i]);
+
+/** `after`, with each sound a storyline clip is wired to, and every overlay wired to that sound, moved as that clip
+ *  moved from `before` (trimmed at its start, or a clip before it trimmed, removed, moved or put in): the wire
+ *  follows the storyline. The first such clip that is in both decides. `after` itself where none moved. */
+export function follow(before: Timeline, after: Timeline): Timeline {
+	let next = after;
+	for (const s of soundsOf(after)) {
+		if (!s.id) continue;
+		for (const i of wiredTo(after, s.id).items) {
+			const id = after.items[i].id;
+			const was = id ? before.items.findIndex((it) => it.id === id && it.wire === s.id) : -1;
+			if (was < 0) continue;
+			const dt = anchor(after, i) - anchor(before, was);
+			if (Math.abs(dt) > 1e-9) next = shiftGroup(next, s.id, dt);
+			break;
+		}
+	}
+	return next;
+}
+
+/** The wire of what `s` names taken off: a piece's own, or, for a sound, that of every piece wired to it. */
+export function unwire(t: Timeline, s: Sel): Timeline {
+	const id = s.kind === 'sound' ? soundsOf(t)[s.index]?.id : undefined;
+	const off = <T extends { wire?: string }>(p: T, n: number, kind: Sel['kind']): T => ((id ? p.wire === id : kind === s.kind && n === s.index) && p.wire ? without(p, 'wire') : p);
+	return { ...t, items: t.items.map((p, n) => off(p, n, 'item')), ...(t.overlays ? { overlays: t.overlays.map((p, n) => off(p, n, 'overlay')) } : {}) };
 }
 
 export function removeSound(t: Timeline, j: number): Timeline {
 	if (!soundsOf(t)[j]) return t;
-	return withList(t, 'audio', soundsOf(t).filter((_, n) => n !== j));
+	// What was wired to it is wired to nothing.
+	return withList(unwire(t, { kind: 'sound', index: j }), 'audio', soundsOf(t).filter((_, n) => n !== j));
 }
 
 /** Each sound's row under the storyline, from 0: the first whose sounds it doesn't overlap, taken as they start. */
@@ -227,12 +286,23 @@ export function addOverlay(t: Timeline, kind: 'video' | 'picture' | 'title', key
 }
 
 /** Overlay `k` moved to start at `at` (not before the timeline's start) on `lane`, or the nearest free lane away from
- *  the storyline. */
+ *  the storyline. One wired to a sound takes the sound and the other overlays wired to it along, left and right, by
+ *  as much (the lane is its own); where a storyline clip is wired to that sound too, it changes lane only. */
 export function moveOverlay(t: Timeline, k: number, at: number, lane: number): Timeline {
+	const o = overlaysOf(t)[k];
+	if (!o) return t;
+	const j = wireOf(t, { kind: 'overlay', index: k });
+	const held = j !== null && wiredTo(t, o.wire!).items.length > 0;
+	const at_s = held ? startOf(o) : Math.max(Math.min(0, startOf(o)), at);
+	const moved = j !== null && !held ? shiftGroup(t, o.wire!, at_s - startOf(o)) : t;
+	return placeOverlay(moved, k, at_s, lane);
+}
+
+/** Overlay `k` put at `at_s`, wherever that is, on the nearest free lane from `lane`; the lanes closed up after. */
+function placeOverlay(t: Timeline, k: number, at_s: number, lane: number): Timeline {
 	const os = [...overlaysOf(t)];
 	const o = os[k];
 	if (!o) return t;
-	const at_s = Math.max(0, at);
 	os[k] = { ...o, at_s, lane: freeLane(t, lane, at_s, at_s + overlayLength(o), k) };
 	return compactLanes({ ...t, overlays: os });
 }
@@ -294,16 +364,21 @@ function carried(from: Item | Overlay): Partial<Item & Overlay> {
 	if (from.sound_apart) out.sound_apart = true;
 	if (from.fade_in) out.fade_in = from.fade_in;
 	if (from.fade_out) out.fade_out = from.fade_out;
+	if (from.wire) out.wire = from.wire;
 	return withLevel(out, pieceLevel(from));
 }
 
 /** Storyline item `i` taken out and laid on `lane` from `at`, its cut, speed, place in the frame and fades kept; a
  *  clip whose sound is apart stays silent there, its sound playing from its row. The overlay's index. */
-export function itemToLane(t: Timeline, i: number, at: number, lane: number): Placed | null {
+export function itemToLane(t: Timeline, i: number, at: number, lane: number, anywhere = false): Placed | null {
 	const it = t.items[i];
 	if (!it) return null;
+	const at_s = anywhere ? at : Math.max(0, at);
+	// What is wired to it goes where it goes (the sound and the lane videos on the same wire), unless another
+	// storyline clip holds them.
+	const held = it.wire && soundsOf(t).some((x) => x.id === it.wire) && wiredTo(t, it.wire).items.length === 1;
+	if (held) t = shiftGroup(t, it.wire!, at_s - starts(t)[i]);
 	const base = { ...t, items: t.items.filter((_, n) => n !== i) };
-	const at_s = Math.max(0, at);
 	const o: Overlay = { id: newId(), kind: it.kind === 'picture' ? 'picture' : 'video', key: it.key, in_s: it.in_s, out_s: it.out_s, at_s, lane: 0, ...carried(it) };
 	o.lane = freeLane(base, lane, at_s, at_s + overlayLength(o));
 	const next = compactLanes({ ...base, overlays: [...overlaysOf(base), o] });
@@ -320,7 +395,10 @@ export function laneToStoryline(t: Timeline, k: number, place: number): Placed |
 	const index = Math.min(Math.max(0, place), rest.items.length);
 	const items = [...rest.items];
 	items.splice(index, 0, item);
-	return { timeline: { ...rest, items }, index };
+	const next = { ...rest, items };
+	// The first storyline clip on its wire holds the sound from now on: the rest of the wire comes to where it is.
+	const holds = o.wire && soundsOf(next).some((x) => x.id === o.wire) && wiredTo(next, o.wire).items.length === 1;
+	return { timeline: holds ? shiftGroup(next, o.wire!, anchor(next, index) - (startOf(o) - (o.in_s ?? 0) / speedOf(o))) : next, index };
 }
 
 // ---------- speed and fades (the owner, 2026-12-17)
@@ -462,9 +540,9 @@ export function syncPair(t: Timeline, chosen: Sel[]): { videos: Sel[]; sound: Se
  *  the sound's clip the piece's clip begins, `found.rate` the sound's clock against it (the server's
  *  `tonality_video::sync::Report`). **The sound is never cut** (the owner, 2026-12-23: one sound stays whole for
  *  every clip matched to it): it keeps its in and out, and is moved so that what the piece shows is heard under it,
- *  at the piece's speed (and at the drift's, where that matters: `DRIFT_PLAYED`); only where it would begin before
- *  the timeline does is its head left out. It says what it was lined up with (`sync`), and the piece's own sound is
- *  muted, kept under it.
+ *  at the piece's speed (and at the drift's, where that matters: `DRIFT_PLAYED`), before the timeline's start where
+ *  that is where it falls (shown there, not exported). It says what it was lined up with (`sync`), the piece is
+ *  wired to it (`wire`: they move together from then on), and the piece's own sound is muted, kept under it.
  *
  *  A sound already lined up with another piece that is still there is the one the others are matched to, and stays
  *  where it is: the clip is moved to it instead, to where the sound holds its first moment. A video on a lane moves
@@ -495,22 +573,24 @@ export function syncSound(t: Timeline, video: Sel, sound: Sel, found: Omit<Synce
 		if (video.kind === 'item') return { ...u, items: u.items.map((it, i) => (i === video.index ? quiet(it) : it)) };
 		return { ...u, overlays: overlaysOf(u).map((o, k) => (k === video.index ? quiet(o) : o)) };
 	};
-	const taken = !!was.sync?.to && was.sync.to !== piece.id && [...t.items, ...overlaysOf(t)].some((p) => p.id === was.sync!.to);
+	// Taken: another piece that is still there was lined up with it (the one it names, or any wired to it).
+	const taken = was.sync?.to !== piece.id && [...t.items, ...overlaysOf(t)].some((p) => p.id !== piece.id && (p.id === was.sync?.to || (!!was.id && p.wire === was.id)));
 	if (taken && from >= was.in_s - 1e-9 && from < was.out_s) {
 		// The sound is where the others were matched to it: this clip goes to where it holds its first moment, a
 		// lane's video along its lane, a storyline clip onto a lane (the owner, 2026-12-23).
 		const at = was.at_s + (from - was.in_s) / speedOf(was);
-		if (video.kind === 'overlay') return { timeline: muted(moveOverlay(t, video.index, at, laneOf(piece as Overlay))), index: sound.index };
-		const moved = itemToLane(t, video.index, at, 0);
+		const id = was.id ?? newId();
+		const named = was.id ? t : { ...t, audio: soundsOf(t).map((x, n) => (n === sound.index ? { ...x, id } : x)) };
+		// Off its old wire first, so that it alone moves; then wired to this sound, wherever that puts it.
+		const free = unwire(named, video);
+		const moved = video.kind === 'overlay' ? { timeline: placeOverlay(free, video.index, at, laneOf(piece as Overlay)), index: video.index } : itemToLane(free, video.index, at, 0, true);
 		if (!moved) return null;
-		const overlays = overlaysOf(moved.timeline).map((o, k) => (k === moved.index ? quiet(o) : o));
+		const overlays = overlaysOf(moved.timeline).map((o, k) => (k === moved.index ? { ...quiet(o), at_s: at, wire: id } : o));
 		return { timeline: { ...moved.timeline, overlays }, index: sound.index };
 	}
 	// The sound moved, whole: its in at the timeline time the piece's lining up gives it.
 	let s: SeparatedSound = { ...was, id: was.id ?? newId(), at_s: where.start + (was.in_s - from) / (rate * speed) };
 	s = setNumber(s, 'speed', clampSpeed(speed * rate), 1);
-	if (s.at_s < 0) s = { ...s, in_s: s.in_s - s.at_s * speedOf(s), at_s: 0 };
-	if (s.out_s - s.in_s < frame(t) * speedOf(s)) return null;
 	const [fadeIn, fadeOut] = keepFades(was.fade_in ?? 0, was.fade_out ?? 0, soundLength(s));
 	s = setNumber(setNumber(s, 'fade_in', fadeIn, 0), 'fade_out', fadeOut, 0);
 	const sync: Synced = { to: piece.id, offset_s: found.offset_s, method: found.method, verdict: found.verdict };
@@ -522,7 +602,13 @@ export function syncSound(t: Timeline, video: Sel, sound: Sel, found: Omit<Synce
 		s.id = newId();
 		index = audio.push(s) - 1;
 	} else audio[index] = s;
-	return { timeline: muted({ ...t, audio }), index };
+	// The wire: the piece to this sound. The lane videos already on a sound that moves (lined up again with the clip
+	// it was first matched to) move with it, as they were against it.
+	const mine = <T extends Item | Overlay>(p: T, is: boolean): T => (is ? { ...p, wire: s.id } : p);
+	const u = muted({ ...t, audio });
+	const along = !taken && was.id ? s.at_s - was.at_s : 0;
+	const wired = { ...u, items: u.items.map((p, n) => mine(p, video.kind === 'item' && n === video.index)), ...(u.overlays ? { overlays: u.overlays.map((p, n) => mine(along && p.wire === s.id && !(video.kind === 'overlay' && n === video.index) ? { ...p, at_s: startOf(p) + along } : p, video.kind === 'overlay' && n === video.index)) } : {}) };
+	return { timeline: wired, index };
 }
 
 /** A chosen piece's name among others (for `gain.ts`'s `moved`). */
@@ -675,17 +761,26 @@ export function moveChosen(t: Timeline, chosen: Sel[], seconds: number, lanes: n
 	const sounds = soundsOf(next);
 	const starting = chosen.flatMap((s) => (s.kind === 'overlay' && os[s.index] ? [startOf(os[s.index])] : s.kind === 'sound' && sounds[s.index] ? [sounds[s.index].at_s] : []));
 	const earliest = starting.length ? Math.min(...starting) : 0;
-	const dt = Math.max(seconds, -earliest);
+	// One that lies before the timeline's start goes no further before it; the others stop at it.
+	const dt = Math.max(seconds, Math.min(0, -earliest));
 	// The highest first going up and the lowest first going down, so each finds its own lane free.
 	const ks = chosen.filter((s) => s.kind === 'overlay' && os[s.index]).map((s) => s.index);
 	ks.sort((a, b) => (lanes > 0 ? laneOf(os[b]) - laneOf(os[a]) : laneOf(os[a]) - laneOf(os[b])));
 	const ids = ks.map((k) => os[k].id);
+	// A wired group among them moves once, whole, however many of it are chosen; one a storyline clip holds stays.
+	const groups = new Set<string>();
+	for (const s of chosen) {
+		const id = s.kind === 'sound' ? sounds[s.index]?.id : s.kind === 'overlay' && wireOf(next, s) !== null ? os[s.index]?.wire : undefined;
+		if (id && (s.kind === 'overlay' || wiredTo(next, id).overlays.length || wiredTo(next, id).items.length)) groups.add(id);
+	}
+	const grouped = (p: { id?: string; wire?: string }, kind: 'sound' | 'overlay') => (kind === 'sound' ? !!p.id && groups.has(p.id) : !!p.wire && groups.has(p.wire));
 	for (const id of ids) {
 		const k = overlaysOf(next).findIndex((o) => o.id === id);
 		const o = overlaysOf(next)[k];
-		next = moveOverlay(next, k, startOf(o) + dt, laneOf(o) + lanes);
+		next = placeOverlay(next, k, grouped(o, 'overlay') ? startOf(o) : startOf(o) + dt, laneOf(o) + lanes);
 	}
-	for (const s of chosen) if (s.kind === 'sound' && sounds[s.index]) next = moveSound(next, s.index, sounds[s.index].at_s + dt);
+	for (const s of chosen) if (s.kind === 'sound' && sounds[s.index] && !grouped(sounds[s.index], 'sound')) next = { ...next, audio: soundsOf(next).map((x, n) => (n === s.index ? { ...x, at_s: x.at_s + dt } : x)) };
+	for (const id of groups) if (!wiredTo(next, id).items.length) next = shiftGroup(next, id, dt);
 	const found = ids.flatMap((id) => find(next, 'overlay', id) ?? []);
 	return { timeline: next, chosen: [...found, ...chosen.filter((s) => s.kind !== 'overlay')] };
 }

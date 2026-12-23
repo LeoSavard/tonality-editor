@@ -205,6 +205,31 @@ export function blocks(t: Timeline, r: Rows): Block[] {
 	return out;
 }
 
+/** A wire as the tracks draw it (docs/VIDEO.md, "The wire"): from the piece wired down (or up) to its sound, at the
+ *  time `at` where the two first lie over each other (the later of their starts), between the rows' pixels `top`
+ *  and `top + height`. */
+export type Wire = { from: Sel; to: Sel; at: number; top: number; height: number };
+
+/** The wires between the blocks: one for each storyline clip and lane video wired to a sound that is still there. */
+export function wires(t: Timeline, all: Block[]): Wire[] {
+	const of = (kind: Sel['kind'], index: number) => all.find((b) => b.sel.kind === kind && b.sel.index === index);
+	const out: Wire[] = [];
+	const one = (wire: string | undefined, kind: 'item' | 'overlay', index: number) => {
+		const j = wire ? (t.audio ?? []).findIndex((s) => s.id === wire) : -1;
+		const [a, b] = [of(kind, index), j < 0 ? undefined : of('sound', j)];
+		if (!a || !b) return;
+		const [top, bottom] = a.top < b.top ? [a.top + a.height, b.top] : [b.top + b.height, a.top];
+		out.push({ from: a.sel, to: b.sel, at: Math.max(a.start, b.start), top, height: Math.max(0, bottom - top) });
+	};
+	t.items.forEach((it, i) => one(it.wire, 'item', i));
+	(t.overlays ?? []).forEach((o, k) => one(o.wire, 'overlay', k));
+	return out;
+}
+
+/** How far before the timeline's start the earliest block begins, in seconds: 0 where none does. What lies there
+ *  is shown and never exported (the owner, 2026-12-23). */
+export const before = (all: Block[]) => Math.max(0, ...all.map((b) => -b.start));
+
 /** A block's width at `pps` pixels a second. */
 export const widthOf = (length: number, pps: number) => Math.max(length * pps, NARROWEST);
 
@@ -318,11 +343,12 @@ export function landing(t: Timeline, r: Rows, seen: Seen, s: Sel, dx: number, dy
 	}
 	if (s.kind === 'sound') {
 		const a = t.audio?.[s.index];
-		return a ? { lane: 0, at_s: Math.max(0, snap(a.at_s + dt, playhead, seen.pps)) } : null;
+		return a ? { lane: 0, at_s: Math.max(Math.min(0, a.at_s), snap(a.at_s + dt, playhead, seen.pps)) } : null;
 	}
 	const o = t.overlays?.[s.index];
 	if (!o) return null;
-	const at_s = Math.max(0, snap((o.at_s ?? 0) + dt, playhead, seen.pps));
+	// One that lies before the timeline's start (moved there on its wire) goes no further before it.
+	const at_s = Math.max(Math.min(0, o.at_s ?? 0), snap((o.at_s ?? 0) + dt, playhead, seen.pps));
 	const where = p && spot(t, r, seen, p, o.kind ?? 'video');
 	if (where && 'storyline' in where) return where;
 	return { lane: where ? where.lane : lane(o) + lanesFor(dy), at_s };

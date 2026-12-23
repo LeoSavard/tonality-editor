@@ -311,8 +311,11 @@ export class Editor {
 	// ---------- keeping the timeline: each change a moment after the last, as a version
 
 	/** `next` shown and kept; `undoable`: the timeline before it goes on the undo stack. */
-	change(next: Timeline | null, undoable = true) {
+	change(next: Timeline | null, undoable = true, whole = false) {
 		if (!next || !this.timeline || next === this.timeline) return;
+		// What is wired to a storyline clip goes where the change took that clip (`cut.follow`); not for a timeline
+		// taken `whole` (another version, an undo, a drag that has followed already).
+		if (undoable && !whole) next = cut.follow($state.snapshot(this.timeline) as Timeline, next);
 		// A drag that never said it ended: what it showed is where this change starts from.
 		this.base = null;
 		if (undoable) {
@@ -332,7 +335,8 @@ export class Editor {
 	live(apply: (t: Timeline) => Timeline | null, done: boolean) {
 		if (!this.timeline) return;
 		this.base ??= $state.snapshot(this.timeline) as Timeline;
-		const next = apply(this.base) ?? this.base;
+		const made = apply(this.base);
+		const next = made ? cut.follow(this.base, made) : this.base;
 		if (!done) {
 			this.timeline = next;
 			return;
@@ -340,7 +344,7 @@ export class Editor {
 		const before = this.base;
 		this.base = null;
 		this.timeline = before;
-		this.change(next);
+		this.change(next, true, true);
 	}
 	/** What waits to be kept, kept now. */
 	async flush() {
@@ -758,6 +762,18 @@ export class Editor {
 		if (s.kind !== 'sound') return (t.audio ?? []).length > 0 && isClip(s) ? s : null;
 		const clips = t.items.some((i) => i.kind !== 'picture') || (t.overlays ?? []).some((o) => (o.kind ?? 'video') === 'video');
 		return clips && (t.audio ?? [])[s.index] ? s : null;
+	}
+	/** What is chosen is on a wire (a clip synced with a sound, or a sound with clips wired to it). */
+	get wired(): boolean {
+		const [t, s] = [this.timeline, this.selection];
+		if (!t || !s) return false;
+		if (s.kind !== 'sound') return cut.wireOf(t, s) !== null;
+		const id = t.audio?.[s.index]?.id;
+		return !!id && (cut.wiredTo(t, id).items.length > 0 || cut.wiredTo(t, id).overlays.length > 0);
+	}
+	/** The wire of what is chosen taken off: the clip and the sound stay where they are, and move apart from then on. */
+	unwire() {
+		if (this.timeline && this.selection && this.wired) this.change(cut.unwire(this.timeline, this.selection));
 	}
 	get canSync(): boolean {
 		return !this.syncing && (!!this.syncPair || !!this.syncHalf);

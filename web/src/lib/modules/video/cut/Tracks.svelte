@@ -111,6 +111,8 @@ timeline has the focus: Space, ← → (a frame; ⇧ a second), Delete, Escape; 
 	const rows = $derived(L.layout(timeline, seenRows));
 	const all = $derived(L.blocks(timeline, rows));
 	const starts = $derived(startsOf(timeline));
+	/** How far before the timeline's start a block begins. */
+	const early = $derived(L.before(all));
 	const half = $derived(width / 2);
 	const seen = $derived({ width, height, view, pps, scroll });
 	/** The rows' pixels in view, across. */
@@ -884,6 +886,25 @@ timeline has the focus: Space, ← → (a frame; ⇧ a second), Delete, Escape; 
 				</div>
 			{/each}
 
+			<!-- What lies before the timeline's start: shown, veiled, never exported. -->
+			{#if early > 0}
+				<div
+					class="before pointer-events-none absolute z-[5] border-r border-warning"
+					style="left: {-early * pps}px; top: 0; width: {early * pps}px; height: {Math.max(rows.content, seenRows) + scroll}px"
+					data-testid="video.before"
+				>
+					<span class="absolute top-0.5 right-1 rounded-full bg-warning px-1.5 text-xs font-semibold whitespace-nowrap text-black">Before 0:00 · not exported</span>
+				</div>
+			{/if}
+			<!-- The wires: each synced clip to its sound, which move together. -->
+			{#each L.wires(timeline, all) as w (`${w.from.kind}:${w.from.index}`)}
+				<div class="pointer-events-none absolute z-[6] flex flex-col items-center" style="left: {w.at * pps + 5}px; top: {w.top - 3}px; height: {w.height + 6}px; width: 7px" data-testid="video.wire" aria-hidden="true">
+					<span class="size-[7px] shrink-0 rounded-full bg-fg"></span>
+					<span class="w-px grow bg-fg"></span>
+					<span class="size-[7px] shrink-0 rounded-full bg-fg"></span>
+				</div>
+			{/each}
+
 			{#if mark}
 				{#if mark.line}
 					<div class="pointer-events-none absolute z-10 w-1 rounded-full bg-warning" style="left: {mark.at * pps - 2}px; top: {mark.top}px; height: {mark.height}px" data-testid="video.drop.line"></div>
@@ -918,6 +939,9 @@ timeline has the focus: Space, ← → (a frame; ⇧ a second), Delete, Escape; 
 </div>
 
 <style>
+	.before {
+		background: repeating-linear-gradient(135deg, rgb(0 0 0 / 0.45) 0 6px, rgb(0 0 0 / 0.25) 6px 12px);
+	}
 	.tracks {
 		-webkit-touch-callout: none;
 	}

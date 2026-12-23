@@ -14,7 +14,9 @@ type Grade = Record<string, unknown>;
  *  item (docs/VIDEO.md, "A timeline's history"). `sound_apart`: its sound was separated into the timeline's `audio`,
  *  and its picture plays silent. `gain_db` and `muted`: this piece's own level on top of its clip's (`cut/gain.ts`), as
  *  a sound's and an overlay's. */
-export type Item = { id?: string; kind?: 'picture'; from?: Record<string, unknown>; key: string; in_s: number; out_s: number; grade?: Grade | null; sound_apart?: boolean; transform?: Transform; speed?: number; fade_in?: number; fade_out?: number; gain_db?: number; muted?: boolean };
+/** `wire` on an item or an overlay (docs/VIDEO.md, "The wire"): the id of the sound it was synced with and is wired to,
+ *  as Final Cut Pro's connected clips are: the two keep their places against each other, moved together left and right. */
+export type Item = { id?: string; kind?: 'picture'; from?: Record<string, unknown>; key: string; in_s: number; out_s: number; grade?: Grade | null; sound_apart?: boolean; transform?: Transform; speed?: number; fade_in?: number; fade_out?: number; gain_db?: number; muted?: boolean ; wire?: string };
 
 /** Where an item's picture sits in the frame, the phone's (docs/UI.md, "Clip geometry"; `Cut/Transform.swift`): its
  *  centre moved (`x`, `y`, fractions of the frame, right and down), its size (`scale`, 1 as the timeline fits or fills
@@ -41,7 +43,7 @@ export type Synced = { to?: string; offset_s: number; rate?: number; method: 'wa
 /** A video or a picture over the storyline (`tonality_video::overlay`, the phone's `Cut/Overlay.swift`): from `at_s`
  *  on the timeline for its length, a video cut by `in_s`/`out_s`, a picture shown for `out_s`; on `lane` (0 just above
  *  the storyline, a higher one drawn over a lower), placed by `transform`, at `opacity` (1 where left out). */
-export type Overlay = { id?: string; kind?: 'video' | 'picture' | 'title'; title?: Title; fade_in?: number; fade_out?: number; speed?: number; sound_apart?: boolean; key: string; in_s?: number; out_s: number; at_s?: number; lane?: number; transform?: Transform; opacity?: number; gain_db?: number; muted?: boolean; from?: Record<string, unknown> };
+export type Overlay = { id?: string; kind?: 'video' | 'picture' | 'title'; title?: Title; fade_in?: number; fade_out?: number; speed?: number; sound_apart?: boolean; key: string; in_s?: number; out_s: number; at_s?: number; lane?: number; transform?: Transform; opacity?: number; gain_db?: number; muted?: boolean; from?: Record<string, unknown>; wire?: string };
 
 /** A title overlay's words and look (`tonality_video::overlay::Title`, the phone's `Cut/Title.swift`): `size` a share
  *  of the frame's height, `box` black at 55 % behind the words, `align` leading, centre or trailing. */

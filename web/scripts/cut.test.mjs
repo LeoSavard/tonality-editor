@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { add, duration, length, locate, move, removeAt, split, starts, storyline, trim } from '../src/lib/modules/video/storyline.ts';
 import { LEVEL_DB, OFF, heard, moved, pieceLevel } from '../src/lib/modules/video/cut/gain.ts';
 import { sounds } from '../src/lib/modules/video/cut/compose.ts';
+import { before, blocks, layout, wires } from '../src/lib/modules/video/cut/tracks/layout.ts';
 import {
 	addOverlay,
 	addPicture,
@@ -40,6 +41,10 @@ import {
 	soundPiece,
 	syncPair,
 	syncSound,
+	follow,
+	unwire,
+	wireOf,
+	wiredTo,
 	DRIFT_PLAYED,
 	setChosenFades,
 	setFades,
@@ -528,13 +533,14 @@ test('sync audio takes one sound and the clips to lay it under, and nothing else
 test('a synced sound is moved whole to line up with its clip, and the clip muted', () => {
 	const t = shoot();
 	// cam1 begins 100 s into the recording: its 2 s, the storyline's start, is the recording's 102 s. The sound
-	// can't begin 102 s before the timeline does: its head is left out, and nothing else of it.
+	// begins 102 s before the timeline does, whole: nothing of it is left out (shown there, not exported).
 	const r = syncSound(t, { kind: 'item', index: 0 }, { kind: 'sound', index: 0 }, found(100), 600);
 	assert.equal(r.index, 0);
 	const s = r.timeline.audio[0];
-	assert.deepEqual([s.id, s.in_s, s.out_s, s.at_s, s.speed, s.gain_db], ['s', 102, 600, 0, undefined, 3]);
+	assert.deepEqual([s.id, s.in_s, s.out_s, s.at_s, s.speed, s.gain_db], ['s', 0, 600, -102, undefined, 3]);
 	assert.deepEqual(s.sync, { to: 'a', offset_s: 100, method: 'waveform', verdict: 'sure' });
 	assert.equal(r.timeline.items[0].muted, true);
+	assert.equal(r.timeline.items[0].wire, 's', 'the clip is wired to its sound');
 	assert.equal(t.items[0].muted, undefined, 'the timeline given is left as it was');
 	// A recorder started 3 s after cam1: the whole sound, from where the clip's 3 s is seen.
 	const late = syncSound(t, { kind: 'item', index: 0 }, { kind: 'sound', index: 0 }, found(-3), 600).timeline.audio[0];
@@ -543,11 +549,11 @@ test('a synced sound is moved whole to line up with its clip, and the clip muted
 
 test('a sound lined up with one clip stays: a lane video moves to it, a storyline clip goes onto a lane', () => {
 	const first = syncSound(shoot(), { kind: 'item', index: 0 }, { kind: 'sound', index: 0 }, found(100), 600).timeline;
-	// cam3's 1 s is the recording's 151 s, which the sound (from its 102 s at 0) plays at 49 s: the video goes there.
+	// cam3's 1 s is the recording's 151 s, which the sound (begun 102 s before 0) plays at 49 s: the video goes there.
 	const lane = syncSound(first, { kind: 'overlay', index: 0 }, { kind: 'sound', index: 0 }, found(150), 600);
 	assert.equal(lane.index, 0);
 	assert.deepEqual(lane.timeline.audio, first.audio);
-	assert.deepEqual([lane.timeline.overlays[0].at_s, lane.timeline.overlays[0].muted], [49, true]);
+	assert.deepEqual([lane.timeline.overlays[0].at_s, lane.timeline.overlays[0].muted, lane.timeline.overlays[0].wire], [49, true, 's']);
 	// cam2 in the storyline: its 0 s is the recording's 200 s, which the sound plays at 98 s. It leaves the storyline
 	// for a lane there, with its speed, muted; the sound stays as it is.
 	const r = syncSound(first, { kind: 'item', index: 1 }, { kind: 'sound', index: 0 }, found(200), 600);
@@ -555,15 +561,19 @@ test('a sound lined up with one clip stays: a lane video moves to it, a storylin
 	assert.deepEqual(r.timeline.audio, first.audio);
 	assert.deepEqual(r.timeline.items.map((i) => i.id), ['a']);
 	const o = r.timeline.overlays.at(-1);
-	assert.deepEqual([o.key, o.in_s, o.out_s, o.at_s, o.speed, o.muted, (o.kind ?? 'video')], ['cam2', 0, 10, 98, 2, true, 'video']);
+	assert.deepEqual([o.key, o.in_s, o.out_s, o.at_s, o.speed, o.muted, (o.kind ?? 'video'), o.wire], ['cam2', 0, 10, 98, 2, true, 'video', 's']);
 	// A lane video whose first moment the sound doesn't hold (before its in) gets a second sound too.
-	const early = syncSound(first, { kind: 'overlay', index: 0 }, { kind: 'sound', index: 0 }, found(50), 600);
+	const cut = { ...first, audio: [{ ...first.audio[0], in_s: 102, at_s: 0 }] };
+	const early = syncSound(cut, { kind: 'overlay', index: 0 }, { kind: 'sound', index: 0 }, found(50), 600);
 	assert.equal(early.index, 1);
-	assert.equal(early.timeline.overlays[0].at_s, 5);
-	// Synced again to the same clip, the sound itself moves.
-	const again = syncSound(first, { kind: 'item', index: 0 }, { kind: 'sound', index: 0 }, found(101), 600);
+	assert.deepEqual([early.timeline.overlays[0].at_s, early.timeline.overlays[0].wire], [5, early.timeline.audio[1].id]);
+	// One the whole sound holds before the timeline's start goes there, whole: it is not cut at 0:00.
+	const before = syncSound(first, { kind: 'overlay', index: 0 }, { kind: 'sound', index: 0 }, found(50), 600).timeline.overlays[0];
+	assert.deepEqual([before.in_s, before.out_s, before.at_s], [1, 3, -51]);
+	// Synced again to the same clip, the sound itself moves, and what is wired to it with it.
+	const again = syncSound(lane.timeline, { kind: 'item', index: 0 }, { kind: 'sound', index: 0 }, found(101), 600);
 	assert.equal(again.timeline.audio.length, 1);
-	assert.equal(again.timeline.audio[0].in_s, 103);
+	assert.deepEqual([again.timeline.audio[0].in_s, again.timeline.audio[0].at_s, again.timeline.overlays[0].at_s], [0, -103, 48]);
 });
 
 test('a recording with nothing of a clip is not laid', () => {
@@ -575,12 +585,12 @@ test('a recording with nothing of a clip is not laid', () => {
 });
 
 test('a video on a lane is synced where it lies', () => {
-	// cam3's 1 s, at 5 s of the timeline, is the recording's 51 s: the sound's 46 s is at 0.
+	// cam3's 1 s, at 5 s of the timeline, is the recording's 51 s: the sound begins 46 s before the timeline.
 	const r = syncSound(shoot(), { kind: 'overlay', index: 0 }, { kind: 'sound', index: 0 }, found(50), 600);
 	const s = r.timeline.audio[0];
-	assert.deepEqual([s.in_s, s.out_s, s.at_s, s.sync.to], [46, 600, 0, 'o']);
+	assert.deepEqual([s.in_s, s.out_s, s.at_s, s.sync.to, r.timeline.overlays[0].wire], [0, 600, -46, 'o', 's']);
 	assert.equal(r.timeline.overlays[0].muted, true);
-	// A sound that begins after the timeline does is moved and nothing of it left out.
+	// A sound cut before is moved as it is cut.
 	const short = { ...shoot(), audio: [{ id: 's', key: 'rec', in_s: 50, out_s: 60, at_s: 30 }] };
 	const m = syncSound(short, { kind: 'overlay', index: 0 }, { kind: 'sound', index: 0 }, found(50), 600).timeline.audio[0];
 	assert.deepEqual([m.in_s, m.out_s, m.at_s], [50, 60, 4]);
@@ -599,4 +609,88 @@ test('a small drift is split about the middle, a large one played out', () => {
 	const s = syncSound(long, { kind: 'item', index: 0 }, { kind: 'sound', index: 0 }, found(10, 1.0001), 4000).timeline.audio[0];
 	assert.ok(Math.abs(s.speed - 1.0001) < 1e-12 && s.at_s === 0);
 	assert.ok(Math.abs((s.out_s - s.in_s) / s.speed - 1800) < 1e-9, 'as long as its picture');
+});
+
+// ---------- the wire (docs/VIDEO.md, "The wire"; the phone's WireTests)
+
+/** cam1 in the storyline wired to the recording, cam3 on a lane wired to it too. */
+const wiredShoot = () => {
+	const a = syncSound(shoot(), { kind: 'item', index: 0 }, { kind: 'sound', index: 0 }, found(100), 600).timeline;
+	return syncSound(a, { kind: 'overlay', index: 0 }, { kind: 'sound', index: 0 }, found(150), 600).timeline;
+};
+
+test('a wired sound and its lane videos move together, and are not cut at the timeline’s start', () => {
+	// No storyline clip on the wire: cam3 (at 5 s) and the sound (at -46 s).
+	const t = syncSound(shoot(), { kind: 'overlay', index: 0 }, { kind: 'sound', index: 0 }, found(50), 600).timeline;
+	const later = moveOverlay(t, 0, 8, 0);
+	assert.deepEqual([later.overlays[0].at_s, later.audio[0].at_s], [8, -43]);
+	// It changes lane alone: up and down is its own.
+	const up = moveOverlay(t, 0, 5, 1);
+	assert.deepEqual([up.overlays.find((o) => o.id === 'o').at_s, up.audio[0].at_s], [5, -46]);
+	// The sound moved takes the video along, before 0:00 too, whole.
+	const s = moveSound(t, 0, -40);
+	assert.deepEqual([s.audio[0].at_s, s.overlays[0].at_s, s.overlays[0].in_s, s.overlays[0].out_s], [-40, 11, 1, 3]);
+	// Held, it goes no further before the start than it lies.
+	assert.equal(moveSound(t, 0, -60), t);
+	const back = moveSound({ ...t, audio: [{ ...t.audio[0], at_s: 3 }], overlays: [{ ...t.overlays[0], at_s: 1 }, t.overlays[1]] }, 0, 0);
+	assert.deepEqual([back.audio[0].at_s, back.overlays[0].at_s, back.overlays[0].in_s, back.overlays[0].out_s], [0, -2, 1, 3]);
+	// Several chosen on one wire move once.
+	const both = moveChosen(t, [{ kind: 'overlay', index: 0 }, { kind: 'sound', index: 0 }], 2, 0).timeline;
+	assert.deepEqual([both.overlays.find((o) => o.id === 'o').at_s, both.audio[0].at_s], [7, -44]);
+});
+
+test('what a storyline clip holds on its wire stays with it', () => {
+	const t = wiredShoot();
+	assert.deepEqual([t.audio[0].at_s, t.overlays[0].at_s], [-102, 49]);
+	// The sound can't be moved from under its storyline clip, nor the lane video along it; its lane is its own.
+	assert.equal(moveSound(t, 0, 5), t);
+	const o = moveOverlay(t, 0, 60, 2);
+	assert.deepEqual([o.overlays.find((x) => x.id === 'o').at_s, o.audio[0].at_s], [49, -102]);
+	// A clip put in before cam1: the storyline moves it 3 s on, and the sound and cam3 with it.
+	const put = follow(t, { ...t, items: [{ id: 'n', key: 'cam4', in_s: 0, out_s: 3 }, ...t.items] });
+	assert.deepEqual([put.audio[0].at_s, put.overlays[0].at_s], [-99, 52]);
+	// cam1's start trimmed 1 s in: what it shows then is 1 s earlier on the timeline, and so is its sound.
+	const trimmed = follow(t, trim(t, 0, { in_s: 3 }, 100));
+	assert.deepEqual([trimmed.audio[0].at_s, trimmed.overlays[0].at_s], [-103, 48]);
+	// Its end trimmed, or a clip after it changed: nothing moves.
+	assert.equal(follow(t, trim(t, 0, { out_s: 5 }, 100)).audio[0].at_s, -102);
+	// Cut in two, both halves hold it where it is.
+	const halves = follow(t, split(t, 1));
+	assert.deepEqual([halves.items.slice(0, 2).map((i) => i.wire), halves.audio[0].at_s], [['s', 's'], -102]);
+	// Taken onto a lane, the clip takes its wire along; put back in the storyline, the wire comes to where it is.
+	const lane = itemToLane(t, 0, 20, 0).timeline;
+	assert.deepEqual([lane.overlays.at(-1).at_s, lane.overlays.at(-1).wire, lane.audio[0].at_s, lane.overlays.find((x) => x.id === 'o').at_s], [20, 's', -82, 69]);
+	const home = laneToStoryline(lane, lane.overlays.length - 1, 0).timeline;
+	assert.deepEqual([home.items[0].wire, home.audio[0].at_s, home.overlays.find((x) => x.id === 'o').at_s], ['s', -102, 49]);
+});
+
+test('a wire is taken off a piece, or off a sound with the sound', () => {
+	const t = wiredShoot();
+	assert.deepEqual(wiredTo(t, 's'), { items: [0], overlays: [0] });
+	assert.equal(wireOf(t, { kind: 'overlay', index: 0 }), 0);
+	const one = unwire(t, { kind: 'overlay', index: 0 });
+	assert.deepEqual([one.overlays[0].wire, one.items[0].wire], [undefined, 's']);
+	const all = unwire(t, { kind: 'sound', index: 0 });
+	assert.deepEqual(wiredTo(all, 's'), { items: [], overlays: [] });
+	const gone = removeSound(t, 0);
+	assert.deepEqual([gone.items[0].wire, gone.overlays[0].wire], [undefined, undefined]);
+	// Off its wire, a piece moves alone.
+	assert.deepEqual([moveOverlay(one, 0, 60, 0).overlays[0].at_s, moveOverlay(one, 0, 60, 0).audio[0].at_s], [60, -102]);
+});
+
+test('the tracks draw a wire from each synced piece to its sound, and say what lies before 0:00', () => {
+	const t = wiredShoot();
+	const r = layout(t, 400);
+	const all = blocks(t, r);
+	const w = wires(t, all);
+	assert.deepEqual(w.map((x) => [x.from.kind, x.to.index, x.at]), [['item', 0, 0], ['overlay', 0, 49]]);
+	assert.ok(w.every((x) => x.height >= 0));
+	assert.equal(before(all), 102);
+	assert.equal(before(blocks(shoot(), layout(shoot(), 400))), 0);
+});
+
+test('a sound laid before the timeline’s start is heard from 0:00 on, at its own time', () => {
+	const t = wiredShoot();
+	const s = sounds(t).find((x) => x.id === 's');
+	assert.deepEqual([s.start, s.inS, s.end], [-102, 0, 498]);
 });
