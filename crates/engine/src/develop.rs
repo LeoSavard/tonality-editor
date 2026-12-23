@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! The develop pass: source (camera-native linear RGBA16F) + uniforms + tone LUT → display-linear RGBA16F.
-//! Bind group layout mirrors web/src/lib/gpu/develop.ts.
+//! Bind group layout mirrors web/src/lib/gpu/develop.ts. The same shader's compute entry (`cs`, the kernel the phone
+//! runs as Metal through `tonality-capture-msl`) takes the same two bind groups and writes a storage texture in a
+//! third (`render_kernel`); a test holds its picture to the fragment pass's.
 
 use anyhow::{Result, bail};
 use wgpu::util::DeviceExt;
@@ -19,6 +21,10 @@ pub struct DevelopPass {
     /// The develop for an HDR screen (`client/develop.wgsl`'s `HDR`), built the first time a uniform asks for
     /// headroom (`DevelopParams::pipeline` w): a video's render. Every photo takes `pipeline`.
     hdr_pipeline: std::sync::OnceLock<wgpu::RenderPipeline>,
+    /// The develop as a compute kernel (`client/develop.wgsl`'s `cs`), built the first time `render_kernel` asks:
+    /// the same two bind groups, and the output as a storage texture in group 2 (`out_layout`).
+    kernel_pipeline: std::sync::OnceLock<wgpu::ComputePipeline>,
+    out_layout: wgpu::BindGroupLayout,
     module: wgpu::ShaderModule,
     pipeline_layout: wgpu::PipelineLayout,
     layout: wgpu::BindGroupLayout,
@@ -212,6 +218,9 @@ impl DevelopPass {
                 label: Some("develop"),
                 source: wgpu::ShaderSource::Wgsl(source.into()),
             });
+        // The fragment pass's bindings, and the kernel's: the same bind groups serve both.
+        const STAGES: wgpu::ShaderStages =
+            wgpu::ShaderStages::FRAGMENT.union(wgpu::ShaderStages::COMPUTE);
         let layout = gpu
             .device
             .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -219,7 +228,7 @@ impl DevelopPass {
                 entries: &[
                     wgpu::BindGroupLayoutEntry {
                         binding: 0,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        visibility: STAGES,
                         ty: wgpu::BindingType::Buffer {
                             ty: wgpu::BufferBindingType::Uniform,
                             has_dynamic_offset: false,
@@ -229,7 +238,7 @@ impl DevelopPass {
                     },
                     wgpu::BindGroupLayoutEntry {
                         binding: 1,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        visibility: STAGES,
                         ty: wgpu::BindingType::Texture {
                             sample_type: wgpu::TextureSampleType::Float { filterable: true },
                             view_dimension: wgpu::TextureViewDimension::D2,
@@ -239,7 +248,7 @@ impl DevelopPass {
                     },
                     wgpu::BindGroupLayoutEntry {
                         binding: 2,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        visibility: STAGES,
                         ty: wgpu::BindingType::Texture {
                             sample_type: wgpu::TextureSampleType::Float { filterable: false },
                             view_dimension: wgpu::TextureViewDimension::D1,
@@ -249,7 +258,7 @@ impl DevelopPass {
                     },
                     wgpu::BindGroupLayoutEntry {
                         binding: 3,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        visibility: STAGES,
                         ty: wgpu::BindingType::Texture {
                             sample_type: wgpu::TextureSampleType::Float { filterable: false },
                             view_dimension: wgpu::TextureViewDimension::D3,
@@ -260,7 +269,7 @@ impl DevelopPass {
                     // The whole-frame maps (`MAP_LAYERS`): Texture and Clarity's, Dehaze's, the airlight.
                     wgpu::BindGroupLayoutEntry {
                         binding: 4,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        visibility: STAGES,
                         ty: wgpu::BindingType::Texture {
                             sample_type: wgpu::TextureSampleType::Float { filterable: false },
                             view_dimension: wgpu::TextureViewDimension::D2Array,
@@ -271,7 +280,7 @@ impl DevelopPass {
                     // Black and white's adjacency map, sampled with the masks' linear sampler.
                     wgpu::BindGroupLayoutEntry {
                         binding: 5,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        visibility: STAGES,
                         ty: wgpu::BindingType::Texture {
                             sample_type: wgpu::TextureSampleType::Float { filterable: true },
                             view_dimension: wgpu::TextureViewDimension::D2,
@@ -282,7 +291,7 @@ impl DevelopPass {
                     // A colour stock's two tables (module `film`).
                     wgpu::BindGroupLayoutEntry {
                         binding: 6,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        visibility: STAGES,
                         ty: wgpu::BindingType::Texture {
                             sample_type: wgpu::TextureSampleType::Float { filterable: false },
                             view_dimension: wgpu::TextureViewDimension::D3,
@@ -292,7 +301,7 @@ impl DevelopPass {
                     },
                     wgpu::BindGroupLayoutEntry {
                         binding: 7,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        visibility: STAGES,
                         ty: wgpu::BindingType::Texture {
                             sample_type: wgpu::TextureSampleType::Float { filterable: false },
                             view_dimension: wgpu::TextureViewDimension::D3,
@@ -305,7 +314,7 @@ impl DevelopPass {
         // Mirrors web/src/lib/gpu/develop.ts: the mask uniforms, a linear sampler, and a texture per slot.
         let texture = |binding: u32| wgpu::BindGroupLayoutEntry {
             binding,
-            visibility: wgpu::ShaderStages::FRAGMENT,
+            visibility: STAGES,
             ty: wgpu::BindingType::Texture {
                 sample_type: wgpu::TextureSampleType::Float { filterable: true },
                 view_dimension: wgpu::TextureViewDimension::D2,
@@ -316,7 +325,7 @@ impl DevelopPass {
         let mut mask_entries = vec![
             wgpu::BindGroupLayoutEntry {
                 binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
+                visibility: STAGES,
                 ty: wgpu::BindingType::Buffer {
                     ty: wgpu::BufferBindingType::Uniform,
                     has_dynamic_offset: false,
@@ -326,7 +335,7 @@ impl DevelopPass {
             },
             wgpu::BindGroupLayoutEntry {
                 binding: 1,
-                visibility: wgpu::ShaderStages::FRAGMENT,
+                visibility: STAGES,
                 ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                 count: None,
             },
@@ -334,7 +343,7 @@ impl DevelopPass {
         mask_entries.extend((0..MAX_MASKS as u32).map(|i| texture(2 + i)));
         mask_entries.push(wgpu::BindGroupLayoutEntry {
             binding: 2 + MAX_MASKS as u32,
-            visibility: wgpu::ShaderStages::FRAGMENT,
+            visibility: STAGES,
             ty: wgpu::BindingType::Texture {
                 sample_type: wgpu::TextureSampleType::Float { filterable: false },
                 view_dimension: wgpu::TextureViewDimension::D2,
@@ -354,6 +363,22 @@ impl DevelopPass {
                 label: Some("develop"),
                 bind_group_layouts: &[Some(&layout), Some(&mask_layout)],
                 ..Default::default()
+            });
+        // The kernel's output, `developed_tex`: group 2 of `client/develop.wgsl`.
+        let out_layout = gpu
+            .device
+            .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("develop kernel output"),
+                entries: &[wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::StorageTexture {
+                        access: wgpu::StorageTextureAccess::WriteOnly,
+                        format: wgpu::TextureFormat::Rgba16Float,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                    },
+                    count: None,
+                }],
             });
         let pipeline = develop_pipeline(gpu, &module, &pipeline_layout, false);
         let mask_sampler = gpu.device.create_sampler(&wgpu::SamplerDescriptor {
@@ -452,6 +477,8 @@ impl DevelopPass {
         Ok(Self {
             pipeline,
             hdr_pipeline: std::sync::OnceLock::new(),
+            kernel_pipeline: std::sync::OnceLock::new(),
+            out_layout,
             module,
             pipeline_layout,
             layout,
@@ -882,6 +909,37 @@ impl DevelopPass {
         lut: &[f32],
         masks: &Masks,
     ) -> Result<wgpu::Texture> {
+        self.render_by(gpu, src_tex, uniform, lut, masks, false)
+    }
+
+    /// `render`, through the develop's compute entry (`client/develop.wgsl`'s `cs`, the kernel the phone runs as
+    /// Metal) in place of the fragment pass: the same bind groups, the output written as a storage texture. The
+    /// maths is one function in the shader, so the picture is the fragment pass's; the test
+    /// `the_kernel_renders_the_fragment_passs_picture` holds it there. SDR only: the kernel has no HDR variant, as
+    /// no video is rendered through it.
+    pub fn render_kernel(
+        &self,
+        gpu: &Gpu,
+        src_tex: &wgpu::Texture,
+        uniform: &[u8],
+        lut: &[f32],
+        masks: &Masks,
+    ) -> Result<wgpu::Texture> {
+        if headroom(uniform) > 1.0 {
+            bail!("the develop kernel renders SDR only");
+        }
+        self.render_by(gpu, src_tex, uniform, lut, masks, true)
+    }
+
+    fn render_by(
+        &self,
+        gpu: &Gpu,
+        src_tex: &wgpu::Texture,
+        uniform: &[u8],
+        lut: &[f32],
+        masks: &Masks,
+        kernel: bool,
+    ) -> Result<wgpu::Texture> {
         let expected = std::mem::size_of::<DevelopParams>();
         if uniform.len() != expected {
             bail!(
@@ -981,8 +1039,11 @@ impl DevelopPass {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba16Float,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                | wgpu::TextureUsages::COPY_SRC
+            usage: if kernel {
+                wgpu::TextureUsages::STORAGE_BINDING
+            } else {
+                wgpu::TextureUsages::RENDER_ATTACHMENT
+            } | wgpu::TextureUsages::COPY_SRC
                 | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
@@ -1090,7 +1151,41 @@ impl DevelopPass {
             entries: &entries,
         });
         let mut enc = d.create_command_encoder(&Default::default());
-        {
+        if kernel {
+            let out_view = out.create_view(&Default::default());
+            let out_bind = d.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("develop kernel output"),
+                layout: &self.out_layout,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&out_view),
+                }],
+            });
+            let mut pass = enc.begin_compute_pass(&Default::default());
+            pass.set_pipeline(self.kernel_pipeline.get_or_init(|| {
+                let layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("develop kernel"),
+                    bind_group_layouts: &[
+                        Some(&self.layout),
+                        Some(&self.mask_layout),
+                        Some(&self.out_layout),
+                    ],
+                    ..Default::default()
+                });
+                d.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                    label: Some("develop kernel"),
+                    layout: Some(&layout),
+                    module: &self.module,
+                    entry_point: Some("cs"),
+                    compilation_options: Default::default(),
+                    cache: None,
+                })
+            }));
+            pass.set_bind_group(0, &bind, &[]);
+            pass.set_bind_group(1, &mask_bind, &[]);
+            pass.set_bind_group(2, &out_bind, &[]);
+            pass.dispatch_workgroups(w.div_ceil(16), h.div_ceil(16), 1);
+        } else {
             let out_view = out.create_view(&Default::default());
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("develop"),
@@ -1363,6 +1458,167 @@ mod tests {
             "{:?}",
             &out.data[..4]
         );
+    }
+
+    /// The develop's compute entry (`cs`, the kernel the phone runs as Metal through `tonality-capture-msl`) renders
+    /// the fragment pass's picture: both call the shader's one `develop` function, so on one device the bits are the
+    /// same (a half-float ulp is allowed, should a driver contract the two stages' arithmetic apart). A synthetic
+    /// frame through recipes that reach every table and map: the defaults; a RAW with exposure, a curve, the gamut
+    /// map, the light controls, Texture, Clarity and Dehaze (the whole-frame maps), saturation and Vibrance; black
+    /// and white on a developer with adjacency (the density map) and grain; a mask layer over a colour range with
+    /// its own curve; a developed file.
+    #[test]
+    fn the_kernel_renders_the_fragment_passs_picture() {
+        use tonality_color::color_range::{COLOR, ColorRange};
+        use tonality_color::params::{EditParams, Grain, MaskAdjustment, Monochrome, Presence};
+        use tonality_color::{DisplaySpace, SourceKind};
+        let Ok(gpu) = crate::test_gpu() else {
+            return eprintln!("skipping: no GPU");
+        };
+        let pass = DevelopPass::new(gpu).unwrap();
+        let cam = tonality_color::camera::SourceSpace::Srgb.camera_color();
+        let (w, h) = (48u32, 32u32);
+        // A gradient of hue and light, a bright square and a dark one, so the edges give the maps work.
+        let src = RgbaF32 {
+            width: w,
+            height: h,
+            data: (0..w * h)
+                .flat_map(|i| {
+                    let (px, py) = (i % w, i / w);
+                    let (x, y) = (px as f32 / (w - 1) as f32, py as f32 / (h - 1) as f32);
+                    let light = 0.02 + 1.5 * y * y;
+                    let mut c = [
+                        light * (0.4 + 0.6 * x),
+                        light * (0.5 + 0.5 * (1.0 - x)),
+                        light * (0.3 + 0.7 * x * y),
+                    ];
+                    if (12..20).contains(&px) && (8..16).contains(&py) {
+                        c = [3.0, 2.8, 2.5];
+                    }
+                    if (30..38).contains(&px) && (18..26).contains(&py) {
+                        c = [0.01, 0.012, 0.015];
+                    }
+                    [c[0], c[1], c[2], 0.0]
+                })
+                .collect(),
+        };
+        let src_tex = crate::upload_rgba16(gpu, &src);
+        // A mask that fades in from left to right.
+        let mask_tex = crate::upload_rgba16(
+            gpu,
+            &RgbaF32 {
+                width: w,
+                height: h,
+                data: (0..w * h)
+                    .flat_map(|i| [(i % w) as f32 / (w - 1) as f32, 0.0, 0.0, 1.0])
+                    .collect(),
+            },
+        );
+        let mut light = EditParams::default();
+        light.exposure.ev = 0.7;
+        light.tone.curve = vec![[0.0, 0.0], [0.4, 0.45], [1.0, 1.0]];
+        light.tone.gamut_map = 100.0;
+        light.tone.highlights = -40.0;
+        light.tone.shadows = 30.0;
+        light.tone.contrast = 15.0;
+        light.presence = Some(Presence {
+            texture: 40.0,
+            clarity: 50.0,
+            dehaze: 30.0,
+        });
+        light.saturation = 20.0;
+        light.vibrance = 25.0;
+        let mono = EditParams {
+            monochrome: Some(Monochrome {
+                developer: "acutance".into(),
+                development: 0.3,
+                ..Default::default()
+            }),
+            grain: Some(Grain::default()),
+            ..Default::default()
+        };
+        let masked = EditParams {
+            masks: vec![MaskAdjustment {
+                mask: COLOR.into(),
+                amount: 100.0,
+                exposure: 0.5,
+                contrast: 20.0,
+                saturation: 15.0,
+                curve: vec![[0.0, 0.0], [0.5, 0.6], [1.0, 1.0]],
+                color: Some(ColorRange {
+                    hue: 45.0,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let mut developed = EditParams::default();
+        developed.exposure.ev = 0.3;
+        developed.tone.curve = vec![[0.0, 0.0], [0.5, 0.45], [1.0, 1.0]];
+        let recipes = [
+            ("defaults", EditParams::default(), SourceKind::Raw),
+            ("light, maps and colour", light, SourceKind::Raw),
+            ("black and white, adjacency, grain", mono, SourceKind::Raw),
+            ("a mask layer with a curve", masked, SourceKind::Raw),
+            ("a developed file", developed, SourceKind::Developed),
+        ];
+        for (name, edit, kind) in recipes {
+            let p = tonality_color::pack(&edit, &cam, kind, DisplaySpace::Srgb);
+            let masks = Masks {
+                params: p.masks,
+                textures: vec![Some(&mask_tex)],
+                curves: &p.mask_curves,
+                mono: &p.mono_lut,
+                ..Masks::none()
+            };
+            let fragment = crate::read_rgba16(
+                gpu,
+                &pass
+                    .render(gpu, &src_tex, &p.uniform, &p.lut, &masks)
+                    .unwrap(),
+            )
+            .unwrap();
+            let kernel = crate::read_rgba16(
+                gpu,
+                &pass
+                    .render_kernel(gpu, &src_tex, &p.uniform, &p.lut, &masks)
+                    .unwrap(),
+            )
+            .unwrap();
+            assert_eq!(kernel.data.len(), fragment.data.len(), "{name}");
+            // Something was rendered: not black, not flat.
+            let (lo, hi) = fragment
+                .data
+                .iter()
+                .fold((f32::MAX, f32::MIN), |(lo, hi), v| (lo.min(*v), hi.max(*v)));
+            assert!(hi > lo + 0.1, "{name}: a flat picture, {lo}…{hi}");
+            let mut worst = (0.0f32, 0usize);
+            let mut same = 0usize;
+            for (i, (a, b)) in fragment.data.iter().zip(&kernel.data).enumerate() {
+                let d = (a - b).abs();
+                if d == 0.0 {
+                    same += 1;
+                }
+                // A half float's ulp at this value: 2^(exponent − 10), at least the subnormal step.
+                let ulp = (a.abs().max(b.abs()).log2().floor() - 10.0)
+                    .exp2()
+                    .max(2f32.powi(-24));
+                assert!(
+                    d <= ulp,
+                    "{name}: component {i} differs, {a} against {b} (an ulp is {ulp})"
+                );
+                if d > worst.0 {
+                    worst = (d, i);
+                }
+            }
+            eprintln!(
+                "{name}: {same} of {} components the same bits, the worst difference {} at {}",
+                fragment.data.len(),
+                worst.0,
+                worst.1
+            );
+        }
     }
 
     /// An HDR develop (`Provided::headroom`): at headroom 1 every pixel is the SDR develop's, to the bit; at 4 the

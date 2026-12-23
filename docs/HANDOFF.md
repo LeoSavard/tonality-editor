@@ -3,7 +3,7 @@
 *Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
 Where the work stands, what waits on the owner, and what comes next. Read this first, then ARCHITECTURE.md (the
-code map) and DESIGN.md (the specification). The sections below are dated, newest first. Last updated 2026-12-22.
+code map) and DESIGN.md (the specification). The sections below are dated, newest first. Last updated 2026-12-25.
 
 ## What this repository is
 
@@ -786,6 +786,44 @@ cost of compute that not everyone can afford". The ways, the measurements and wh
   seams softened over a cell, and whether the phone's method should take that blend. Where the camera moved
   between frames, the server's own merge can still step at a seam between something near and something far: it
   has neither the phone's place for where the camera stood nor its warps.
+
+## The develop as a generated kernel (2026-12-23), branch `helper/develop-kernel`
+
+The owner's go-ahead (2026-12-23) on the phone's plan to compare its hand-written Metal develop with one generated
+from this repository's WGSL (tonalite-ios docs/SHADER-COMPARISON.md): its steps 1 and 2 are this side's, and they are
+here. Nothing about how a photo renders changed.
+
+- **Built:** `shaders/client/develop.wgsl` has a compute entry, `cs`, beside the web's `vs`/`fs`: the fragment's body
+  is now `develop(pixel: vec2i) -> vec4f`, which both entries call (the fragment passes `vec2i(pos.xy)`; what read
+  `pos.xy` reads `vec2f(pixel) + 0.5`, the same value to the bit). The kernel writes `developed_tex`, a
+  `texture_storage_2d<rgba16float, write>` in a group of its own (2), so groups 0 and 1 are the fragment pass's to the
+  binding. `crates/capture-shaders`: `DEVELOP` (`client/develop.wgsl` → `develop`), `kernels()` (the recorder's and
+  it), `outputs()` (every file the binary writes); the translator takes an entry file's compute entry alone, binds any
+  group (a binding entry carries `group` when it is not 0), names a texture's `dimension` when it is not plain 2D, and
+  lays out a uniform field that is a struct, or an array of them, as `struct` (and `count`), the inner struct in the
+  table too; its composer reads Tonalité's space-separated `//! requires:` as well as the phone's comma-separated.
+  `src/swift.rs` writes `DevelopUniforms.swift` — `DevelopParams`, `MaskParams`, `MaskLayer` as `Sendable` structs
+  with `byteSize`, `layout` and `encode(into:at:)` at naga's offsets — from the composed WGSL, the files
+  `#[derive(Uniform)]` generates from `crates/color/src/params.rs`. `tonality-capture-msl <dir>` now writes 61
+  `.metal` (the camera's sixty and the develop), `kernels.json` and `DevelopUniforms.swift`. The engine's `DevelopPass` takes the kernel too
+  (`render_kernel`: the same bind groups, now visible to the compute stage as well, and a third for the output;
+  SDR only). PEER.md S-68 has the binding table and what the phone does next.
+- **Checked:** `the_kernel_renders_the_fragment_passs_picture` (tonality-engine): five recipes on a 48 × 32 synthetic
+  frame — the defaults; exposure, a curve, the gamut map, the light controls, Texture, Clarity and Dehaze; black and
+  white on the acutance developer with grain; a mask layer with its own curve over a colour range; a developed file —
+  every component the same bits between `fs` and `cs` on lavapipe. `the_develop_is_a_kernel_with_the_fragment_passs_bindings`
+  and `the_develops_swift_mirror_is_the_rust_structs` (tonality-capture-shaders): the table's twenty bindings and
+  slots, the three uniform structs, each Swift struct's `byteSize` and every field's offset against
+  `#[derive(Uniform)]`'s. The generated Swift compiled and encoded right under swift:6.3 on Linux (a throwaway check
+  against the Rust offsets, not a test here). `committed_msl_is_current` against the phone's committed folder (no
+  `develop.metal` yet) passes, checking the camera's kernels alone and saying so: every camera kernel's MSL and table
+  entry is byte for byte what it was.
+- **The phone:** runs `dev/sync-kernels <this checkout>` to get `develop.metal` and `DevelopUniforms.swift`, fills
+  `DevelopParams` from its `DevelopParameters`, and compares against its hand-written `Develop.metal` per its plan
+  (S-68). No phone pixel moves until the owner decides (its step 5).
+- **Not done:** no HDR variant of the kernel (`HDR` is false; the web's HDR pipeline is a video's); the binary still
+  writes everything into one folder, as the phone's script expects; the phone's steps 3 to 5 (the harness, the hot
+  run, the A/B) are the phone's.
 
 ## A phone's panorama, carried on here (2026-12-22), branch `panorama-package`
 

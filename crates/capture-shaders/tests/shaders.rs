@@ -2,8 +2,10 @@
 // Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 
 use tonality_capture_shaders::{
-    RECORDER, compose, files, licence, msl, notice, shaders_dir, uniform_file, uniforms,
+    DEVELOP, RECORDER, compose, files, kernels, licence, msl, notice, outputs, shaders_dir, swift,
+    uniform_file, uniforms,
 };
+use tonality_uniform::Uniform;
 
 /// `shaders/uniforms/` holds the uniform structs as WGSL, generated from them, and naga lays each out as Rust
 /// does. `TONALITY_WRITE_UNIFORMS=1` rewrites the files instead.
@@ -77,10 +79,11 @@ fn every_shader_has_its_header() {
     }
 }
 
-/// The recorder's kernels compose, validate and translate to MSL, each with its function and bindings.
+/// The recorder's kernels and the develop compose, validate and translate to MSL, each with its function and
+/// bindings.
 #[test]
 fn recorder_kernels_translate() {
-    for k in RECORDER {
+    for k in &kernels() {
         assert!(compose(k.entry).is_ok(), "{}", k.entry);
         let t = msl::translate(k).unwrap_or_else(|e| panic!("{e:#}"));
         assert!(
@@ -97,7 +100,7 @@ fn recorder_kernels_translate() {
 /// vkdt's BSD-2-Clause code.
 #[test]
 fn translated_msl_keeps_the_notices() {
-    for k in RECORDER {
+    for k in &kernels() {
         let t = msl::translate(k).unwrap();
         let spdx = t.source.lines().next().unwrap();
         let ids = spdx
@@ -130,16 +133,164 @@ fn translated_msl_keeps_the_notices() {
 
 /// The phone's MSL and its table are what the WGSL gives today, when a checkout of tonalite-ios is named
 /// (`TONALITY_IOS_KERNELS=…/Packages/TonaliteKit/Sources/MetalKernels/Kernels`; `tonality-capture-msl <that folder>`
-/// writes them).
+/// writes them). A folder from before the develop was generated (no `develop.metal`) is held to the recorder's
+/// kernels alone, and its table to theirs, until the phone syncs; it says so.
 #[test]
 fn committed_msl_is_current() {
     let Some(dir) = std::env::var_os("TONALITY_IOS_KERNELS").map(std::path::PathBuf::from) else {
         return;
     };
-    for (name, text) in msl::outputs(RECORDER).unwrap() {
+    let with_develop = dir.join(format!("{}.metal", DEVELOP.name)).exists();
+    let files = if with_develop {
+        outputs().unwrap()
+    } else {
+        eprintln!(
+            "{}: no {}.metal yet; the recorder's kernels alone are checked",
+            dir.display(),
+            DEVELOP.name
+        );
+        msl::outputs(RECORDER).unwrap()
+    };
+    for (name, text) in files {
         let have = std::fs::read_to_string(dir.join(&name)).unwrap_or_default();
         assert_eq!(have, text, "{name} is stale: run tonality-capture-msl");
     }
+}
+
+/// The develop kernel: the fragment pass's bindings to the number, in three groups, each given the slot the
+/// phone binds it at; its output a storage texture; the tables' dimensions named; its uniform structs, the mask
+/// layer's inside the masks', all in the table.
+#[test]
+fn the_develop_is_a_kernel_with_the_fragment_passs_bindings() {
+    let t = msl::translate(&DEVELOP).unwrap_or_else(|e| panic!("{e:#}"));
+    assert_eq!(t.function, "develop");
+    assert_eq!(t.workgroup_size, [16, 16, 1]);
+    assert!(t.threadgroup_memory.is_empty());
+    let at = |group: u64, binding: u64| {
+        t.bindings
+            .iter()
+            .find(|b| b["group"].as_u64().unwrap_or(0) == group && b["binding"] == binding)
+            .unwrap_or_else(|| panic!("no binding {group}/{binding}"))
+    };
+    assert_eq!(t.bindings.len(), 8 + 11 + 1);
+    assert_eq!(at(0, 0)["type"], "DevelopParams");
+    assert_eq!(at(0, 0)["slot"], 0);
+    assert_eq!(at(1, 0)["type"], "MaskParams");
+    assert_eq!(at(1, 0)["slot"], 1);
+    assert_eq!(at(0, 1)["kind"], "texture");
+    assert_eq!(at(0, 1)["slot"], 0);
+    assert!(at(0, 1).get("dimension").is_none(), "a plain 2D texture");
+    assert_eq!(at(0, 2)["dimension"], "1d");
+    assert_eq!(at(0, 3)["dimension"], "3d");
+    assert_eq!(at(0, 4)["dimension"], "2d_array");
+    assert_eq!(at(1, 1)["kind"], "sampler");
+    assert_eq!(at(1, 1)["slot"], 0);
+    assert_eq!(at(1, 10)["name"], "layer_curves_tex");
+    assert_eq!(at(1, 10)["slot"], 15);
+    let out = at(2, 0);
+    assert_eq!(out["kind"], "storage_texture");
+    assert_eq!(out["format"], "Rgba16Float");
+    assert_eq!(out["writes"], true);
+    assert_eq!(out["slot"], 16);
+    let names: Vec<&str> = t.uniforms.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(names, ["DevelopParams", "MaskLayer", "MaskParams"]);
+    let masks = &t.uniforms[2].1;
+    let layers = masks["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["name"] == "layers")
+        .unwrap();
+    assert_eq!(layers["struct"], "MaskLayer");
+    assert_eq!(layers["count"], 8);
+    assert!(t.source.contains("kernel void develop("));
+    // The table and the Swift mirror are written beside the recorder's kernels.
+    let files = outputs().unwrap();
+    let names: Vec<&str> = files.iter().map(|(n, _)| n.as_str()).collect();
+    assert!(names.contains(&"develop.metal"));
+    assert!(names.contains(&"DevelopUniforms.swift"));
+    let table: serde_json::Value =
+        serde_json::from_str(&files.iter().find(|(n, _)| n == "kernels.json").unwrap().1).unwrap();
+    assert_eq!(table["kernels"]["develop"]["entry"], DEVELOP.entry);
+    assert_eq!(
+        table["uniforms"]["MaskLayer"]["size"],
+        std::mem::size_of::<tonality_color::params::MaskLayer>()
+    );
+}
+
+/// The develop's Swift mirror says what the Rust structs are: each struct's size, and each field at the offset
+/// `#[derive(Uniform)]` reads from the struct, padding left out of the properties.
+#[test]
+fn the_develops_swift_mirror_is_the_rust_structs() {
+    use tonality_color::params::{DevelopParams, MaskLayer, MaskParams};
+    let swift = swift::uniforms(&DEVELOP).unwrap_or_else(|e| panic!("{e:#}"));
+    assert!(swift.starts_with(
+        "// SPDX-License-Identifier: Apache-2.0
+// Part of Tonalité, by LeoSavard on GitHub"
+    ));
+    fn check<T: Uniform>(swift: &str) {
+        let decl = format!("public struct {}: Sendable {{", T::NAME);
+        let body = &swift[swift
+            .find(&decl)
+            .unwrap_or_else(|| panic!("{} missing", T::NAME))..];
+        let body = &body[..body
+            .find(
+                "
+}
+",
+            )
+            .unwrap()];
+        assert!(
+            body.contains(&format!("public static let byteSize = {}", T::SIZE)),
+            "{}: byteSize {}",
+            T::NAME,
+            T::SIZE
+        );
+        for f in T::fields() {
+            assert!(
+                body.contains(&format!("(\"{}\", {}, ", f.name, f.offset)),
+                "{}.{} at {} missing from the layout",
+                T::NAME,
+                f.name,
+                f.offset
+            );
+            let property = !f.name.starts_with('_');
+            let camel = f
+                .name
+                .split('_')
+                .enumerate()
+                .fold(String::new(), |mut s, (i, w)| {
+                    if i == 0 {
+                        s.push_str(w)
+                    } else {
+                        let mut c = w.chars();
+                        s.extend(c.next().unwrap().to_uppercase());
+                        s.push_str(c.as_str());
+                    }
+                    s
+                });
+            assert_eq!(
+                body.contains(&format!("public var {camel}: ")),
+                property,
+                "{}.{}",
+                T::NAME,
+                f.name
+            );
+        }
+    }
+    check::<DevelopParams>(&swift);
+    check::<MaskParams>(&swift);
+    check::<MaskLayer>(&swift);
+    assert!(
+        swift.contains("public var camToWork: [SIMD3<Float>] = Array(repeating: .zero, count: 3)")
+    );
+    assert!(
+        swift.contains("public var layers: [MaskLayer] = Array(repeating: MaskLayer(), count: 8)")
+    );
+    assert!(
+        swift
+            .contains("buffer.storeBytes(of: wbMul.z, toByteOffset: base + 0 + 8, as: Float.self)")
+    );
 }
 
 /// No kernel stores into one component of a vector by an index computed as it runs (`v[k] = …` on a `vec2f`). Valid
