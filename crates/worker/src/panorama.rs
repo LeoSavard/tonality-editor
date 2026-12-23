@@ -33,21 +33,24 @@ use crate::export::Kit;
 /// (`panoramas.merge` in `/api/device/capabilities`). True once the stitch is in.
 pub const BUILT: bool = false;
 
-/// Merge the package in `package_dir` into one DNG at `out_dng`. `progress(stage, share)` is told how far it is,
+/// Merge the package in `package_dir` into one DNG at `out_dng`. `progress(stage, share)` (`Sync`: the stitch calls it from its threads) is told how far it is,
 /// `share` from 0 to 1, and answers `false` when the merge has been given up: it then stops and returns an error.
 pub fn merge_package(
     kit: &Kit,
     package_dir: &FsPath,
     out_dng: &FsPath,
-    progress: &dyn Fn(&str, f64) -> bool,
+    progress: &(dyn Fn(&str, f64) -> bool + Sync),
 ) -> Result<(), String> {
     let _ = (kit, package_dir, out_dng, progress);
     Err("This server can't merge panoramas yet.".into())
 }
 
 /// A merge as `Merges` runs it: `merge_package` with the GPU's kit, or a stand-in in the tests.
-pub type MergeFn =
-    Arc<dyn Fn(&FsPath, &FsPath, &dyn Fn(&str, f64) -> bool) -> Result<(), String> + Send + Sync>;
+pub type MergeFn = Arc<
+    dyn Fn(&FsPath, &FsPath, &(dyn Fn(&str, f64) -> bool + Sync)) -> Result<(), String>
+        + Send
+        + Sync,
+>;
 
 /// Where a merge stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
