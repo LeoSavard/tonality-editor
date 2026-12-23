@@ -321,6 +321,38 @@ phone's panorama".
 - **For the phone:** PEER.md, S-36 and S-37.
 
 ## Clarity calibrated to the common range (2026-12-21), branch `helper/clarity`, merged and deployed
+## Live photo edit events (2026-12-22), branch `helper/edit-events`
+
+A photo's edit made on one device reached another only when it opened the photo again: the event stream carried
+`timeline` alone. Stacked on `helper/pipeline-contract` (PR #58), so the PEER.md and HANDOFF.md entries don't clash.
+
+- **Built:** `events::edit` (`crates/api/src/events.rs`), kind `edit`, `{ key, head, etag }` (`at` added on the
+  wire as every event's), pushed from `write_sidecar` (`crates/api/src/lib.rs`), which every write to a photo's
+  history goes through: `PUT …/edit` (browser and device routes), checkout, delete-after, label, and the `copies`
+  module's make, rename and remove. `key` is the full key the route named (`full_key`, `split_key`'s inverse), so a
+  save to a virtual copy is heard as `<key>~<copy id>` with the copy's head. `capabilities().events.kinds` is
+  `["timeline", "edit"]`; `contract/server/capabilities.json` regenerated and `contract/server/event-edit.json` added,
+  written by `contract::the_servers_answers_are_its_examples` from a save on the device route, read off the device's
+  stream (`events::testing::Frames`, the stream reader the events tests had, shared). The web: `web/src/lib/events.ts`,
+  one `EventSource` for the page (`listen(kind, on)`, opened by the first listener, closed after the last; `reset`
+  reaches every listener as `null`), the timeline module's `changes()` now through it; `web/src/lib/state/edit-events.ts`,
+  the decision alone (`reaction`: `reload` where another head is told and nothing is unsaved or saving, `behind`
+  where changes are unsaved, `none` for another photo, the head shown, or while a save is out); `EditSession.listen()`
+  / `end()` / `behind`, the editor calling them around `begin` and in its mount's cleanup, only where the server has
+  module `video-editor` (the stream is that module's). A reload reads `GET …/edit`, shows it, keeps the view, and
+  starts the in-session undo over, as a version opened does. No UI for `behind` yet.
+- **Checked:** `cargo fmt --all --check`; Clippy with warnings denied on `tonality-api`, core and `--all-features`;
+  `cargo test -p tonality-api --all-features` (the new `events::a_photo_s_history_write_is_heard_with_its_key_and_head`:
+  a save, a checkout, a copy made and the copy's save, each heard with its key and head; the contract test first
+  writing `event-edit.json` then holding it); `npm run check`; `npm test` (`web/scripts/edit-events.test.mjs`).
+- **The phone:** PEER.md S-43 (the event, the key's form, `capabilities.events.kinds`, and the ask: read again on a
+  differing head with nothing unsaved, else let the save merge).
+- **Not done:** the stream itself is still module `video-editor`'s (`events` is `#[cfg(feature = "video-editor")]`),
+  so a build without it has no live photo events; making it the core's is a few `cfg` lines in `lib.rs` and a line
+  in DEVICES.md, the owner's call. An export recorded in the sidecar (`export.rs`, `record_export`) changes no head
+  and sends no event. The web shows nothing for `behind` yet, and gives no word when a reload replaced what was
+  shown (the timeline page's "Changed on another device" notice is the model).
+
 ## The pipeline as a contract with the phone (2026-12-22), branch `helper/pipeline-contract`
 
 The owner's rule for the two pipelines (2026-12-22): "Each new feature or process version change is systematically
