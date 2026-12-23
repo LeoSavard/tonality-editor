@@ -1095,6 +1095,67 @@ pub(crate) mod tests {
         assert!(footage::picture(&app, &"0".repeat(40)).await.is_none());
     }
 
+    /// Send footage from a device (the phone's panoramas) files into the library: only with the library open to it.
+    #[cfg(feature = "video")]
+    #[tokio::test]
+    async fn pushing_is_the_librarys() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = app(tmp.path());
+        let routes = routes(&app);
+        let code = code(&routes).await;
+        let v = json(paired(&routes, &code).await).await;
+        let (token, id) = (
+            v["token"].as_str().unwrap().to_string(),
+            v["deviceId"].as_str().unwrap().to_string(),
+        );
+        let asks = [
+            ("POST", "/api/device/push/plan"),
+            ("POST", "/api/device/push/uploads"),
+            ("GET", "/api/device/push/uploads/nothing"),
+        ];
+        for (method, uri) in &asks {
+            let resp = routes
+                .clone()
+                .oneshot(request(
+                    method,
+                    uri,
+                    Some(&token),
+                    Some(serde_json::json!({})),
+                ))
+                .await
+                .unwrap();
+            assert_eq!(
+                resp.status(),
+                StatusCode::FORBIDDEN,
+                "{method} {uri} before the library is open"
+            );
+        }
+        let open = request(
+            "PUT",
+            &format!("/api/devices/{id}/grants"),
+            None,
+            Some(serde_json::json!({ "library": true })),
+        );
+        routes.clone().oneshot(open).await.unwrap();
+        for (method, uri) in &asks {
+            let resp = routes
+                .clone()
+                .oneshot(request(
+                    method,
+                    uri,
+                    Some(&token),
+                    Some(serde_json::json!({})),
+                ))
+                .await
+                .unwrap();
+            assert_ne!(
+                resp.status(),
+                StatusCode::FORBIDDEN,
+                "{method} {uri} once the library is open"
+            );
+        }
+    }
+
     /// A photo's model masks are open to the phone only with the library, as the rest of it is.
     #[cfg(feature = "masks")]
     #[tokio::test]

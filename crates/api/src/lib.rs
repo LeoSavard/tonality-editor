@@ -1702,19 +1702,6 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
                 .delete(push::cancel)
                 .layer(axum::extract::DefaultBodyLimit::disable()),
         )
-        // The same for a paired device (the phone sends its panoramas' packages through them), by its token.
-        .route(
-            "/api/device/push/plan",
-            axum::routing::post(push::plan).layer(axum::extract::DefaultBodyLimit::max(32 << 20)),
-        )
-        .route("/api/device/push/uploads", axum::routing::post(push::start))
-        .route(
-            "/api/device/push/uploads/{id}",
-            get(push::status)
-                .patch(push::append)
-                .delete(push::cancel)
-                .layer(axum::extract::DefaultBodyLimit::disable()),
-        )
         // The phone's panoramas sent here, each a package kept whole and merged into one DNG (`panoramas`).
         .route("/api/panoramas", get(panoramas::list))
         .route(
@@ -1967,6 +1954,22 @@ fn device_library() -> Router<Arc<App>> {
         .route(
             &format!("{AT}/assets/{{key}}/history/{{node}}/after"),
             axum::routing::delete(delete_after),
+        );
+    // Send footage from a paired device (the phone sends its panoramas' packages through it), with the same handlers as
+    // the browser's `/api/push`: in library mode only, as it files photos into the library (the owner, 2026-12-22).
+    #[cfg(feature = "video")]
+    let r = r
+        .route(
+            "/api/device/push/plan",
+            post(push::plan).layer(axum::extract::DefaultBodyLimit::max(32 << 20)),
+        )
+        .route("/api/device/push/uploads", post(push::start))
+        .route(
+            "/api/device/push/uploads/{id}",
+            get(push::status)
+                .patch(push::append)
+                .delete(push::cancel)
+                .layer(axum::extract::DefaultBodyLimit::disable()),
         );
     // The install's LUTs (module `luts`), and each one's `.cube` as it was uploaded, which an edit's `lut` names.
     #[cfg(feature = "luts")]

@@ -550,10 +550,9 @@ recognises at the top of what was chosen or one folder down; a file's key is its
 - `Exports/…`: films the phone rendered, offered unticked ("Exports from the phone"), filed as a camera's clips.
 
 **The device's routes, mounted** (2026-12-22, for the phone's panoramas): `POST /api/device/push/plan`, `POST
-/api/device/push/uploads`, `GET`, `PATCH`, `DELETE /api/device/push/uploads/{id}`, beside `/api/device/footage/uploads`,
-under this prefix and its layer: the browser's `/api/push/…` handlers, the JSON exactly docs/VIDEO.md's, "Send
-footage". A device's uploads and plans are its own (`device:<id>`). The token is all they ask; the grant the tool
-will need is still the owner's word.
+/api/device/push/uploads`, `GET`, `PATCH`, `DELETE /api/device/push/uploads/{id}`, in library mode (`403` without the
+`library` grant, as every route under `/api/device/library/`; the owner, 2026-12-22, since they file photos into the library): the browser's `/api/push/…` handlers, the JSON exactly docs/VIDEO.md's, "Send
+footage". A device's uploads and plans are its own (`device:<id>`). 
 
 **The tool, when it comes.** The owner's script it replaces listed the removable media mounted on the laptop, let
 them choose several by number, and sent them, with a dry run that printed where each file would go. The tool will do

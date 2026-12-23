@@ -1331,8 +1331,8 @@ where this server couldn't read it, `error` then saying so). A merge under way w
 Example: `contract/server/panorama.json`; the plan of one, `contract/server/push-plan-panorama.json`.
 
 **Who.** The browser's session, as every `/api/` route: the page runs behind whatever guards the editor. A paired
-device calls the same handlers under `/api/device/push/…` with its token (DEVICES.md, "Send footage from a
-computer"), mounted beside its footage uploads since 2026-12-22 for the phone's panoramas: its uploads are its own.
+device calls the same handlers under `/api/device/push/…` with its token and the `library` grant (DEVICES.md, "Send footage from a
+computer"), mounted since 2026-12-22 for the phone's panoramas: its uploads are its own.
 A package is seen and steered by whoever sent it and by their person, in the browser (`/api/panoramas`) and in
 library mode (`/api/device/library/panoramas`) alike. The tool gives `sha256` for each file, which is checked before the file is filed; the page doesn't, so as
 not to read a file of tens of gigabytes twice.
