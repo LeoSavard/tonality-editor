@@ -31,7 +31,7 @@ use crate::export::Kit;
 
 /// Whether `merge_package` merges: what `/v1/capabilities` says as `panoramaMerge`, and the phone is told
 /// (`panoramas.merge` in `/api/device/capabilities`). True once the stitch is in.
-pub const BUILT: bool = false;
+pub const BUILT: bool = true;
 
 /// Merge the package in `package_dir` into one DNG at `out_dng`. `progress(stage, share)` (`Sync`: the stitch calls it from its threads) is told how far it is,
 /// `share` from 0 to 1, and answers `false` when the merge has been given up: it then stops and returns an error.
@@ -41,8 +41,18 @@ pub fn merge_package(
     out_dng: &FsPath,
     progress: &(dyn Fn(&str, f64) -> bool + Sync),
 ) -> Result<(), String> {
-    let _ = (kit, package_dir, out_dng, progress);
-    Err("This server can't merge panoramas yet.".into())
+    // The phone's own method, written again in Rust (`tonality_merge::stitch`, PEER S-42), with its defaults: a
+    // package the phone merged (its `merge.json`) is drawn as the phone decided; one it hasn't, by the same method.
+    tonality_merge::stitch::editor::merge_package(
+        &kit.gpu,
+        &kit.ingest,
+        package_dir,
+        out_dng,
+        "Tonalité",
+        &Default::default(),
+        progress,
+    )
+    .map(|_| ())
 }
 
 /// A merge as `Merges` runs it: `merge_package` with the GPU's kit, or a stand-in in the tests.
