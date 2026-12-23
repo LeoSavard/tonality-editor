@@ -93,7 +93,11 @@ owner now goes): `video-prores-raw` into `main`, yes; pull requests #58 to #60 r
 posts no status for a commit it can't check (`dev/beelink-ci`); unused Docker images removed (the installer's rollback
 image kept); the work below in the order listed; the icon's H raised toward 1.98; the ProRes RAW decoder not published
 yet (the patent questions are open); the phone wires panorama sending now (PEER S-48); the `full-size` branch landed
-once it passes every check. The golden renders were blessed on 2026-12-22.
+once it passes every check (live since 54d0449; `main` = pull request #64). Later the same day: the fork's panorama
+stack above `full-size` (`own-straight-lines`, `denoise-zero-gain`, `straight-lines-option`, `merge-crop`) lands as
+one, with **flat (straight lines kept) as the default** of the server's own merge and the choice still offered ("I did
+choose flat as the default"); pull requests #58 and #60 fixed and merged after the Beelink passes, #59 reworked as a
+planner on top of `dev/ci-checks`. The golden renders were blessed on 2026-12-22.
 
 **From the phone:** S-10 was answered by P-11 (absent grade fields read as 0); the phone writes process version 14
 (P-37) and plays the Level slider while it moves (P-38), on its branch `web-ui-port`. Answered in S-38: P-23,
