@@ -117,6 +117,7 @@ ranged, painted and edged by the brush passes before develop samples them.
 | What's stored in the sidecar | `crates/xmp` — it serializes `EditParams` generically, field names in PascalCase |
 | Edit history and versions | `crates/xmp/src/history.rs`, `web/src/lib/ui/HistoryPanel.svelte` |
 | Export and versions | `crates/api/src/export.rs`, `crates/worker/src/export.rs` |
+| A rectangle of a photo developed as export develops the whole: the loupe's tile, and the export in tiles of a picture larger than a texture | `crates/worker/src/regions.rs`, `Reader::region` in `crates/raw/src/linear_dng.rs`, `RetouchPass::spot` in `crates/engine/src/retouch.rs` |
 | The editor's tools: names, groups, order, module, glossary terms | `web/src/lib/editor/catalog.ts` (plain data: the app, the smoke scripts and the tests read it) |
 | A tool's controls | `web/src/lib/tools/<id>/Panel.svelte`, which wires `web/src/lib/ui/sections/*` (and a module's components) to the editor; `web/src/lib/tools/registry.ts` loads them and filters by what the server offers |
 | The editor's behaviour: develop, view, geometry, brush, pickers, gestures, keys | `web/src/lib/editor/editor.svelte.ts` (`createEditor`), with its pure parts beside it, each tested in `web/scripts/editor.test.mjs`: `viewport.ts`, `keys.ts`, `save-status.ts`, `retouch.ts`, `photo-info.ts` |

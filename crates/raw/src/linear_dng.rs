@@ -16,6 +16,8 @@
 //!
 //! A merge can be far larger than any GPU texture (a 23,474 × 13,049 panorama is 306 MP), so decoding takes a
 //! size bound and averages tiles down into it as they are decoded: the whole image is never held at full size.
+//! Its own pixels are read a rectangle at a time (`Reader::region`), only the tiles the rectangle touches read
+//! from the file and decoded: what the editor's loupe and export draw a picture larger than a texture from.
 
 use std::path::Path;
 
@@ -50,6 +52,9 @@ struct Field {
 struct Tiff<'a> {
     d: &'a [u8],
     le: bool,
+    /// A field's values lay past the end of `d` and were left out: `d` is not the whole file, and what it holds
+    /// is not all the directory says.
+    missed: std::cell::Cell<bool>,
 }
 
 impl<'a> Tiff<'a> {
@@ -91,6 +96,7 @@ impl<'a> Tiff<'a> {
                 self.u32(e + 8)? as usize
             };
             if self.d.len() < at + total || count > 1 << 24 {
+                self.missed.set(true);
                 continue;
             }
             let value = |k: usize| -> f64 {
@@ -147,6 +153,8 @@ struct Layout {
     main: Tags,
     /// The file's byte order.
     le: bool,
+    /// Every field's values were in the bytes read: nothing of the two directories is missing.
+    whole: bool,
 }
 
 fn layout(d: &[u8]) -> Option<Layout> {
@@ -155,7 +163,11 @@ fn layout(d: &[u8]) -> Option<Layout> {
         b"MM" => false,
         _ => return None,
     };
-    let t = Tiff { d, le };
+    let t = Tiff {
+        d,
+        le,
+        missed: Default::default(),
+    };
     if t.u16(2)? != 42 {
         return None;
     }
@@ -173,6 +185,7 @@ fn layout(d: &[u8]) -> Option<Layout> {
             main: ifd0.clone(),
             ifd0,
             le,
+            whole: !t.missed.get(),
         });
     }
     let subs: Vec<usize> = ifd0.get(&330)?.values.iter().map(|&v| v as usize).collect();
@@ -180,7 +193,30 @@ fn layout(d: &[u8]) -> Option<Layout> {
         .into_iter()
         .filter_map(|o| t.ifd(o).map(|x| x.0))
         .find(full)?;
-    Some(Layout { ifd0, main, le })
+    Some(Layout {
+        ifd0,
+        main,
+        le,
+        whole: !t.missed.get(),
+    })
+}
+
+/// The directories of the DNG at `path`, for reading its pixels: from the start of the file where they are
+/// whole there (every DNG seen: the tiles are what is large), from the whole file otherwise, as a file is free
+/// to keep a long table after its pixels.
+fn layout_of(path: &Path) -> Result<Layout, LinearDngError> {
+    const HEAD: usize = 1 << 20;
+    let head = read_head(path, HEAD).map_err(|e| bad(e.to_string()))?;
+    if head.len() < HEAD {
+        return layout(&head).ok_or(LinearDngError::NotThisKind);
+    }
+    match layout(&head) {
+        Some(l) if l.whole => Ok(l),
+        _ => {
+            let data = std::fs::read(path).map_err(|e| bad(e.to_string()))?;
+            layout(&data).ok_or(LinearDngError::NotThisKind)
+        }
+    }
 }
 
 /// A stored code through the DNG's `LinearizationTable`, interpolated between entries and held at the ends.
@@ -298,7 +334,11 @@ pub fn profile_in(path: &Path) -> Option<tonality_color::dcp::Profile> {
         b"MM" => false,
         _ => return None,
     };
-    let t = Tiff { d: &d, le };
+    let t = Tiff {
+        d: &d,
+        le,
+        missed: Default::default(),
+    };
     // 42 for a DNG; a DCP file is the same structure with "RC" (0x4352) in its place.
     if !matches!(t.u16(2)?, 42 | 0x4352) {
         return None;
@@ -471,72 +511,141 @@ pub fn decode(path: &Path, max_edge: u32) -> Result<Linear, LinearDngError> {
 }
 
 /// `decode`, choosing whether a tone map the file carries is applied (`tonality-dev linear-dng`'s A/B).
-/// Tiles are decoded one at a time and folded straight into the smaller image; the tone map is applied to each
-/// pixel at full resolution, before that averaging, as the specification places it.
 pub fn decode_with(
     path: &Path,
     max_edge: u32,
     camera_tone_map: bool,
 ) -> Result<Linear, LinearDngError> {
-    let data = std::fs::read(path).map_err(|e| bad(e.to_string()))?;
-    let l = layout(&data).ok_or(LinearDngError::NotThisKind)?;
-    let m = &l.main;
-    if !decodable(m) {
-        return Err(LinearDngError::NotThisKind);
-    }
-    let float = first(m, 339) == Some(3.0);
-    // Where a float file says its response stopped being linear (`LinearResponseLimit`, in IFD 0), samples at
-    // that level are clipped, as an integer file's are at its top; without it every float value is light.
-    let limit = first(&l.ifd0, 50734).or_else(|| first(m, 50734));
-    let (w, h) = (
-        first(m, 256).ok_or_else(|| bad("no width"))? as usize,
-        first(m, 257).ok_or_else(|| bad("no height"))? as usize,
-    );
-    let (tw, th) = (
-        first(m, 322).ok_or_else(|| bad("not tiled"))? as usize,
-        first(m, 323).ok_or_else(|| bad("not tiled"))? as usize,
-    );
-    let offsets = &m.get(&324).ok_or_else(|| bad("no tile offsets"))?.values;
-    let counts = &m.get(&325).ok_or_else(|| bad("no tile sizes"))?.values;
-    let (across, down) = (w.div_ceil(tw), h.div_ceil(th));
-    if offsets.len() < across * down || counts.len() < across * down {
-        return Err(bad("tile table shorter than the image"));
-    }
-    let black = first(m, 50714).unwrap_or(0.0);
-    // The specification's defaults: 1.0 for floating-point samples, the full integer range otherwise.
-    let white = first(m, 50717).unwrap_or(if float { 1.0 } else { 65535.0 });
-    let range = if float {
-        (white - black).max(1e-9)
-    } else {
-        (white - black).max(1.0)
-    };
-    let bps = first(m, 258).unwrap_or(16.0) as usize;
-    let predictor = first(m, 317).unwrap_or(1.0);
-    let spp = first(m, 277).unwrap_or(3.0) as usize;
-    // `LinearizationTable` (DNG 50712): where it is present the stored codes are *indices* into it rather
-    // than linear values, and black, white and the table's own output all speak the same units. Apple's
-    // ProRAW companded 10-bit codes through a 1,024-entry table reaching 65535; read as linear they are both
-    // six stops dark and the wrong shape, the curve's midpoint being 8,600 rather than 32,768.
-    let curve: &[f64] = m.get(&50712).map(|f| f.values.as_slice()).unwrap_or(&[]);
-    let tone_map = camera_tone_map
-        .then(|| self::camera_tone_map(&l, w, h))
-        .flatten();
+    Reader::open(path, camera_tone_map)?.averaged(max_edge)
+}
 
-    let factor = w.max(h).div_ceil(max_edge.max(1) as usize).max(1);
-    let (ow, oh) = (w.div_ceil(factor), h.div_ceil(factor));
-    let mut sum = vec![0f32; ow * oh * 4];
-    let mut n = vec![0u32; ow * oh];
-    // One tile: its rendered width, height, channel count and samples.
-    // A tile's rendered width, height, channel count, samples, and the full-scale value its samples are
-    // normalized against — the *stream's* bit depth, which is not always the DNG's `BitsPerSample`.
-    let tile = |i: usize| -> Result<(usize, usize, usize, Vec<f32>, f64), LinearDngError> {
-        let (o, c) = (offsets[i] as usize, counts[i] as usize);
-        let bytes = data
-            .get(o..o + c)
-            .ok_or_else(|| bad("tile past the end of the file"))?;
-        if float {
-            return float_tile(bytes, tw, th, spp, bps, predictor)
-                .map(|buf| (tw, th, spp, buf, 1.0));
+/// A linear DNG open to be read a part at a time: its directories read once, its tiles found in the file and
+/// decoded as they are asked for. The whole picture averaged down (`averaged`, what `decode` gives), or a
+/// rectangle of it at its own size (`region`): how the editor shows and exports the true pixels of a picture
+/// larger than a graphics card's texture, which is never held whole at full size.
+pub struct Reader {
+    path: std::path::PathBuf,
+    /// The picture's width and height, and a tile's.
+    size: [usize; 2],
+    tile: [usize; 2],
+    /// Tiles across and down.
+    across: usize,
+    down: usize,
+    /// Where each tile's bytes are in the file, and how many.
+    offsets: Vec<u64>,
+    counts: Vec<u64>,
+    float: bool,
+    /// Where a float file says its response stopped being linear (`LinearResponseLimit`).
+    limit: Option<f64>,
+    black: f64,
+    range: f64,
+    bps: usize,
+    predictor: f64,
+    spp: usize,
+    /// `LinearizationTable`, empty where the stored codes are linear already.
+    curve: Vec<f64>,
+    tone_map: Option<crate::gain_table_map::Applier>,
+}
+
+impl Reader {
+    /// The DNG at `path`, with the camera's own tone map where the file carries one and `camera_tone_map` asks.
+    pub fn open(path: &Path, camera_tone_map: bool) -> Result<Self, LinearDngError> {
+        let l = layout_of(path)?;
+        let m = &l.main;
+        if !decodable(m) {
+            return Err(LinearDngError::NotThisKind);
+        }
+        let float = first(m, 339) == Some(3.0);
+        // Where a float file says its response stopped being linear (`LinearResponseLimit`, in IFD 0), samples
+        // at that level are clipped, as an integer file's are at its top; without it every float value is light.
+        let limit = first(&l.ifd0, 50734).or_else(|| first(m, 50734));
+        let (w, h) = (
+            first(m, 256).ok_or_else(|| bad("no width"))? as usize,
+            first(m, 257).ok_or_else(|| bad("no height"))? as usize,
+        );
+        let (tw, th) = (
+            first(m, 322).ok_or_else(|| bad("not tiled"))? as usize,
+            first(m, 323).ok_or_else(|| bad("not tiled"))? as usize,
+        );
+        if w == 0 || h == 0 || tw == 0 || th == 0 {
+            return Err(bad("an image without pixels"));
+        }
+        let offsets = &m.get(&324).ok_or_else(|| bad("no tile offsets"))?.values;
+        let counts = &m.get(&325).ok_or_else(|| bad("no tile sizes"))?.values;
+        let (across, down) = (w.div_ceil(tw), h.div_ceil(th));
+        if offsets.len() < across * down || counts.len() < across * down {
+            return Err(bad("tile table shorter than the image"));
+        }
+        let black = first(m, 50714).unwrap_or(0.0);
+        // The specification's defaults: 1.0 for floating-point samples, the full integer range otherwise.
+        let white = first(m, 50717).unwrap_or(if float { 1.0 } else { 65535.0 });
+        let range = if float {
+            (white - black).max(1e-9)
+        } else {
+            (white - black).max(1.0)
+        };
+        // `LinearizationTable` (DNG 50712): where it is present the stored codes are *indices* into it rather
+        // than linear values, and black, white and the table's own output all speak the same units. Apple's
+        // ProRAW companded 10-bit codes through a 1,024-entry table reaching 65535; read as linear they are both
+        // six stops dark and the wrong shape, the curve's midpoint being 8,600 rather than 32,768.
+        let curve = m.get(&50712).map(|f| f.values.clone()).unwrap_or_default();
+        let tone_map = camera_tone_map
+            .then(|| self::camera_tone_map(&l, w, h))
+            .flatten();
+        Ok(Self {
+            path: path.to_path_buf(),
+            size: [w, h],
+            tile: [tw, th],
+            across,
+            down,
+            offsets: offsets.iter().map(|&v| v as u64).collect(),
+            counts: counts.iter().map(|&v| v as u64).collect(),
+            float,
+            limit,
+            black,
+            range,
+            bps: first(m, 258).unwrap_or(16.0) as usize,
+            predictor: first(m, 317).unwrap_or(1.0),
+            spp: first(m, 277).unwrap_or(3.0) as usize,
+            curve,
+            tone_map,
+        })
+    }
+
+    /// The picture's width and height, unoriented.
+    pub fn size(&self) -> [u32; 2] {
+        [self.size[0] as u32, self.size[1] as u32]
+    }
+
+    /// The camera's own tone map is applied to what is read.
+    pub fn camera_tone_map(&self) -> bool {
+        self.tone_map.is_some()
+    }
+
+    fn file(&self) -> Result<std::fs::File, LinearDngError> {
+        std::fs::File::open(&self.path).map_err(|e| bad(e.to_string()))
+    }
+
+    /// Tile `i`'s bytes as the file stores them.
+    fn stored(&self, file: &mut std::fs::File, i: usize) -> Result<Vec<u8>, LinearDngError> {
+        use std::io::{Read, Seek, SeekFrom};
+        let mut bytes = vec![0u8; self.counts[i] as usize];
+        file.seek(SeekFrom::Start(self.offsets[i]))
+            .and_then(|_| file.read_exact(&mut bytes))
+            .map_err(|_| bad("tile past the end of the file"))?;
+        Ok(bytes)
+    }
+
+    /// One tile decoded: its rendered width, height, channel count, samples, and the full-scale value its samples
+    /// are normalized against — the *stream's* bit depth, which is not always the DNG's `BitsPerSample`.
+    fn samples(
+        &self,
+        bytes: &[u8],
+    ) -> Result<(usize, usize, usize, Vec<f32>, f64), LinearDngError> {
+        let [tw, th] = self.tile;
+        if self.float {
+            return float_tile(bytes, tw, th, self.spp, self.bps, self.predictor)
+                .map(|buf| (tw, th, self.spp, buf, 1.0));
         }
         let mut img = jxl_oxide::JxlImage::builder()
             .read(std::io::Cursor::new(bytes))
@@ -576,15 +685,23 @@ pub fn decode_with(
             fb.buf().to_vec(),
             scale,
         ))
-    };
-    // One tile made linear: each of its pixels inside the image as camera RGB (white = 1, the camera's tone map
-    // applied where there is one) and its clip flag, `cols × rows` of them, a row per task: Apple's tiles are
-    // 1,728 pixels square, four to a row of the image, and a row of tiles alone kept four of twelve cores busy.
-    use rayon::prelude::*;
-    let pixels = |i: usize| -> Result<(usize, usize, Vec<[f32; 4]>), LinearDngError> {
-        let (fw, fh, ch, buf, scale) = tile(i)?;
-        let (x0, y0) = ((i % across) * tw, (i / across) * th);
+    }
+
+    /// Tile `i` made linear from its stored `bytes`: each of its pixels inside the image as camera RGB (white = 1,
+    /// the camera's tone map applied where there is one, at the pixel's own place in the picture) and its clip
+    /// flag, `cols × rows` of them, a row per task: Apple's tiles are 1,728 pixels square, four to a row of the
+    /// image, and a row of tiles alone kept four of twelve cores busy.
+    fn pixels(
+        &self,
+        i: usize,
+        bytes: &[u8],
+    ) -> Result<(usize, usize, Vec<[f32; 4]>), LinearDngError> {
+        use rayon::prelude::*;
+        let ([w, h], [tw, th]) = (self.size, self.tile);
+        let (fw, fh, ch, buf, scale) = self.samples(bytes)?;
+        let (x0, y0) = ((i % self.across) * tw, (i / self.across) * th);
         let (cols, rows) = (fw.min(tw).min(w - x0), fh.min(th).min(h - y0));
+        let (curve, black, range) = (self.curve.as_slice(), self.black, self.range);
         let mut out = vec![[0f32; 4]; cols * rows];
         out.par_chunks_mut(cols.max(1))
             .enumerate()
@@ -596,52 +713,117 @@ pub fn decode_with(
                     // An integer file's top is clipping; a float file's is wherever it says its response
                     // stopped being linear, and nowhere if it says nothing. Read before the tone map, which
                     // moves the values but not what the sensor recorded.
-                    let clip = match (float, limit) {
+                    let clip = match (self.float, self.limit) {
                         (false, _) => v.iter().any(|&c| c >= 0.99),
                         (true, Some(l)) => v.iter().any(|&c| c as f64 >= 0.99 * l),
                         (true, None) => false,
                     } as u8 as f32;
                     v = v.map(|c| c.max(0.0));
-                    if let Some(t) = &tone_map {
+                    if let Some(t) = &self.tone_map {
                         t.apply(x0 + x, y0 + y, &mut v);
                     }
                     *px = [v[0], v[1], v[2], clip];
                 }
             });
         Ok((cols, rows, out))
-    };
-    // A row of tiles at a time, decoded in parallel, then folded into the smaller image in order: memory stays
-    // at one row of full-resolution tiles.
-    for ty in 0..down {
-        let row: Vec<_> = (0..across)
-            .into_par_iter()
-            .map(|tx| pixels(ty * across + tx))
+    }
+
+    /// The tiles `tiles` names, each made linear (`pixels`): their bytes read one after the other, decoded
+    /// together.
+    #[allow(clippy::type_complexity)]
+    fn decoded(
+        &self,
+        file: &mut std::fs::File,
+        tiles: &[usize],
+    ) -> Result<Vec<(usize, usize, Vec<[f32; 4]>)>, LinearDngError> {
+        use rayon::prelude::*;
+        let stored: Vec<Vec<u8>> = tiles
+            .iter()
+            .map(|&i| self.stored(file, i))
             .collect::<Result<_, _>>()?;
-        for (tx, (cols, rows, px)) in row.into_iter().enumerate() {
-            for y in 0..rows {
-                let gy = ty * th + y;
-                for x in 0..cols {
-                    let gx = tx * tw + x;
-                    let d = (gy / factor) * ow + gx / factor;
-                    for (k, c) in px[y * cols + x].iter().enumerate() {
-                        sum[d * 4 + k] += c;
+        tiles
+            .par_iter()
+            .zip(&stored)
+            .map(|(&i, bytes)| self.pixels(i, bytes))
+            .collect()
+    }
+
+    /// The whole picture, averaged down by a whole factor so its long edge is at most `max_edge`. A row of tiles
+    /// at a time is read and decoded, then folded into the smaller image in order; the tone map is applied to
+    /// each pixel at full resolution, before that averaging, as the specification places it. Memory stays at one
+    /// row of full-resolution tiles: neither the file nor the picture is held whole at full size.
+    pub fn averaged(&self, max_edge: u32) -> Result<Linear, LinearDngError> {
+        let ([w, h], [tw, th]) = (self.size, self.tile);
+        let factor = w.max(h).div_ceil(max_edge.max(1) as usize).max(1);
+        let (ow, oh) = (w.div_ceil(factor), h.div_ceil(factor));
+        let mut sum = vec![0f32; ow * oh * 4];
+        let mut n = vec![0u32; ow * oh];
+        let mut file = self.file()?;
+        for ty in 0..self.down {
+            let tiles: Vec<usize> = (0..self.across).map(|tx| ty * self.across + tx).collect();
+            let row = self.decoded(&mut file, &tiles)?;
+            for (tx, (cols, rows, px)) in row.into_iter().enumerate() {
+                for y in 0..rows {
+                    let gy = ty * th + y;
+                    for x in 0..cols {
+                        let gx = tx * tw + x;
+                        let d = (gy / factor) * ow + gx / factor;
+                        for (k, c) in px[y * cols + x].iter().enumerate() {
+                            sum[d * 4 + k] += c;
+                        }
+                        n[d] += 1;
                     }
-                    n[d] += 1;
                 }
             }
         }
-    }
-    for (p, &k) in sum.chunks_mut(4).zip(&n) {
-        if k > 0 {
-            p.iter_mut().for_each(|v| *v /= k as f32);
+        for (p, &k) in sum.chunks_mut(4).zip(&n) {
+            if k > 0 {
+                p.iter_mut().for_each(|v| *v /= k as f32);
+            }
         }
+        Ok(Linear {
+            width: ow as u32,
+            height: oh as u32,
+            rgba: sum,
+            camera_tone_map: self.tone_map.is_some(),
+        })
     }
-    Ok(Linear {
-        width: ow as u32,
-        height: oh as u32,
-        rgba: sum,
-        camera_tone_map: tone_map.is_some(),
-    })
+
+    /// The `w × h` pixels from `(x, y)` at the picture's own size, unoriented: RGBA as `averaged` gives them
+    /// (alpha the clip flag), row by row. Only the tiles the rectangle touches are read from the file and decoded.
+    /// An error for a rectangle that is empty or not inside the picture.
+    pub fn region(&self, x: u32, y: u32, w: u32, h: u32) -> Result<Vec<f32>, LinearDngError> {
+        let (x, y, w, h) = (x as usize, y as usize, w as usize, h as usize);
+        let ([iw, ih], [tw, th]) = (self.size, self.tile);
+        if w == 0 || h == 0 || x + w > iw || y + h > ih {
+            return Err(bad(format!(
+                "a region of {w} × {h} at {x}, {y} is not inside a picture of {iw} × {ih}"
+            )));
+        }
+        let (tx0, tx1) = (x / tw, (x + w - 1) / tw);
+        let (ty0, ty1) = (y / th, (y + h - 1) / th);
+        let mut out = vec![0f32; w * h * 4];
+        let mut file = self.file()?;
+        // A row of tiles at a time, as `averaged` reads them.
+        for ty in ty0..=ty1 {
+            let tiles: Vec<usize> = (tx0..=tx1).map(|tx| ty * self.across + tx).collect();
+            for (k, (cols, rows, px)) in self.decoded(&mut file, &tiles)?.into_iter().enumerate() {
+                let (ox, oy) = ((tx0 + k) * tw, ty * th);
+                // The part of this tile inside the rectangle, in the picture's pixels.
+                let (ax, bx) = (ox.max(x), (ox + cols).min(x + w));
+                let (ay, by) = (oy.max(y), (oy + rows).min(y + h));
+                if ax >= bx {
+                    continue;
+                }
+                for gy in ay..by {
+                    let from = &px[(gy - oy) * cols + (ax - ox)..(gy - oy) * cols + (bx - ox)];
+                    let to = ((gy - y) * w + (ax - x)) * 4;
+                    out[to..to + (bx - ax) * 4].copy_from_slice(from.as_flattened());
+                }
+            }
+        }
+        Ok(out)
+    }
 }
 
 #[cfg(test)]
@@ -682,6 +864,145 @@ mod tests {
         );
         assert_eq!(linearize(&curve, 5000.0), 65535.0, "clamped at the top");
         assert_eq!(linearize(&curve, -3.0), 0.0, "clamped at the bottom");
+    }
+
+    /// A picture Tonalité wrote, 601 × 333: three tiles across and two down, the last of each partial.
+    fn written(dir: &Path) -> (std::path::PathBuf, u32, u32) {
+        let path = dir.join("picture.dng");
+        let (w, h) = (601u32, 333u32);
+        let rgb: Vec<f32> = (0..h)
+            .flat_map(|y| (0..w).map(move |x| (x, y)))
+            .flat_map(|(x, y)| {
+                let v = 0.002 * 1.04f32.powi(((x * 7 + y * 13) % 180) as i32);
+                [v, 0.4 * v + 0.001 * y as f32, 1.5 * v]
+            })
+            .collect();
+        let color = tonality_color::camera::SourceSpace::Srgb.camera_color();
+        crate::dng_write::write(
+            &path,
+            w,
+            h,
+            &rgb,
+            &crate::dng_write::DngMeta {
+                make: "Test",
+                model: "Reader",
+                software: "test",
+                color: &color,
+                orientation: 1,
+                noise: None,
+                linear_response_limit: Some(1.0),
+            },
+        )
+        .unwrap();
+        (path, w, h)
+    }
+
+    /// A rectangle read at the picture's own size is that part of the whole decode, value for value: inside one
+    /// tile, across tiles, to the picture's last row and column, and the whole. One outside the picture is an
+    /// error, not a guess.
+    #[test]
+    fn a_region_is_that_part_of_the_whole_picture() {
+        let dir = tempfile::tempdir().unwrap();
+        let (path, w, h) = written(dir.path());
+        let whole = decode(&path, u32::MAX).unwrap();
+        assert_eq!((whole.width, whole.height), (w, h));
+        assert!(
+            whole.rgba.chunks(4).any(|p| p[3] > 0.0),
+            "some of it clipped"
+        );
+        let reader = Reader::open(&path, true).unwrap();
+        assert_eq!(reader.size(), [w, h]);
+        assert!(!reader.camera_tone_map());
+        for (x, y, rw, rh) in [
+            (10, 20, 100, 50),
+            (200, 200, 150, 100),
+            (255, 255, 2, 2),
+            (500, 300, 101, 33),
+            (0, 0, w, h),
+            (600, 332, 1, 1),
+        ] {
+            let part = reader.region(x, y, rw, rh).unwrap();
+            assert_eq!(part.len(), (rw * rh * 4) as usize);
+            for row in 0..rh {
+                let at = (((y + row) * w + x) * 4) as usize;
+                assert_eq!(
+                    part[(row * rw * 4) as usize..((row + 1) * rw * 4) as usize],
+                    whole.rgba[at..at + (rw * 4) as usize],
+                    "row {row} of {rw} × {rh} at {x}, {y}"
+                );
+            }
+        }
+        for (x, y, rw, rh) in [
+            (0, 0, 0, 10),
+            (590, 0, 12, 10),
+            (0, 330, 10, 4),
+            (601, 0, 1, 1),
+        ] {
+            assert!(
+                reader.region(x, y, rw, rh).is_err(),
+                "{rw} × {rh} at {x}, {y}"
+            );
+        }
+    }
+
+    /// Averaged down, the picture is each block's mean, the last blocks those of what is left: as it was when
+    /// the file was read whole.
+    #[test]
+    fn the_whole_averaged_down_is_each_blocks_mean() {
+        let dir = tempfile::tempdir().unwrap();
+        let (path, w, h) = written(dir.path());
+        let whole = decode(&path, u32::MAX).unwrap();
+        let small = Reader::open(&path, true).unwrap().averaged(200).unwrap();
+        // 601 over 200 is a factor of 4: 151 × 84.
+        assert_eq!((small.width, small.height), (151, 84));
+        for (bx, by) in [(0u32, 0u32), (77, 40), (150, 83)] {
+            let mut sum = [0f64; 4];
+            let mut n = 0.0;
+            for y in by * 4..(by * 4 + 4).min(h) {
+                for x in bx * 4..(bx * 4 + 4).min(w) {
+                    let at = ((y * w + x) * 4) as usize;
+                    for k in 0..4 {
+                        sum[k] += whole.rgba[at + k] as f64;
+                    }
+                    n += 1.0;
+                }
+            }
+            let at = ((by * small.width + bx) * 4) as usize;
+            for k in 0..4 {
+                let (got, want) = (small.rgba[at + k] as f64, sum[k] / n);
+                assert!(
+                    (got - want).abs() <= 1e-5 * want.abs().max(1.0),
+                    "{got} for {want}"
+                );
+            }
+        }
+    }
+
+    /// Read from its first bytes alone, a directory whose table lies further on says so (`Layout::whole`), and
+    /// the file is then read whole for it (`layout_of`): a table left out silently would be a picture not read.
+    #[test]
+    fn a_directory_cut_short_is_known_to_be() {
+        let dir = tempfile::tempdir().unwrap();
+        let (path, _, _) = written(dir.path());
+        let data = std::fs::read(&path).unwrap();
+        assert!(layout(&data).unwrap().whole);
+        // The first directory's fields, then their longer values: cut among those, the directory reads (once the
+        // tiles' table is in) and says that it is not whole.
+        let fields = u16::from_le_bytes([data[8], data[9]]) as usize;
+        let values = 8 + 2 + fields * 12 + 4;
+        let mut short = 0;
+        for cut in (values..data.len()).step_by(2) {
+            match layout(&data[..cut]) {
+                Some(l) if l.whole => break,
+                Some(_) => short += 1,
+                None => {}
+            }
+        }
+        assert!(
+            short > 0,
+            "values past the end were left out, and it was known"
+        );
+        assert!(layout_of(&path).unwrap().whole);
     }
 
     /// A little-endian DNG skeleton: IFD0 with colour tags and one SubIFD with a JPEG XL linear image.

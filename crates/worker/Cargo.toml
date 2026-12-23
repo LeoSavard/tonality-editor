@@ -35,6 +35,7 @@ bytemuck.workspace = true
 wgpu.workspace = true
 futures-util.workspace = true
 jpeg-encoder.workspace = true
+rayon.workspace = true
 tiff.workspace = true
 tokio-stream.workspace = true
 tokio-util.workspace = true

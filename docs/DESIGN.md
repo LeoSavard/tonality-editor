@@ -352,7 +352,8 @@ IngestGeneration` (`crates/engine/src/ingest.rs`):
    are converted into the crop (`tonality_raw::lens::Frame`). Other formats keep LibRaw's visible area.
 6. **Mark the clipped pixels**: alpha is 1 where any sample under the pixel was at or above the clip level.
 7. **Orient** the result by the EXIF `flip`.
-8. **Keep the full resolution on the GPU** (45 MP in RGBA16F is about 360 MB) for loupe tiles. The worker keeps the
+8. **Keep the full resolution on the GPU** (45 MP in RGBA16F is about 360 MB) for loupe tiles. A picture longer than a
+   texture is kept averaged down, its own pixels read from its file (§15, "Pictures larger than a texture"). The worker keeps the
    last two photos' buffers (`SESSION_LIMIT`), at most 1 GiB together (`SESSION_BYTES`, the most recently used kept
    even alone above it), the least recently used given up first. A buffer is also what a proxy of a new size is made
    from, rather than the file decoded again: for a RAW's mosaic, the ingest's own downsample of the demosaic, so the
@@ -452,7 +453,8 @@ POST /api/assets/{key}/loupe
 
 `center` is relative to the oriented image, so it survives changes of proxy size, lens correction and crop (§15).
 The tile runs noise reduction, deconvolution and the develop modules over the region, plus a margin equal to the
-filters' reach, from the full-resolution buffer. The client asks for it 250 ms after the last change, and only while
+filters' reach, from the full-resolution buffer, or for a picture larger than a texture from its file (§15, "Pictures
+larger than a texture"). The client asks for it 250 ms after the last change, and only while
 the loupe is open.
 
 ## 6. Where each stage runs
@@ -1690,6 +1692,51 @@ skin, in the browser and on export alike).
     rendered without them (§4, "What an edit needs"). `web/scripts/depth-edges.mjs` checks it in the browser.
 - Blending: `ev = global.ev + Σ wₖ · maskₖ.ev`, and likewise for WB multipliers, contrast, saturation and mixer values; the tone map's parameters blend toward the layer's, and each layer's curve applies after the global one by its weight. Up to 8 layers per photo, in a fixed-size uniform array.
 - Display: the selected mask shows as desaturation outside it, which keeps red and blue reserved for clipping.
+
+**Pictures larger than a texture** (`crates/worker/src/regions.rs`; the owner, 2026-12-23). A graphics card's
+texture is 16,384 pixels a side at most, and a merged panorama can be longer: the 44-frame package of
+docs/research/multi-frame-and-denoise.md is 25,629 × 16,308 at its frames' own size. Such a picture, a linear DNG, was
+opened averaged down by a whole factor and shown and exported at that size. It is shown and exported at its own pixels:
+
+- **What a session holds.** Its texture is the picture averaged down by a whole factor to fit one (the overview,
+  `linear_dng::Reader::averaged`), with a reader of the file (`regions::Full`) that gives any rectangle of the picture
+  at its own size, decoding only the tiles the rectangle touches (`Reader::region`). The proxies, the masks, the depth
+  map and the whole-frame maps are made from the overview, as they were from the whole: none is finer than 4,096
+  pixels on its long edge. The noise is measured on the picture's central 1,024² at its own size, as it is on a
+  picture held whole.
+- **One develop for a rectangle** (`Regions`): the rectangle's source with the detail filters' margin, the part the
+  lens correction reads and the blur's reach, then the develop with the whole frame's masks and maps read by the
+  rectangle's place. It is the loupe's, as it was, and takes its source from the whole texture or from the file.
+- **The loupe** of such a picture is therefore of the file's own pixels, a tile of the size asked for.
+- **The export** is made in tiles of 4,096 pixels of the output, each developed so and put straight into the file's
+  own samples (8 bits with the dither for a JPEG, 16 for a TIFF; the dither is each pixel's by its place in the
+  picture, so tiles leave no trace in it), or averaged down as it comes where a long edge is asked for (the area
+  filter a whole picture gets). With a crop or geometry a tile develops the part of the picture it reads and is
+  warped as the whole is; a part longer than 8,192 pixels is made in halves. Neither the source nor the developed
+  picture is ever whole on the card, or whole in memory as floats: a picture of 418 million pixels was opened,
+  looked at and exported with 3.9 GB held at the most.
+- **Retouch.** A spot is applied at the picture's own size to a window holding what it reads about its place and
+  about where it takes from, the picture's edge repeated beyond it as a sampler repeats it, in order, and what it
+  wrote is laid over what the file gives (`Patched`). A spot is made when something first asks for pixels it wrote,
+  so a loupe's tile makes those that touch it and those they took from. A spot whose window would not fit a texture
+  (its radius over about 3,650 pixels of the picture, for a texture of 16,384) is taken from the overview instead,
+  its disc alone: softer inside the spot, the file's own pixels outside it.
+- **The whole-frame maps** (Texture, Clarity, Dehaze, black and white's adjacency) come from the overview before
+  noise reduction and sharpening, as the loupe's always have (§7: "the detail filters aren't in the loupe's
+  map"), where the whole export of a smaller picture makes them after. A map's texel averages 17 pixels or more each
+  way of a picture this size, which neither filter moves.
+- **What a file holds.** A JPEG has 65,535 pixels a side at most and a 16-bit TIFF 4 GB, about 715 million pixels:
+  an export past either is refused with a sentence before a tile is developed ("set a long edge").
+- **Held to the whole.** A picture small enough for both is exported whole and then as a larger one would be
+  (textures held to 1,024 pixels, tiles of a few hundred), and its loupe drawn both ways (the worker's tests
+  `a_picture_larger_than_a_texture_is_exported_as_it_would_be_whole`,
+  `the_loupe_of_a_picture_larger_than_a_texture_shows_its_own_pixels`,
+  `a_spot_too_large_for_a_texture_is_made_from_the_overview`): the same samples unedited, with noise reduction and
+  sharpening and through gradient masks; within 0.25 % of the full scale at most, 0.04 % on average, with the maps
+  and spots, cropped, straightened, to a long edge, and with all of an edit at once.
+- **Not this:** a JPEG, HEIC or TIFF longer than a texture (only linear DNGs are read by parts); the editor's own
+  canvas, which shows the proxy as for any photo (the loupe is where the true pixels are); a photo laid in a video
+  timeline, which takes the overview.
 
 **The hooks that let lens correction, crop and masks arrive without migrating stored edits** (they were in place
 before any of the three):

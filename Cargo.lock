@@ -7531,6 +7531,7 @@ dependencies = [
  "hex",
  "jpeg-encoder",
  "png",
+ "rayon",
  "rustybuzz",
  "serde",
  "serde_json",

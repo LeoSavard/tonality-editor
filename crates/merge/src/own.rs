@@ -28,8 +28,8 @@ pub struct Shape {
     pub crop: bool,
     /// The longest side the picture may have before it is cut, 0 for any (`crate::stitch::Limits`).
     pub max_edge: usize,
-    /// The memory this machine can give, bytes: a picture that needs more (`ways::needs_own`) is refused before
-    /// it is begun.
+    /// The memory this machine can give, bytes: a picture that needs more (`ways::needs_own`) is made as large as
+    /// it allows, and refused before it is begun where that is no picture at all.
     pub memory: Option<u64>,
     /// The seams cut around what moved between the frames (`pano::Canvas::cut`); without, each direction from
     /// the frame nearest it, as this solve's first version drew every picture: for comparing the two.
@@ -242,6 +242,8 @@ pub fn stitch(
     let layout =
         |scale: f64| pano::layout(&sol, &sizes, shape.projection, scale, 600_000_000, false);
     let mut lay = layout(shape.scale)?;
+    // The longer side at the scale asked for, which a layout's scale is said against below.
+    let whole_long = lay.w.max(lay.h) as f64 / shape.scale;
     if shape.max_edge > 0 {
         // The longer side the picture would have: the whole of it, or what the cut will leave, found on a small
         // layout of the same frames (which frame sees what is known before any is blended).
@@ -273,10 +275,24 @@ pub fn stitch(
         lay.levels
     ));
     if let Some(memory) = shape.memory {
-        let needed = crate::ways::needs_own(
-            sizes.iter().map(|(w, h)| (w * h) as u64).sum(),
-            (lay.w * lay.h) as u64,
-        );
+        let frames: u64 = sizes.iter().map(|(w, h)| (w * h) as u64).sum();
+        let needs = |lay: &pano::Layout| crate::ways::needs_own(frames, (lay.w * lay.h) as u64);
+        // More than is free: as large as what is free allows, where that is still a picture (a million pixels).
+        let most = crate::ways::fitted_own(frames, memory);
+        if needs(&lay) > memory && most >= 1_000_000 {
+            let was = (lay.w, lay.h);
+            let by = (most as f64 / (lay.w * lay.h) as f64).sqrt() * 0.997;
+            lay = layout(lay.w.max(lay.h) as f64 / whole_long * by)?;
+            say(format!(
+                "at {:.3} of the frames' scale: {} × {} would need about {:.0} GB of memory, and {:.0} GB is free",
+                lay.w.max(lay.h) as f64 / whole_long,
+                was.0,
+                was.1,
+                crate::ways::needs_own(frames, (was.0 * was.1) as u64) as f64 / 1e9,
+                memory as f64 / 1e9
+            ));
+        }
+        let needed = needs(&lay);
         if needed > memory {
             return Err(format!(
                 "This server's own merge of it needs about {:.0} GB of memory for a picture of {} × {}; {:.0} GB is free.",

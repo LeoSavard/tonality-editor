@@ -343,12 +343,15 @@ phone would have, and two more pictures can then be asked for, each a file of it
   matches, its seams cut around what moved and blended in bands ("The server's own seams", below), cut to the
   largest rectangle, in the camera's colour.
 
-**The limit is the editor's, not the merge's.** `tonality_raw::linear_dng::decode_with` opens a linear DNG whose
-longer side is over the graphics card's largest texture (16 384 pixels, the engine's `max_texture_dimension_2d`)
-averaged down by a whole factor: a picture 16 385 wide is shown and exported at 8 193. So every way is held to
-16 384 on its longer side here (`Limits::EDITOR`): the 44-frame package at its frames' scale would be 25 633 ×
-16 310 by the phone's method, and is written at 16 384 × 10 425. The merge writes the larger file readily (8.7 GB,
-above); it is the editor that would have to draw in tiles before it is worth writing.
+**The limit was the editor's, and is lifted (2026-12-23, branch `full-size`).** `tonality_raw::linear_dng` opened a
+linear DNG whose longer side is over the graphics card's largest texture (16 384 pixels) averaged down by a whole
+factor: a picture 16 385 wide was shown and exported at 8 193, so every way was held to 16 384 on its longer side.
+The editor now draws such a picture's loupe and export from the file's own pixels, in tiles (DESIGN.md §15, "Pictures
+larger than a texture"), and `Limits::EDITOR` is what the files hold: 600 million pixels, 65 535 a side. The 44-frame
+package's `larger` picture is 25 629 × 16 308 (1.669 times the phone's; 21 s, 8.7 GB, a file of 699 MB), and its
+`server` picture 17 912 × 11 192 (55 s, 15.1 GB). Where the memory free is under what a picture's frames' own size
+needs, it is drawn as large as the memory allows (`ways::fitted`), not refused. The table below is as it was
+measured under the old limit.
 
 On the NVIDIA card, through the worker's job, the routes and the browser's page as a person uses them (a dev server
 of this branch, the packages sent from the Send footage page; time is the merge's, memory the most held, measured
@@ -364,8 +367,9 @@ on the same merges run by `tonality-dev pano-package --way`):
 the phone's method holds at its most is about 0.3 GB + 7.1 bytes a frame pixel + 12 a picture pixel, and the server's
 own solve 1 GB + 6.7 a frame pixel + 42 a pixel of its picture before it is cut (six and three runs, within 0.15 GB
 and 0.6 GB); a sixth is added. The server's own picture is not known until it has solved, so what is offered takes
-it for the larger picture's size and a seventh more (15.0, 14.1 and 8.1 GB said for the three above), and the merge
-asks again of the real one before it blends. A merge that needs more than the machine has free (`MemAvailable`) is
+it for the larger picture's size and a seventh more (15.0, 14.1 and 8.1 GB said for the three above; at full size
+29.1 GB said for the 44-frame package where 15.1 were taken, its own picture being two fifths smaller than the
+phone's larger one), and the merge asks again of the real one before it blends. A merge that needs more than the machine has free (`MemAvailable`) is
 refused with a sentence before it holds any of it, and nothing is written; a person is told, not stopped, where the
 estimate says it may not fit.
 
@@ -423,9 +427,9 @@ what was compared.
 
 **What is not known.** (1) The phone's own GPU develop (Metal) against this server's: the phone's engine was run
 here with its develop on the processor, which is the same kernels. It should differ as little; no phone has run
-this. (2) A Mac's or a phone's run of the contract since the stitch has its own sines and logarithms ("One
-arithmetic", above): nothing in the merge asks their library any more; their run says whether anything else of
-theirs differs. (3) On the software renderer (lavapipe), the ingest gave blue 0 at about thirty clipped pixels of one
+this. (2) A phone's run of the contract since the stitch has its own sines and logarithms ("One arithmetic",
+above). A Mac's is known: the phone's side reports that both contracts held on an Intel Mac on 2026-12-23 (its
+docs/PANORAMA.md, "The same merge on the server"), so the file written on Linux is the Mac's too. (3) On the software renderer (lavapipe), the ingest gave blue 0 at about thirty clipped pixels of one
 frame of the 17-frame package (102 of the frame's 38 million codes far from the phone's; on the card, none): the software renderer's ingest of a
 clipped highlight is worth a look by whoever next works on it. (4) `--bursts` (the sensor's own frames merged here
 against the phone's merge of them) is `--own`'s: the phone's method merges a kept burst only where the phone has
