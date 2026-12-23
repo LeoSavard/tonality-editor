@@ -2,8 +2,8 @@
 // Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 
 use tonality_capture_shaders::{
-    DEVELOP, RECORDER, compose, files, kernels, licence, msl, notice, outputs, shaders_dir, swift,
-    uniform_file, uniforms,
+    DEVELOP, RECORDER, committed_paths, compose, files, kernels, licence, msl, notice, outputs,
+    shaders_dir, swift, uniform_file, uniforms,
 };
 use tonality_uniform::Uniform;
 
@@ -131,10 +131,12 @@ fn translated_msl_keeps_the_notices() {
     }
 }
 
-/// The phone's MSL and its table are what the WGSL gives today, when a checkout of tonalite-ios is named
-/// (`TONALITY_IOS_KERNELS=…/Packages/TonaliteKit/Sources/MetalKernels/Kernels`; `tonality-capture-msl <that folder>`
-/// writes them). A folder from before the develop was generated (no `develop.metal`) is held to the recorder's
-/// kernels alone, and its table to theirs, until the phone syncs; it says so.
+/// The phone's MSL, its table and its Swift structs are what the WGSL gives today, when a checkout of tonalite-ios
+/// is named (`TONALITY_IOS_KERNELS=…/Packages/TonaliteKit/Sources/MetalKernels/Kernels`; `tonality-capture-msl <that
+/// folder>` writes them). `DevelopUniforms.swift` is looked for there, then where the phone's `dev/sync-kernels`
+/// moves it, `Sources/DevelopUniforms/` (`committed_paths`). A folder from before the develop was generated (no
+/// `develop.metal`) is held to the recorder's kernels alone, and its table to theirs, until the phone syncs; it
+/// says so.
 #[test]
 fn committed_msl_is_current() {
     let Some(dir) = std::env::var_os("TONALITY_IOS_KERNELS").map(std::path::PathBuf::from) else {
@@ -152,9 +154,41 @@ fn committed_msl_is_current() {
         msl::outputs(RECORDER).unwrap()
     };
     for (name, text) in files {
-        let have = std::fs::read_to_string(dir.join(&name)).unwrap_or_default();
+        let paths = committed_paths(&dir, &name);
+        let have = paths
+            .iter()
+            .find_map(|p| std::fs::read_to_string(p).ok())
+            .unwrap_or_else(|| {
+                let tried: Vec<String> = paths.iter().map(|p| p.display().to_string()).collect();
+                panic!(
+                    "{name} is missing: looked at {}; run tonality-capture-msl",
+                    tried.join(" and ")
+                )
+            });
         assert_eq!(have, text, "{name} is stale: run tonality-capture-msl");
     }
+}
+
+/// A `.swift` output may sit in the phone's `Sources/DevelopUniforms/` target rather than beside the kernels; the
+/// kernels and their table only ever beside the kernels.
+#[test]
+fn a_swift_output_is_also_looked_for_in_the_phones_uniforms_target() {
+    let kernels = std::path::Path::new("Packages/TonaliteKit/Sources/MetalKernels/Kernels");
+    assert_eq!(
+        committed_paths(kernels, "DevelopUniforms.swift"),
+        [
+            kernels.join("DevelopUniforms.swift"),
+            kernels.join("../../DevelopUniforms/DevelopUniforms.swift"),
+        ]
+    );
+    assert_eq!(
+        committed_paths(kernels, "develop.metal"),
+        [kernels.join("develop.metal")]
+    );
+    assert_eq!(
+        committed_paths(kernels, "kernels.json"),
+        [kernels.join("kernels.json")]
+    );
 }
 
 /// The develop kernel: the fragment pass's bindings to the number, in three groups, each given the slot the

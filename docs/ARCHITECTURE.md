@@ -40,8 +40,10 @@ tonality-capture-shaders  the phone's WGSL beside Tonalité's, and the iPhone's 
                      table the Swift runner reads (function, workgroup size, each binding's kind, group and Metal
                      slot, each uniform struct's layout), and `DevelopUniforms.swift`, the develop's uniform structs
                      for Swift to fill, read from the WGSL that `#[derive(Uniform)]` generated. The phone's
-                     `dev/sync-kernels` runs it; `committed_msl_is_current` checks the phone's copy when
-                     `TONALITY_IOS_KERNELS` names it. Nothing here writes MSL by hand (docs/VIDEO.md, "A take's
+                     `dev/sync-kernels` runs it, and moves the Swift file into a target of its own,
+                     `Sources/DevelopUniforms/`; `committed_msl_is_current` checks the phone's copy when
+                     `TONALITY_IOS_KERNELS` names the kernels folder, looking for the Swift file in both places
+                     (`committed_paths`). Nothing here writes MSL by hand (docs/VIDEO.md, "A take's
                      develop"; the engine's `DevelopPass::render_kernel` runs the same kernel under wgpu, and a test
                      holds its picture to the fragment pass's)
 tonality-template     Immich's storage template (module `immich` only): the folder for a capture date, an original
