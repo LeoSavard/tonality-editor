@@ -53,7 +53,7 @@ On an upright phone the pad fills the tool sheet. -->
 					value={gamut}
 					min={0}
 					max={100}
-					defaultValue={100}
+					defaultValue={0}
 					disabled={developed || ed.readOnly}
 					format={(v) => (v === 0 ? 'Clip' : `${Math.round(v)}`)}
 					onchange={setGamut}

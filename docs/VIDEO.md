@@ -1239,6 +1239,7 @@ sent, what was already here, and what was refused and why.
 | Sony's clip sidecar (`C0001M01.XML`) | the clip whose name it starts with, in the same folder | beside the clip |
 | The phone's take: a folder with a `mosaic.json` (`Takes/run-<yyyyMMdd-HHmmss>-<name>/take-NN/`), every file in it, `ref/` and all | the `mosaic.json` | as the phone's own take uploads file it (DEVICES.md, "Footage"): `<the run's day>/<run>/<take>/…`, on the day the run's name says; a take's `developed….mp4` goes to Immich where footage goes there |
 | The phone's films (`Videos/…`) and pictures (`Pictures/…`, named by their keys) | the phone's library: a folder holding `Takes`, `Shots`, `Pictures` or `Exports`, at the top of what was chosen or one down | as the phone's imports are: the day's `imported` folder (a picture known by its key, `device-pictures`, so a timeline naming it finds it), or the person's Immich where footage goes there |
+| The phone's panorama: a folder with a `panorama.json` (`Shots/pano-<stamp>/`), every file in it | the `panorama.json` (the deepest such folder; deeper than a take it is in) | whole, into this server's own storage, `<[server] state_dir>/panoramas/<pano-…>/…`, which no library's scan reads (Immich scans the photo folder and the videos folder); merged there into one DNG, filed as a photo (below, "Panoramas") |
 | The phone's shots and merges (`Shots/<kind>-<stamp>/…`, `merged.dng`) | the phone's library | photos, as above |
 | The phone's exports (`Exports/…`) | the phone's library | as a camera's clips; offered, **not ticked** ("Exports from the phone") |
 | The card's `MEDIAPRO.XML`, a `THMBNL` folder, hidden files (`._…`, `.DS_Store`) | their names | left out, never sent |
@@ -1271,34 +1272,69 @@ sent, what was already here, and what was refused and why.
   unfinished goes after `[devices] keep_days`. An upload is named by who sends it and the file's path, size and
   modified time, so the same file chosen again resumes. A file of any size the disk takes is sent: a ProRes film of
   tens of gigabytes as a JPEG.
+- **Panoramas.** (The owner, 2026-12-22.) A package is the phone's (tonalite-ios, the panorama capture): its record
+  `panorama.json` (read by `tonality_merge::package::Package`), `motion.csv`, a mosaic DNG per direction and maybe each
+  burst's kept frames (`001-main-b01.dng` …). Its folder's name and its files' must be plain (letters, digits, `.`,
+  `_`, `-`, not starting with a dot), and it is sent with its own folder: a package chosen as the folder itself is
+  refused ("choose the folder that holds it"), as a take is. Its day is the one its name says (`pano-20261220-…`), else
+  its `panorama.json`'s. A file of the same name and size is already here; one of another size is refused, never
+  replaced. Each file waits in `<state_dir>/panoramas/.incoming/` while it arrives. Once every file the record names
+  (`Package::files`) is here the package is `ready`, and **merged on arrival** (the default) or **later**, when asked:
+  chosen per upload (`panoramaMerge`, the page's "Merge each panorama into one photo as soon as all of it is here"),
+  the package keeping the choice its first file came with, and changed afterwards (`PUT /api/panoramas/{id}`). The
+  worker merges one package at a time, in the GPU's slot exports take (`POST /v1/panorama/merge`,
+  `tonality_worker::panorama::merge_package`, which the stitch fills in; until it does, a merge fails with "This server
+  can't merge panoramas yet."). The merge is filed in the photo folder as a photo is, on the package's day, as
+  `merged_<package>.dng` (`-1` … where another of that name is there), and known by its key: **the master the phone
+  edits in library mode** (`/api/device/library/assets/{key}/original`). The package stays where it is. Where it
+  stands is kept in its folder, `.tonality.json`; it is its sender's, and their person's. The routes are below; the
+  phone's in DEVICES.md, "Panoramas". Filing the merge needs module `intake`'s photo folder: without one it fails
+  with a sentence.
 - **Known at once.** A film filed joins the video library (`clips_of`), as the phone's do; the library's scan finds
   the day's folders too, the videos folder being one of its folders.
 
 | Method | Path | Purpose |
 |---|---|---|
-| POST | `/api/push/plan` | `{ files: [{ path, size, modified, day? }] }` (`path` inside what was chosen, its own folder's name first; `modified` in ms; `day` the computer's, `yyyy-mm-dd`): `{ plan, files, counts, bytes, space, piece }`, below. At most 50,000 files |
-| POST | `/api/push/uploads` | `{ plan, path, sha256? }`: `201` `{ id, offset: 0, size, done: false, piece }`; `200` the same where some is here (resumed), or `{ offset: size, size, done: true, here: true, to, path }` where all of it is. `415` a file not readable here, `422` one the plan refused (its `why`), `404` a plan no longer kept (make it again), `507` no room now |
+| POST | `/api/push/plan` | `{ files: [{ path, size, modified, day? }], panoramaMerge? }` (`path` inside what was chosen, its own folder's name first; `modified` in ms; `day` the computer's, `yyyy-mm-dd`; `panoramaMerge` `"arrival"`, the default, or `"later"`): `{ plan, files, counts, bytes, space, piece }`, below. At most 50,000 files |
+| POST | `/api/push/uploads` | `{ plan, path, sha256?, panoramaMerge? }` (`panoramaMerge`: for a panorama's file, in place of the plan's): `201` `{ id, offset: 0, size, done: false, piece }`; `200` the same where some is here (resumed), or `{ offset: size, size, done: true, here: true, to, path }` where all of it is. `415` a file not readable here, `422` one the plan refused (its `why`), `404` a plan no longer kept (make it again), `507` no room now |
 | GET | `/api/push/uploads/{id}` | `{ id, offset, size, done }`: how much is here |
-| PATCH | `/api/push/uploads/{id}` | A piece at `Upload-Offset` (else `409` with `{ offset }` and the header where the file stands); the last files it: `{ id, offset, size, done: true, to, path, here?, key?, immich? }` (`key` a film's clip; `immich` the asset where it went there). `422` a file whose `sha256` didn't match, thrown away |
+| PATCH | `/api/push/uploads/{id}` | A piece at `Upload-Offset` (else `409` with `{ offset }` and the header where the file stands); the last files it: `{ id, offset, size, done: true, to, path, here?, key?, immich?, panorama? }` (`key` a film's clip; `immich` the asset where it went there; `panorama` a panorama's package as it then stands, below). `422` a file whose `sha256` didn't match, thrown away |
 | DELETE | `/api/push/uploads/{id}` | Give it up: what arrived is removed |
+| GET | `/api/panoramas` | The packages of whoever asks, newest name first: `{ panoramas: [package] }` |
+| GET | `/api/panoramas/{id}` | One package (`id` its folder's name, `pano-…`) |
+| PUT | `/api/panoramas/{id}` | `{ merge: "arrival" \| "later" }`: when it is merged, changed; to `arrival` while it is `ready`, it is merged now. The package |
+| POST | `/api/panoramas/{id}/merge` | Merge it now: `202` and the package (`queued`); `409` while files of it are still to come, or while it is merging or merged; `422` a record that doesn't read |
+| DELETE | `/api/panoramas/{id}/merge` | Give the merge up: the package (`cancelled`); `409` when none is under way |
+| GET | `/api/panoramas/{id}/files/{name}` | A file of the package as it arrived (`name` may hold its folder inside the package), with one range where asked for (`206`, `416`), `ETag` its size and time |
 
-A file of the plan: `{ path, size, modified, kind, state, ticked, day, name, to?, dest?, take?, within?, of?, imported,
-why? }`:
-- `kind` `photo`, `video`, `picture`, `export`, `take`, `sidecar`, `unknown` or `skipped`;
+A file of the plan: `{ path, size, modified, kind, state, ticked, day, name, to?, dest?, take?, package?, merge?,
+within?, of?, imported, why? }`:
+- `kind` `photo`, `video`, `picture`, `export`, `take`, `panorama`, `sidecar`, `unknown` or `skipped`;
 - `state` `send`, `here`, `refused` (with `why`), `unreadable` or `skipped`; `ticked` whether it goes unless the person
   says otherwise (every `send` but the phone's exports, and their sidecars);
-- `to` `photos`, `videos` or `immich`, `dest` the path inside that folder (for Immich, the name it is sent as);
-- a take's file: `take` (`run-…/take-01`) and `within` (`ref`); a sidecar: `of`, the path of its photo or clip;
+- `to` `photos`, `videos`, `immich` or `panoramas`, `dest` the path inside that folder (for Immich, the name it is sent
+  as; for `panoramas`, `<package>/<name>`);
+- a take's file: `take` (`run-…/take-01`) and `within` (`ref`); a panorama's: `package` (`pano-…`), `within` (empty
+  for the package's own files) and `merge` (`arrival` or `later`); a sidecar: `of`, the path of its photo or clip;
 - `imported`: filed in the day's `imported` folder, as the phone's imports.
 
-`counts` `{ photos, videos, pictures, exports, takes, sidecars, here, refused, unreadable, skipped }` (those to send,
-the takes counted once); `bytes` what the ticked files weigh; `space` the videos folder's room (`footage::Space`);
+`counts` `{ photos, videos, pictures, exports, takes, panoramas, sidecars, here, refused, unreadable, skipped }` (those to
+send, the takes and panoramas counted once); `bytes` what the ticked files weigh; `space` the videos folder's room (`footage::Space`);
 `piece` the piece size. A plan is kept a day, in memory; the uploads made from it outlive a restart.
 
+A package: `{ id, owner, merge, state, day, missing, files: [{ name, size }], progress, stage?, error?, result? }` —
+`owner` who sent it (`device:<id>` or `web:<person>`); `merge` `arrival` or `later`; `state` `receiving` (files
+still to come: `missing`, `["panorama.json"]` until the record is here), `ready`, `queued`, `merging`, `merged`,
+`failed` (`error`, a sentence; started again with `POST …/merge`) or `cancelled`; `progress` 0 to 1 and `stage` the
+merge's; `result` `{ path, key }` where the merge was filed (`path` inside the photo folder, `key` the photo's, `null`
+where this server couldn't read it, `error` then saying so). A merge under way when the server stopped is `failed`.
+Example: `contract/server/panorama.json`; the plan of one, `contract/server/push-plan-panorama.json`.
+
 **Who.** The browser's session, as every `/api/` route: the page runs behind whatever guards the editor. A paired
-device — the command-line tool to come — is to call the same handlers under `/api/device/push/…` with its token
-(DEVICES.md, "Send footage from a computer"): the handlers already take the device where there is one, and its uploads
-are its own. The tool gives `sha256` for each file, which is checked before the file is filed; the page doesn't, so as
+device calls the same handlers under `/api/device/push/…` with its token and the `library` grant (DEVICES.md, "Send footage from a
+computer"), mounted since 2026-12-22 for the phone's panoramas: its uploads are its own.
+A package is seen and steered by whoever sent it and by their person, in the browser (`/api/panoramas`) and in
+library mode (`/api/device/library/panoramas`) alike. The tool gives `sha256` for each file, which is checked before the file is filed; the page doesn't, so as
 not to read a file of tens of gigabytes twice.
 
 ## The order

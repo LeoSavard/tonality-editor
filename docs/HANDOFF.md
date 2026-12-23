@@ -22,6 +22,74 @@ The three integration plans that brought them back are finished ([INTEGRATION-PL
 of this repository ("Production", below). What comes next is in "Next, in order", near the end, and in
 ROADMAP.md.
 
+## Where it stands (2026-12-22)
+
+`main` holds everything (pull request #56, 69fab25). Production runs build 02b47d9, every module and the add-ons
+`depth-da3`, `matte-vitmatte`, `subject-hr` and `segment-sam21`. The working branch is `video-prores-raw`. The only
+other branch is `perf/rcd-fill-tile`, kept on purpose (below). Every other branch was merged or done another way, and
+was deleted on 2026-12-22. GitHub's CI is off on purpose (the free tier's minutes): don't
+start `ci.yml` on GitHub. The checks are `dev/ci-checks`, run on the owner's Beelink for every pushed branch head
+(`beelink/checks` on the commit; docs/CI.md) and by `./dev/run ./dev/ci-checks` before pushing. A plain checkout matters: `npm test`'s attribution check skips itself in a worktree inside the dev container, and only a
+machine without a GPU encoder catches the contract's machine-dependent values (both were found that way on
+2026-12-22).
+
+**Landed since 2026-12-21** (newest first; PEER.md has the details the phone needs):
+- Panoramas' packages through Send footage (branch `pano-plumbing`, PEER S-41; not merged or deployed): kept whole in
+  `<state_dir>/panoramas/`, merged by the worker on arrival or later, filed as `merged_<package>.dng`; the device's
+  push routes mounted; `/api/panoramas` and library mode's. The merge itself waits for the stitch
+  (`tonality_worker::panorama::merge_package`, `BUILT`), which another session fills in.
+- The phone's UI decisions on the web (PEER P-32, P-34; S-31): Masks → Add in groups; one "Medium" menu for B&W,
+  colour film and film negative; colour stocks without None; the clip page plays through the timeline's own player and
+  strip; a storyline clip's sound drawn along its foot.
+- **Graded previews** (VIDEO.md, "Graded previews"): a graded or steadied clip plays graded, on its page and in a
+  timeline's viewer, from an AV1 film the worker makes through the render's own develop at the proxy's size, named
+  by the grade (three kept a clip). AV1 only: an iPhone without AV1 decoding plays the ungraded preview.
+- Capabilities say which process version the server writes (`build.processVersion`, 14; S-30).
+- The credits (`/credits`, `/api/credits`, `/api/device/credits`), generated from the lock files (S-29).
+- The no-WebGPU editor's eight missing tools.
+- Each timeline piece has its own level (`gain_db`, `muted`; S-27); the timeline has a level meter, and lane clips
+  have waveforms.
+- Chromium plays the server's own AV1 proxy where it can't play a clip.
+- A mask for each person (`segment-sam21`; S-26; docs/research/people-masks.md).
+- Clarity at process version 14 and ProRAW's own tone map at 13 (their sections below).
+
+**Standing decisions** (hold for all work):
+- No WebGL2 path (2026-12-21): a browser without WebGPU uses the server-rendered editor, which is improved instead.
+  The editor's GPU work is compute shaders; a second pipeline would have to be kept in step.
+- The owner tests in iPhone Safari as a Home Screen web app: design media for its rules first (a paused `<video>`
+  may not load after a seek until played, `volume` is read-only, unmuted playback needs a tap, few videos decode at
+  once). Chromium can't reproduce them: simulate, say what was verified and what reasoned, and ask for a retest.
+- The phone's UI decisions are built on the web without asking again (2026-12-22): they come from the owner's own
+  testing. Exception: the phone's smaller loupe.
+- Previews and playback use Immich's thumbnails and encodes where it has them; the server's own proxies are AV1,
+  720 lines. A developed take imported by Immich is fine (2026-12-22).
+
+**The owner's decisions of 2026-12-22.** To build, in "Next, in order" below. Decided, nothing to build:
+- Proof of holding the file is enough for a device's masks, even where Immich's sharing hides the photo.
+- The credits keep their three behaviours: shown again at Home after a change, skipped by automation,
+  `/api/credits` public.
+- The clip-level fix (3d0edf5) stays on for every edit.
+- The clipped-highlight fill is accepted as it is.
+- A mosaic DNG's `BaselineExposure` stays ignored.
+- The server keeps its model's sky; Apple's sky matte stays the phone's.
+
+**Out-of-gamut colour starts at Clip (0) for a new edit** (the owner's rule of 2026-12-08, applied 2026-12-22; PEER
+P-36, S-38). It had been written then and left unmerged. Absent still reads 0 and a saved 100 keeps it, so no process
+version. Three golden cases move (the two `exposure-curve` cases, mean ΔE 5.2 and 3.7, and `IMG_3129-film`, 0.18):
+colours pushed past the display now clip per channel instead of being compressed. Their baselines wait for the
+owner to look at them before `--bless`.
+
+**`perf/rcd-fill-tile` is superseded.** Its tiled ingest kernels reached `main` on 2026-12-14 inside
+`tonality-capture-shaders`, with a later driver fix (`rcd_rb_at_g`, 48f900a). The phone gets them through
+`tonality-capture-msl` (PEER S-39). The branch waits for the owner's word to be deleted.
+
+**Waiting on the owner:** a contact sheet of the twelve golden renders before and after ProRAW's tone map (to be made
+with the next work); the icon's proportions (H toward 1.98); publishing the ProRes RAW decoder (ONE-SERVER.md).
+
+**From the phone:** S-10 was answered by P-11 (absent grade fields read as 0); the phone writes process version 14
+(P-37) and plays the Level slider while it moves (P-38), on its branch `web-ui-port`. Answered in S-38: P-23,
+P-24, P-27, P-36, P-41. For the owner: P-25 (device routes to import and remove a colour stock) and P-42 (a panorama
+package, merged on the server and kept whole by Send footage).
 ## The phone's merge and the server's are one (2026-12-22), branch `panorama-agree`
 
 The owner, that day: "get the server and phone to agree completely in how they merge images … the phone and server
@@ -125,7 +193,7 @@ phone's panorama".
   (as a take's folder is) needs a place for it and a decision on whether the server merges it by itself.
 - **For the phone:** PEER.md, S-36 and S-37.
 
-## Clarity calibrated to the common range (2026-12-21), branch `helper/clarity`
+## Clarity calibrated to the common range (2026-12-21), branch `helper/clarity`, merged and deployed
 
 The owner's decision on Clarity's strength (it was waiting on them, "Waiting on the owner" below): "The aim of the
 project is to offer choices for all different users, I think that it's fine to let people go beyond what I would
@@ -174,12 +242,12 @@ on an older base, is merged here with its history (DESIGN.md §5, "The camera's 
   0.75. The develop shaders, phone against server, 763 colours × 31 edits: within 0.07, but Highlights below zero.
 - **Waiting on the owner:**
   1. The golden renders: all twelve photo cases are on the two ProRAWs and start as never-edited photos, so they now
-     render with the map. Their baselines are for the owner to look at and bless.
-  2. A mosaic DNG's own `BaselineExposure` (also under "The DNG decode checked", below). How other decoders treat the
+     render with the map. Their baselines are for the owner to look at and bless (a contact sheet, 2026-12-22).
+  2. **Decided 2026-12-22: stays ignored.** A mosaic DNG's own `BaselineExposure` (also under "The DNG decode checked", below). How other decoders treat the
      tag, from their documentation only (no code read): Adobe's converters apply it, as the specification intends;
      LibRaw parses it and leaves applying it to the program using it; darktable's "compensate camera exposure"
      corrects the Exif exposure bias and documents no use of it; RawTherapee's documentation says nothing of it.
-  3. The camera's sky matte. An iPhone's ProRAW carries Apple's semantic sky matte (SubIFD 1, 8-bit, a third of the
+  3. **Decided 2026-12-22: the server keeps its model's sky.** The camera's sky matte. An iPhone's ProRAW carries Apple's semantic sky matte (SubIFD 1, 8-bit, a third of the
      photo's size each way). Decided (2026-12-08): Apple's matte for an iPhone's photos, feathered by a colour guided
      filter (He, Sun and Tang), no steepening; built on the phone (tonalite-ios 41fa66b, `SkyMatte`). Not built here:
      this repository's sky mask is unchanged.
@@ -1174,12 +1242,12 @@ Colour and tone are decided by eye. Newer questions are in the dated sections ab
    removed and the ingest's fill gives a clip the colour of its bright rim plus source light. DESIGN.md §7
    "Clipped highlights keep their colour", with what it cannot do. Sheet sent to the owner:
    `testdata/cache/highlights-before-after.jpg` (before | after, at rest and at Highlights −100, six frames).
-   Still the owner's to confirm by eye. Two other fills are kept for comparison, `testdata/cache/fills/`:
+   **Accepted by the owner.** Two other fills are kept for comparison, `testdata/cache/fills/`:
    `common.fill8.wgsl` (near-clip measurements faded: yellow-green ring on `survey_5285.NEF`) and
    `common.fill9.wgsl` (no cap on the surrounding colour's share: a sky stays one saturated blue up to the sun).
 3. **The clip-level fix** (commit 3d0edf5) changes how `survey_5285.NEF` renders: its blown sun is no longer
    magenta. Not answered yet. It is a bug fix (a channel saturating below the others went undetected), but it moves pixels on
-   any body that saturates per channel; say if it should sit behind a switch instead.
+   any body that saturates per channel. **Decided 2026-12-22: on for every edit, no switch.**
 
 ## Findings worth keeping
 
@@ -1346,12 +1414,22 @@ stand-ins inside `tonality-dev parity fixtures`, so they need no files.
 
 ## Next, in order
 
-1. The owner's answers above, then build the chosen highlight remedy.
-2. Tiled full-resolution develop (PORTABILITY.md, step 1) — it is also what the browser-alone export needs.
-3. Pipeline cache and a device-sized proxy (PORTABILITY.md, steps 2–3).
-4. macOS and Windows binaries (`.github/workflows/binary.yml` builds Linux only).
-5. The browser-alone local backend (SERVERLESS.md, "Suggested order").
-6. Ratings, flags and keywords in the XMP, and a filtering grid (ROADMAP.md, 8).
+1. The owner's decisions of 2026-12-22 (once the phone's side is up to date too):
+   - clamp an edit's values to their sliders' ranges when saved, as `gain_db` is;
+   - `MALLOC_ARENA_MAX=2` in the installer (glibc's arenas make the server's memory creep; it isn't a leak);
+   - Upright in the no-WebGPU editor, the server finding the lines;
+   - one session for both sides of before/after on a ProRAW in the no-WebGPU editor;
+   - the Send footage command-line tool (the device push routes, written and not mounted; the card picked by number;
+     `--dry-run`);
+   - bugs: "Most enlargement" on a clip page resets on reload; hidden help links are reachable by keyboard; a
+     `geometry.rotate` of 90 is taken silently;
+   - `perf/rcd-fill-tile` brought up to date with this branch.
+2. The phone's open asks (S-33).
+3. Tiled full-resolution develop (PORTABILITY.md, step 1) — it is also what the browser-alone export needs.
+4. Pipeline cache and a device-sized proxy (PORTABILITY.md, steps 2–3).
+5. macOS and Windows binaries (`.github/workflows/binary.yml` builds Linux only).
+6. The browser-alone local backend (SERVERLESS.md, "Suggested order").
+7. Ratings, flags and keywords in the XMP, and a filtering grid (ROADMAP.md, 8).
 
 ## Documents
 
@@ -1367,6 +1445,7 @@ stand-ins inside `tonality-dev parity fixtures`, so they need no files.
 | STOCKS.md | From a film datasheet to a stock file |
 | ASSESSMENT.md | Tonalité against Lightroom, feature by feature and by method |
 | ROADMAP.md | The longer view |
+| CI.md | Where the checks run: dev/ci-checks, the owner's Beelink, GitHub's CI kept off |
 | PORTABILITY.md | Rendering without NVIDIA: measured, done, and left to do |
 | SERVERLESS.md | The single file, and the design for the browser alone |
 | INTEGRATION-PLAN.md, -2, -3; UX-PLAN.md, UX-REVIEW.md | Finished plans and the review behind the UX plan, kept as records |

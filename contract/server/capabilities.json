@@ -44,6 +44,10 @@
     "assets": true
   },
   "modules": "<varies>",
+  "panoramas": {
+    "merge": false,
+    "receive": true
+  },
   "server": "tonality",
   "version": "<varies>",
   "video": {

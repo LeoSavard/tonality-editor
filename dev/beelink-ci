@@ -1,0 +1,148 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
+# Everyday CI on the owner's Linux machine, the Beelink (docs/CI.md), after tonalite-ios's dev/beelink-ci. GitHub's
+# own CI stays off (its free minutes). Run by a systemd user timer; one pass:
+#   1. fetch the repository's branches (the owner's only: forks' pull requests are never fetched);
+#   2. for each branch head not yet checked, under the machine-wide lock it shares with the phone's runner:
+#      dev/ci-checks fetch with network (crates and npm packages; no package's code runs), then dev/ci-checks
+#      with no network, in a throwaway rootless Podman container;
+#   3. post the result to GitHub as the commit status `beelink/checks`, if a token is installed.
+#
+# This file is the source. The machine runs the copy `dev/beelink-ci install` makes, with the dev image's Dockerfile
+# copied beside it: a commit can't change the runner or the toolchain until the owner installs again. (The checks
+# themselves are the commit's own dev/ci-checks, run with no network, as the phone runs its dev/test.)
+#
+# The same machine holds the owner's RAW clean room (containers `cleanroom`, `cleanroom-proxy`), which must never see
+# LibRaw's source, and this repository holds it (third_party/libraw). This runner touches no container but its own,
+# mounts only its own folder, and refuses a folder inside ~/cleanroom*.
+set -euo pipefail
+
+base="${TONALITY_CI_HOME:-$HOME/tonality-ci}"
+remote="${TONALITY_CI_REMOTE:-https://github.com/LeoSavard/tonality-editor.git}"
+api=https://api.github.com/repos/LeoSavard/tonality-editor
+token_file="$HOME/.config/tonality-ci/github-token"
+# One build at a time on the whole machine (12 cores, 12 GB): the phone's runner takes the same lock.
+machine_lock="${TONALITY_CI_MACHINE_LOCK:-$HOME/ci-machine.lock}"
+cpus="${TONALITY_CI_CPUS:-11}" memory="${TONALITY_CI_MEMORY:-10g}"
+# Branches to check, a regular expression over their names; all of the owner's by default.
+branches="${TONALITY_CI_BRANCHES:-.*}"
+
+case "$(realpath -m "$base")/" in
+  "$(realpath -m "$HOME")"/cleanroom*) echo "refusing $base: the clean room's folders are never used" >&2; exit 1 ;;
+esac
+
+if [[ "${1:-}" == install ]]; then
+  # From a checkout: install this script and the image's Dockerfile, the systemd units, and start the timer.
+  here="$(cd "$(dirname "$0")/.." && pwd)"
+  mkdir -p "$base/bin" "$base/image" "$HOME/.config/systemd/user"
+  install -m 755 "$here/dev/beelink-ci" "$base/bin/tonality-ci"
+  # The CI image is the dev image plus cargo-deny (CI's licence check), installed outside /cache, which is a volume.
+  { cat "$here/dev/Dockerfile"
+    printf '%s\n' "RUN RUSTC_WRAPPER= CARGO_HOME=/tmp/cargo cargo install --locked --root /usr/local cargo-deny@0.22.3 && rm -rf /tmp/cargo"
+  } > "$base/image/Dockerfile"
+  git -C "$here" rev-parse HEAD > "$base/image/FROM-COMMIT"
+  cat > "$HOME/.config/systemd/user/tonality-ci.service" <<EOF
+[Unit]
+Description=Tonalité (server): CI pass
+
+[Service]
+Type=oneshot
+ExecStart=$base/bin/tonality-ci
+Nice=10
+EOF
+  cat > "$HOME/.config/systemd/user/tonality-ci.timer" <<EOF
+[Unit]
+Description=Tonalité (server): CI every five minutes
+
+[Timer]
+OnBootSec=5min
+OnUnitInactiveSec=5min
+
+[Install]
+WantedBy=timers.target
+EOF
+  systemctl --user daemon-reload
+  systemctl --user enable --now tonality-ci.timer
+  echo "installed $base/bin/tonality-ci (image from $(cut -c1-7 "$base/image/FROM-COMMIT")); timer: $(systemctl --user is-active tonality-ci.timer)"
+  [[ -r "$token_file" ]] || echo "no token at $token_file: results are logged, not posted (docs/CI.md)"
+  [[ "$(loginctl show-user "$USER" -p Linger --value 2>/dev/null)" == yes ]] \
+    || echo "lingering is off: the timer stops when you log out (sudo loginctl enable-linger $USER)"
+  exit 0
+fi
+
+mkdir -p "$base/state" "$base/logs" "$base/work"
+exec 9> "$base/lock"
+flock -n 9 || exit 0  # a pass is already running
+
+log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*" >> "$base/logs/ci.log"; }
+
+# A commit status on GitHub; skipped without a token. The token is read from its file, never put on a command line.
+status() {  # commit state description
+  [[ -r "$token_file" ]] || return 0
+  local body description
+  description="$(printf '%s' "${3:0:139}" | tr -d '"\\' | tr '\n\t' '  ')"
+  body="$(printf '{"state":"%s","context":"beelink/checks","description":"%s"}' "$2" "$description")"
+  curl -fsS -o /dev/null -X POST "$api/statuses/$1" \
+    -H "Accept: application/vnd.github+json" -H @<(printf 'Authorization: Bearer %s\n' "$(< "$token_file")") \
+    -d "$body" || log "could not post $2 for $1"
+}
+
+# The image, built from the installed Dockerfile when it changes (with network: it is the toolchain, not a commit).
+image="localhost/tonality-ci:$(sha256sum "$base/image/Dockerfile" | cut -c1-12)"
+ensure_image() {
+  podman image exists "$image" && return 0
+  log "image $image: building"
+  podman build -q -t "$image" -f "$base/image/Dockerfile" "$base/image" >> "$base/logs/image.log" 2>&1
+}
+
+# dev/ci-checks in a throwaway container, in the commit's checkout. `network` is "on" for the fetch only.
+in_container() {  # worktree network logfile args...
+  local wt="$1" net="$2" logfile="$3"
+  shift 3
+  local netflag=(--network=none)
+  [[ "$net" == on ]] && netflag=()
+  podman run --rm --init "${netflag[@]}" --memory="$memory" --cpus="$cpus" \
+    -v "$base:$base:z" -v tonality-ci-cache:/cache \
+    -w "$wt" "$image" ./dev/ci-checks "$@" >> "$logfile" 2>&1
+}
+
+[[ -d "$base/repo/.git" ]] || git clone -q "$remote" "$base/repo"
+git -C "$base/repo" fetch -q --prune origin '+refs/heads/*:refs/remotes/origin/*'
+git -C "$base/repo" submodule update -q --init  # LibRaw, once: each checkout borrows its objects
+
+mapfile -t heads < <(git -C "$base/repo" for-each-ref --format='%(objectname) %(refname:lstrip=3)' refs/remotes/origin \
+  --exclude=refs/remotes/origin/HEAD | awk -v re="^($branches)\$" '$2 ~ re {print $1}' | sort -u)
+
+for commit in "${heads[@]}"; do
+  [[ -e "$base/state/$commit" ]] && continue
+  short="${commit:0:12}" logfile="$base/logs/$commit.log"
+  : > "$logfile"
+  status "$commit" pending "Waiting for the Beelink"
+  exec 8> "$machine_lock"
+  flock -w 21600 8 || { log "$short: the machine stayed busy for 6 h; next pass"; exec 8>&-; continue; }
+  log "$short: start"
+  status "$commit" pending "Running on the Beelink"
+  result=failure description=""
+  wt="$base/work/$commit"
+  rm -rf "$wt"; git -C "$base/repo" worktree prune
+  if ! ensure_image; then
+    description="The CI image didn't build: see logs/image.log on the Beelink"
+  elif ! git -C "$base/repo" worktree add -q --detach "$wt" "$commit" \
+      || ! git -C "$wt" submodule update -q --init --reference "$base/repo/third_party/libraw" >> "$logfile" 2>&1; then
+    description="The checkout failed: see logs/$commit.log on the Beelink"
+  elif [[ ! -x "$wt/dev/ci-checks" ]]; then
+    result=success description="No dev/ci-checks in this commit: nothing checked"
+  elif ! in_container "$wt" on "$logfile" fetch; then
+    description="Fetching crates and packages failed: see logs/$commit.log"
+  elif in_container "$wt" off "$logfile"; then
+    result=success description="$(tail -1 "$logfile")"
+  else
+    description="$(grep -m1 '^FAILED:' "$logfile" || echo 'Failed') (logs/$commit.log on the Beelink)"
+  fi
+  git -C "$base/repo" worktree remove --force "$wt" 2>/dev/null || rm -rf "$wt"
+  exec 8>&-
+  echo "$result" > "$base/state/$commit"
+  status "$commit" "$result" "$description"
+  log "$short: $result: $description"
+done

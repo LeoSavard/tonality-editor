@@ -387,6 +387,11 @@ pub const RECORDER: &[Kernel] = &[
     Kernel::new("ingest/rcd_green.wgsl", "rcd_green"),
     Kernel::new("ingest/rcd_rb_diag.wgsl", "rcd_rb_diag"),
     Kernel::new("ingest/rcd_rb_green.wgsl", "rcd_rb_green"),
+    // For the phone's develop of a photo's own mosaic (PEER P-23): the proxy's 2× reductions and its last resample,
+    // and an X-Trans mosaic's binning, as the server's ingest runs them.
+    Kernel::new("ingest/downsample.wgsl", "ingest_downsample"),
+    Kernel::new("ingest/resample.wgsl", "ingest_resample"),
+    Kernel::new("ingest/xtrans_bin.wgsl", "xtrans_bin"),
     Kernel::new("ios/hlg_biplanar.wgsl", "hlg_p010"),
     Kernel::with("ios/hlg_biplanar.wgsl", "hlg_p210", &[("CHROMA", 1.0)]),
     Kernel::with("ios/hlg_biplanar.wgsl", "hlg_p410", &[("CHROMA", 2.0)]),
