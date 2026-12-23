@@ -36,6 +36,7 @@ slider under its speed and fades. The page's state and what it does with the tra
 	import TimelineSettings from '$lib/modules/video/cut/TimelineSettings.svelte';
 	import HistorySheet from '$lib/modules/video/cut/HistorySheet.svelte';
 	import ExportsSheet from '$lib/modules/video/cut/ExportsSheet.svelte';
+	import SyncSheet from '$lib/modules/video/cut/SyncSheet.svelte';
 	import TakesSheet from '$lib/modules/video/cut/TakesSheet.svelte';
 	import { Editor } from '$lib/modules/video/cut/editor.svelte';
 	import { recordActions } from '$lib/debuglog';
@@ -177,6 +178,8 @@ slider under its speed and fades. The page's state and what it does with the tra
 			const i = editor.importing[0];
 			return { text: `Importing ${i.name}, ${Math.round(i.share * 100)} %${editor.importing.length > 1 ? ` (${editor.importing.length - 1} more after it)` : ''}`, tone: 'quiet' };
 		}
+		if (editor.syncing) return { text: 'Sync audio: matching the two sounds…', tone: 'quiet' };
+		if (editor.syncFrom) return { text: editor.syncFrom.kind === 'sound' ? 'Sync audio: now choose the clip this sound was recorded with' : 'Sync audio: now choose the sound recorded with this clip', tone: 'quiet', open: () => (editor.syncFrom = null) };
 		if (editor.exportLine) return { text: editor.exportLine, tone: editor.progress?.kind === 'failed' ? 'warning' : 'quiet', open: () => (sheet = 'exports') };
 		if (editor.notice?.kind === 'conflict') return { text: 'Changed on another device too: choose what to keep', tone: 'warning', open: () => (sheet = 'history') };
 		if (editor.notice) return { text: editor.notice.text, tone: 'quiet', open: () => ((editor.notice = null), (sheet = 'history')) };
@@ -344,6 +347,7 @@ slider under its speed and fades. The page's state and what it does with the tra
 					{@render tool('crop-rotate', editor.transformed ? 'Stop transforming the clip' : 'Transform the clip', () => editor.toggleTransform(), !editor.selection || editor.selection.kind === 'sound', !!editor.transformed)}
 					{@render tool('scissors', 'Cut the clip at the playhead', () => editor.split(), !t.items.length)}
 					{@render tool(editor.soundApart ? 'sound-back' : 'sound-apart', editor.soundApart ? 'Bring the clip’s sound back' : 'Separate the clip’s sound', () => editor.separate(), editor.selection?.kind !== 'item', editor.soundApart)}
+					{@render tool('sound-sync', editor.syncLabel, () => editor.sync(), !editor.canSync, editor.syncing || !!editor.syncFrom)}
 					{@render tool('bin', removeLabel, () => editor.removeSelected(), !editor.selection && !editor.chosen.length)}
 				</div>
 
@@ -407,6 +411,7 @@ slider under its speed and fades. The page's state and what it does with the tra
 		}}
 	/>
 {/if}
+{#if editor.synced}<SyncSheet {editor} onclose={() => (editor.synced = null)} />{/if}
 {#if sheet === 'exports'}<ExportsSheet {editor} onclose={() => (sheet = null)} />{/if}
 {#if sheet === 'takes'}<TakesSheet {editor} onclose={() => (sheet = null)} />{/if}
 {#if titleIndex !== null}<TitleEditor {editor} index={titleIndex} onclose={() => (titleIndex = null)} />{/if}

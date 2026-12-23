@@ -1627,6 +1627,7 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
     #[cfg(feature = "video-editor")]
     let api = api
         .route("/api/video/clips/{key}/peaks", get(video::peaks::peaks))
+        .route("/api/video/sync", axum::routing::post(video::sync::sync))
         .route(
             "/api/video/timelines",
             get(video::timelines::list).post(video::timelines::create),
@@ -2000,6 +2001,7 @@ fn device_library() -> Router<Arc<App>> {
     // a browser, and the other way, each save merged as the web's are (docs/VIDEO.md, "A timeline's history").
     #[cfg(feature = "video-editor")]
     let r = r
+        .route(&format!("{AT}/video/sync"), post(video::sync::sync))
         .route(
             &format!("{AT}/video/timelines"),
             get(video::timelines::list).post(video::timelines::create),

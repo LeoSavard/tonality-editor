@@ -29,6 +29,8 @@ use crate::App;
 pub mod peaks;
 #[cfg(feature = "video-steady")]
 pub mod steady;
+#[cfg(feature = "video-editor")]
+pub mod sync;
 #[cfg(feature = "devices")]
 pub mod takes;
 #[cfg(feature = "video-editor")]

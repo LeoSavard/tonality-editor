@@ -9,7 +9,7 @@
  * `removeAt`) are `storyline.ts`'s. Tested by `npm test` (scripts/cut.test.mjs, the phone's CutTests).
  */
 import { pieceLevel, withLevel, type Level } from './gain.ts';
-import { add, frame, length, newId, overlayLength, removeAt, speedOf, starts, storyline, withIds, type Item, type Overlay, type SeparatedSound, type Timeline, type Title, type Transform } from '../storyline.ts';
+import { add, frame, length, newId, overlayLength, removeAt, speedOf, starts, storyline, withIds, type Item, type Overlay, type SeparatedSound, type Synced, type Timeline, type Title, type Transform } from '../storyline.ts';
 
 /** What is chosen on the timeline: a storyline item, a sound apart or an overlay, by its index in its list (the phone's
  *  `VideoModel.Selection`). */
@@ -440,6 +440,71 @@ export function setLevels(t: Timeline, levels: { sel: Sel; level: Level }[]): Ti
 		else overlays[sel.index] = withLevel(overlays[sel.index], level);
 	}
 	return changed ? { ...t, items, ...(t.audio ? { audio } : {}), ...(t.overlays ? { overlays } : {}) } : t;
+}
+
+// ---------- sync audio (docs/AUDIO-SYNC.md; docs/VIDEO.md, "Sync audio"; the phone's `Project.syncSound`)
+
+/** A drift that moves the sound less than this over the piece, in seconds, isn't played out: the sound keeps its
+ *  own pace and is laid right at the piece's middle, half the drift early at one end and late at the other. Over
+ *  it, the sound plays at the pace that keeps it under the picture to the end. Half a frame at 24 a second. */
+export const DRIFT_PLAYED = 0.02;
+
+/** What Sync audio works on among what is chosen: the pieces with a picture and a clip of their own (storyline
+ *  clips, videos on a lane) and the one sound to lay under them. Null unless there is exactly one sound and at least
+ *  one such piece, and nothing else. */
+export function syncPair(t: Timeline, chosen: Sel[]): { videos: Sel[]; sound: Sel } | null {
+	const sounds = chosen.filter((s) => s.kind === 'sound' && soundsOf(t)[s.index]);
+	const videos = chosen.filter((s) => (s.kind === 'item' ? t.items[s.index] && t.items[s.index].kind !== 'picture' : s.kind === 'overlay' && overlaysOf(t)[s.index] && isVideo(overlaysOf(t)[s.index])));
+	return sounds.length === 1 && videos.length >= 1 && sounds.length + videos.length === chosen.length ? { videos, sound: sounds[0] } : null;
+}
+
+/** Sound `sound` laid under the piece `video` where the two were recorded together: `found.offset_s` is where in the
+ *  sound's clip the piece's clip begins, `found.rate` the sound's clock against it (the server's
+ *  `tonality_video::sync::Report`). The sound is cut to what the piece shows (to what the recording has of it, where
+ *  it begins later or ends sooner; `soundSeconds` its clip's length), starts where that is seen, plays at the piece's
+ *  speed (and at the drift's, where that matters: `DRIFT_PLAYED`), keeps its level, and says what it was synced to
+ *  (`sync`). The piece's own sound is muted, kept under it. A sound already synced to another piece that is still
+ *  there stays as it is, and a new one is laid for this piece: one recording chosen once serves every clip of a
+ *  shoot. Null where the recording has nothing of what the piece shows, or `video` isn't a clip. The sound's index. */
+export function syncSound(t: Timeline, video: Sel, sound: Sel, found: Omit<Synced, 'to' | 'key'>, soundSeconds = Infinity): Placed | null {
+	const was = soundsOf(t)[sound.index];
+	const piece = video.kind === 'item' ? t.items[video.index] : video.kind === 'overlay' ? overlaysOf(t)[video.index] : undefined;
+	const where = span(t, video);
+	if (!was || !piece || !where || piece.kind === 'picture' || piece.kind === 'title') return null;
+	const [pin, pout, speed] = [piece.in_s ?? 0, piece.out_s, speedOf(piece)];
+	const drift = (found.rate ?? 1) - 1;
+	// The drift played out, or the sound laid right at the piece's middle.
+	const played = Math.abs(drift) * (pout - pin) > DRIFT_PLAYED;
+	const rate = played ? 1 + drift : 1;
+	const offset = played ? found.offset_s : found.offset_s + (drift * (pin + pout)) / 2;
+	const [from, to] = [offset + rate * pin, offset + rate * pout];
+	const [lo, hi] = [Math.max(from, 0), Math.min(to, soundSeconds)];
+	if (hi - lo < frame(t) * speed) return null;
+	let s: SeparatedSound = { ...was, id: was.id ?? newId(), in_s: lo, out_s: hi, at_s: where.start + (lo - from) / (rate * speed) };
+	s = setNumber(s, 'speed', clampSpeed(speed * rate), 1);
+	const [fadeIn, fadeOut] = keepFades(was.fade_in ?? 0, was.fade_out ?? 0, soundLength(s));
+	s = setNumber(setNumber(s, 'fade_in', fadeIn, 0), 'fade_out', fadeOut, 0);
+	const sync: Synced = { to: piece.id, key: piece.key, offset_s: found.offset_s, method: found.method, verdict: found.verdict };
+	if (found.rate !== undefined && found.rate !== 1) sync.rate = found.rate;
+	s.sync = sync;
+	const audio = [...soundsOf(t)];
+	// Synced to another piece that is still there: that one keeps its sound, this one gets its own.
+	const taken = !!was.sync?.to && was.sync.to !== piece.id && [...t.items, ...overlaysOf(t)].some((p) => p.id === was.sync!.to);
+	let index = sound.index;
+	if (taken) {
+		s.id = newId();
+		index = audio.push(s) - 1;
+	} else audio[index] = s;
+	// The piece's own sound stays under it, muted (one step of undo with the rest).
+	const quiet = <T extends Item | Overlay>(p: T): T => (p.sound_apart ? p : withLevel(p, { ...pieceLevel(p), muted: true }));
+	if (video.kind === 'item') {
+		const items = [...t.items];
+		items[video.index] = quiet(items[video.index]);
+		return { timeline: { ...t, items, audio }, index };
+	}
+	const overlays = [...overlaysOf(t)];
+	overlays[video.index] = quiet(overlays[video.index]);
+	return { timeline: { ...t, overlays, audio }, index };
 }
 
 /** A chosen piece's name among others (for `gain.ts`'s `moved`). */

@@ -16,6 +16,9 @@ pub mod overlay;
 /// Module `video-steady`: steadying.
 #[cfg(feature = "steady")]
 pub mod steady;
+/// Module `video-editor`: two recordings of one moment found in each other by their sound.
+#[cfg(feature = "timeline")]
+pub mod sync;
 /// Module `video-editor`: timelines.
 #[cfg(feature = "timeline")]
 pub mod timeline;

@@ -103,6 +103,11 @@ pub struct Clip {
     pub upright: u8,
     pub has_audio: bool,
     pub timecode: Option<String>,
+    /// The time of day its sound begins at, in seconds since midnight, where the file says: a Broadcast Wave
+    /// file's time reference (EBU Tech 3285: samples since midnight), as recorders write it. Sync audio reads it
+    /// as a film's timecode (`crate::sync`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time_of_day: Option<f64>,
     pub created: Option<String>,
     /// The camera's model as the file names it, with the phone app's name where one wrote it (`iPhone 15 Pro ·
     /// Blackmagic Camera`).
@@ -426,12 +431,26 @@ pub fn from_probe(
         upright: 0, // `Clip::flag_turns`, set by the library on every read
         has_audio,
         timecode,
+        time_of_day: time_of_day(&streams, tags),
         created: tags["creation_time"].as_str().map(str::to_string),
         camera,
         make,
         probed: PROBE,
         tags: Tags::default(),
     })
+}
+
+/// A Broadcast Wave file's time reference (its `bext` chunk's, which ffprobe gives as the tag `time_reference`):
+/// samples since midnight at its sound's own rate, as seconds.
+fn time_of_day(streams: &[serde_json::Value], tags: &serde_json::Value) -> Option<f64> {
+    let samples: f64 = tags["time_reference"].as_str()?.trim().parse().ok()?;
+    let rate: f64 = streams
+        .iter()
+        .find(|s| s["codec_type"] == "audio")
+        .and_then(|s| s["sample_rate"].as_str())?
+        .parse()
+        .ok()?;
+    (rate > 0.0 && samples >= 0.0).then(|| samples / rate)
 }
 
 fn parse_rate(r: &str) -> Option<(u32, u32)> {
@@ -620,6 +639,7 @@ mod tests {
             upright: 0,
             has_audio: false,
             timecode: None,
+            time_of_day: None,
             created: None,
             camera: camera.map(str::to_string),
             make: None,

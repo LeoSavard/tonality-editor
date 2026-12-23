@@ -26,6 +26,9 @@ import { pictureUrl } from '../media';
 import type { Piece, Place, Sel } from './model';
 
 /** A waiting piece being carried onto the timeline: where the pointer is, in the page's coordinates. */
+/** What Sync audio found for one clip: its report, and whether the sound was laid under it (`laid`), waits for a
+ *  yes (`unsure`), or couldn't be (`failed`, `why`). `ready` only while the others are still being checked. */
+export type SyncLine = { kind: Sel['kind']; id: string | undefined; name: string; sound: string | undefined; report: tl.SyncReport | null; state: 'ready' | 'laid' | 'unsure' | 'failed'; why: string };
 export type Carrying = { piece: Piece; x: number; y: number };
 
 /** What a clash's setting is called. */
@@ -293,9 +296,15 @@ export class Editor {
 	/** A timeline from elsewhere shown, the selection kept where it still names something (the phone's
 	 *  `adoptFromServer`). */
 	private adopt(t: Timeline) {
+		// What is chosen is found again by its id: a save answered, or a change merged from another device, may have
+		// moved it in its list, and several chosen stay chosen.
+		const was = this.timeline;
+		const again = (x: Sel): Sel | null => (was ? cut.find(t, x.kind, cut.idOf(was, x)) : null) ?? (cut.exists(t, x) && !(was && cut.idOf(was, x)) ? x : null);
+		const selection = this.selection ? again(this.selection) : null;
+		const chosen = this.chosen.map(again).filter((x): x is Sel => x !== null);
 		this.timeline = t;
-		if (this.selection && !cut.exists(t, this.selection)) this.selection = null;
-		this.chosen = [];
+		this.selection = selection;
+		this.chosen = chosen;
 		this.at = Math.min(this.at, tl.duration(t));
 	}
 
@@ -540,9 +549,22 @@ export class Editor {
 
 	// ---------- choosing
 
-	/** A block chosen (null: none); `add` (⇧-click), it joins those chosen, or leaves them. */
+	/** A block chosen (null: none); `add` (⇧-click), it joins those chosen, or leaves them. While Sync audio waits
+	 *  for its other half (`syncFrom`), the block chosen is that half where it can be. */
 	select(s: Sel | null, add = false) {
 		this.keepLevel();
+		const from = this.syncFrom;
+		this.syncFrom = null;
+		if (from && s && this.timeline) {
+			const first = cut.find(this.timeline, from.kind, from.id);
+			if (first && cut.syncPair(this.timeline, [first, s])) {
+				this.selection = null;
+				this.transforming = false;
+				this.chosen = [first, s];
+				void this.sync();
+				return;
+			}
+		}
 		if (!add || !s) {
 			this.selection = s;
 			this.chosen = [];
@@ -566,6 +588,7 @@ export class Editor {
 	}
 	/** Nothing chosen. */
 	letGo() {
+		this.syncFrom = null;
 		this.selection = null;
 		this.chosen = [];
 		this.transforming = false;
@@ -712,6 +735,123 @@ export class Editor {
 		this.change(r.timeline);
 		this.select({ kind: 'sound', index: r.index });
 	}
+	// ---------- sync audio (docs/VIDEO.md, "Sync audio"): a clip and a sound chosen, and the server's checks run on
+	// their two files; what they find lays the sound under the clip.
+
+	/** The checks are running. */
+	syncing = $state(false);
+	/** Sync was pressed with one piece chosen: the next block chosen is its other half. */
+	syncFrom = $state<{ kind: Sel['kind']; id: string } | null>(null);
+	/** What the last Sync found, a line a clip: shown until closed. */
+	synced = $state<SyncLine[] | null>(null);
+
+	/** What is chosen, as Sync audio takes it: one sound and the clips to lay it under. */
+	get syncPair(): { videos: Sel[]; sound: Sel } | null {
+		const t = this.timeline;
+		return t ? cut.syncPair(t, this.selection ? [this.selection] : this.chosen) : null;
+	}
+	/** The one piece chosen that could be half of a pair, the other half being somewhere on the timeline. */
+	private get syncHalf(): Sel | null {
+		const [t, s] = [this.timeline, this.selection];
+		if (!t || !s) return null;
+		const isClip = (x: Sel) => !!cut.syncPair(t, [x, { kind: 'sound', index: 0 }]);
+		if (s.kind !== 'sound') return (t.audio ?? []).length > 0 && isClip(s) ? s : null;
+		const clips = t.items.some((i) => i.kind !== 'picture') || (t.overlays ?? []).some((o) => (o.kind ?? 'video') === 'video');
+		return clips && (t.audio ?? [])[s.index] ? s : null;
+	}
+	get canSync(): boolean {
+		return !this.syncing && (!!this.syncPair || !!this.syncHalf);
+	}
+	/** What the Sync button says it will do. */
+	get syncLabel(): string {
+		if (this.syncing) return 'Matching the sounds…';
+		const p = this.syncPair;
+		if (p) return p.videos.length > 1 ? `Sync the sound to the ${p.videos.length} clips` : 'Sync the sound to the clip';
+		if (this.syncFrom) return 'Now choose its other half';
+		const h = this.syncHalf;
+		if (h) return h.kind === 'sound' ? 'Sync this sound: then choose its clip' : 'Sync audio: then choose the sound recorded with this clip';
+		return 'Sync audio: choose a clip and a sound recorded at the same time';
+	}
+	/** Sync pressed. A clip and a sound chosen: each clip's file and the sound's go through the server's checks,
+	 *  one after the other, and every match that is sure or likely is laid (one step of undo); the rest are listed
+	 *  to be looked at. One piece chosen: it waits for its other half, the next block chosen. */
+	async sync() {
+		const t = this.timeline;
+		if (!t || this.syncing) return;
+		const pair = this.syncPair;
+		if (!pair) {
+			const half = this.syncHalf;
+			const id = half && cut.idOf(t, half);
+			this.syncFrom = half && id ? { kind: half.kind, id } : null;
+			return;
+		}
+		const sound = (t.audio ?? [])[pair.sound.index];
+		const soundId = sound.id;
+		const pieces = pair.videos.map((v) => ({ kind: v.kind, piece: v.kind === 'item' ? t.items[v.index] : t.overlays![v.index] }));
+		this.syncing = true;
+		this.error = '';
+		const lines: SyncLine[] = [];
+		try {
+			for (const { kind, piece } of pieces) {
+				const name = this.clips[piece.key]?.name ?? 'A clip';
+				const line: SyncLine = { kind, id: piece.id, name, sound: soundId, report: null, state: 'failed', why: '' };
+				lines.push(line);
+				if (piece.key === sound.key) {
+					line.why = 'This sound is the clip’s own: choose one from another recording.';
+					continue;
+				}
+				try {
+					line.report = await tl.syncAudio(piece.key, sound.key);
+				} catch (e) {
+					line.why = e instanceof HttpError ? e.message : 'The server couldn’t be reached.';
+					continue;
+				}
+				const r = line.report;
+				if (r.offsetS === null || !r.verdict) line.why = r.checks.find((c) => c.pass === false)?.words ?? 'The two couldn’t be matched.';
+				else line.state = r.verdict === 'unsure' ? 'unsure' : 'ready';
+			}
+			// Laid on the timeline as it is now: it may have changed while the checks ran.
+			let next = this.timeline;
+			for (const line of lines) {
+				if (line.state !== 'ready' || !next) continue;
+				const laid = this.laySynced(next, line);
+				if (laid) [next, line.state] = [laid, 'laid'];
+			}
+			if (next && next !== this.timeline) {
+				this.change(next);
+				this.chosen = [];
+				const again = cut.find(next, 'sound', soundId);
+				this.selection = again;
+			}
+			this.synced = lines;
+		} finally {
+			this.syncing = false;
+		}
+	}
+	/** A line's match laid on `t`; the line says why where it can't be. */
+	private laySynced(t: Timeline, line: SyncLine): Timeline | null {
+		const r = line.report;
+		const video = cut.find(t, line.kind, line.id);
+		const sound = cut.find(t, 'sound', line.sound);
+		if (!r || r.offsetS === null || !r.method || !r.verdict || !video || !sound) {
+			[line.state, line.why] = ['failed', 'The clip or the sound is no longer on the timeline.'];
+			return null;
+		}
+		const key = (t.audio ?? [])[sound.index].key;
+		const laid = cut.syncSound(t, video, sound, { offset_s: r.offsetS, rate: r.rate, method: r.method, verdict: r.verdict }, this.clips[key]?.duration ?? Infinity);
+		if (!laid) [line.state, line.why] = ['failed', 'The recording was running, but not while this part of the clip was shot.'];
+		return laid?.timeline ?? null;
+	}
+	/** A match the checks weren't sure of, laid all the same (the review's "Use it"): to be judged by ear. */
+	useSynced(line: SyncLine) {
+		if (!this.timeline || line.state !== 'unsure') return;
+		const next = this.laySynced(this.timeline, line);
+		if (!next) return;
+		line.state = 'laid';
+		this.change(next);
+		this.synced = this.synced ? [...this.synced] : null;
+	}
+
 	/** The chosen clip, overlay or sound removed; or all those chosen. */
 	removeSelected() {
 		if (!this.timeline) return;

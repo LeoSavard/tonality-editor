@@ -31,7 +31,12 @@ export function placed(t: Transform | undefined) {
 
 /** A clip's sound laid on the timeline on its own (`tonality_video::timeline::SeparatedSound`), as the phone writes it:
  *  trimmed, moved and removed on the page's tracks (`cut/model.ts`). `id` as an item's; `from` its clip's. */
-export type SeparatedSound = { id?: string; key: string; in_s: number; out_s: number; at_s: number; speed?: number; fade_in?: number; fade_out?: number; gain_db?: number; muted?: boolean; from?: Record<string, unknown> };
+export type SeparatedSound = { id?: string; key: string; in_s: number; out_s: number; at_s: number; speed?: number; fade_in?: number; fade_out?: number; gain_db?: number; muted?: boolean; from?: Record<string, unknown>; sync?: Synced };
+/** What Sync audio found for a sound and keeps with it (docs/VIDEO.md, "Sync audio"; the phone's `Sound.Synced`): the
+ *  piece it was laid under (`to`, its id) and that piece's clip (`key`); where in the sound's clip that clip's first
+ *  moment is heard (`offset_s`, seconds) and the sound's clock against the clip's (`rate`); how it was found and how
+ *  sure. */
+export type Synced = { to?: string; key: string; offset_s: number; rate?: number; method: 'waveform' | 'timecode'; verdict: 'sure' | 'likely' | 'unsure' };
 
 /** A video or a picture over the storyline (`tonality_video::overlay`, the phone's `Cut/Overlay.swift`): from `at_s`
  *  on the timeline for its length, a video cut by `in_s`/`out_s`, a picture shown for `out_s`; on `lane` (0 just above

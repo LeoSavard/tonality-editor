@@ -99,6 +99,16 @@ export async function exportTimeline(id: string, codec: Codec = 'av1'): Promise<
 	return (await api(`/api/video/timelines/${id}/export`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ codec }) })).json();
 }
 
+/** One check of Sync audio's series, and its report (`tonality_video::sync::Report`): `offsetS` where in the
+ *  recording the clip begins, null where the two couldn't be matched (`checks` says why). */
+export type SyncCheck = { id: 'sound' | 'waveform' | 'drift' | 'timecode' | 'clock'; pass: boolean | null; words: string };
+export type SyncReport = { method: 'waveform' | 'timecode' | null; offsetS: number | null; rate: number; verdict: 'sure' | 'likely' | 'unsure' | null; confidence: number; driftMs: number | null; checks: SyncCheck[] };
+
+/** Two clips run through the checks that find `audio`'s sound under `video`'s picture (`POST /api/video/sync`). */
+export async function syncAudio(video: string, audio: string): Promise<SyncReport> {
+	return (await api('/api/video/sync', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ video, audio }) })).json();
+}
+
 /** A timeline of this person's at a new version (`tonality_api::events`): made, saved, a version made current again,
  *  or deleted. A tab's saves within minutes amend one version, so `updated` changes where `head` may not. */
 export type Changed = { id: string; head: string; updated: number; deleted: boolean };

@@ -1,0 +1,202 @@
+{
+  "about": "Sync audio: the sounds `tonality_video::sync`'s tests make from these numbers, and what the method finds in them. The phone's SoundMatchTests makes the same sounds and must find the same.",
+  "cases": [
+    {
+      "case": {
+        "a_from": 123.456,
+        "a_seconds": 20.0,
+        "b_from": 0.0,
+        "b_rate": 1.0,
+        "b_seconds": 300.0,
+        "mic": 11,
+        "name": "a clip inside a long recording",
+        "noise": 0.02,
+        "seconds": 300.0,
+        "seed": 7
+      },
+      "match": {
+        "agreed": 8,
+        "confidence": 1.0,
+        "driftMeasured": false,
+        "offsetS": 123.45600002578261,
+        "rate": 1.0,
+        "runnerUp": 0,
+        "sharedFromS": 0.0,
+        "sharedToS": 20.0,
+        "strength": 147.19947814941406,
+        "verdict": "sure",
+        "windows": 8
+      }
+    },
+    {
+      "case": {
+        "a_from": 0.0,
+        "a_seconds": 60.0,
+        "b_from": 5.0,
+        "b_rate": 1.0,
+        "b_seconds": 55.0,
+        "mic": 5,
+        "name": "a recording begun after the clip",
+        "noise": 0.02,
+        "seconds": 60.0,
+        "seed": 21
+      },
+      "match": {
+        "agreed": 25,
+        "confidence": 1.0,
+        "driftMeasured": false,
+        "offsetS": -4.99999999739885,
+        "rate": 1.0,
+        "runnerUp": 0,
+        "sharedFromS": 4.99999999739885,
+        "sharedToS": 59.99999999739885,
+        "strength": 147.84405517578125,
+        "verdict": "sure",
+        "windows": 25
+      }
+    },
+    {
+      "case": {
+        "a_from": 61.25,
+        "a_seconds": 3.0,
+        "b_from": 0.0,
+        "b_rate": 1.0,
+        "b_seconds": 90.0,
+        "mic": 6,
+        "name": "a short clip",
+        "noise": 0.01,
+        "seconds": 90.0,
+        "seed": 40
+      },
+      "match": {
+        "agreed": 1,
+        "confidence": 1.0,
+        "driftMeasured": false,
+        "offsetS": 61.24999996093538,
+        "rate": 1.0,
+        "runnerUp": 0,
+        "sharedFromS": 0.0,
+        "sharedToS": 3.0,
+        "strength": 105.72596740722656,
+        "verdict": "sure",
+        "windows": 1
+      }
+    },
+    {
+      "case": {
+        "a_from": 10.0,
+        "a_seconds": 600.0,
+        "b_from": 0.0,
+        "b_rate": 1.00008,
+        "b_seconds": 690.0,
+        "mic": 9,
+        "name": "a clock 80 parts in a million fast",
+        "noise": 0.02,
+        "seconds": 700.0,
+        "seed": 3
+      },
+      "match": {
+        "agreed": 32,
+        "confidence": 1.0,
+        "driftMeasured": true,
+        "offsetS": 10.000806767117298,
+        "rate": 1.0000799774078424,
+        "runnerUp": 0,
+        "sharedFromS": 0.0,
+        "sharedToS": 600.0,
+        "strength": 119.23942947387695,
+        "verdict": "sure",
+        "windows": 32
+      }
+    },
+    {
+      "case": {
+        "a_from": 30.0,
+        "a_seconds": 45.0,
+        "b_from": 0.0,
+        "b_rate": 1.0,
+        "b_seconds": 200.0,
+        "mic": 8,
+        "name": "a noisy camera",
+        "noise": 0.15,
+        "seconds": 200.0,
+        "seed": 55
+      },
+      "match": {
+        "agreed": 20,
+        "confidence": 1.0,
+        "driftMeasured": false,
+        "offsetS": 29.999999939117608,
+        "rate": 1.0,
+        "runnerUp": 0,
+        "sharedFromS": 0.0,
+        "sharedToS": 45.0,
+        "strength": 79.06359481811523,
+        "verdict": "sure",
+        "windows": 20
+      }
+    }
+  ],
+  "rate": 8000,
+  "report": {
+    "a": {
+      "created_s": 1797264395.0,
+      "seconds": 20.0,
+      "timecode_s": 36123.5
+    },
+    "b": {
+      "created_s": 1797282272.0,
+      "seconds": 300.0,
+      "timecode_s": 36000.0
+    },
+    "is": {
+      "checks": [
+        {
+          "id": "sound",
+          "pass": true,
+          "words": "Both have sound: 20.0 s of the clip's, 5 min 0 s of the recording's."
+        },
+        {
+          "id": "waveform",
+          "pass": true,
+          "words": "The sounds match with the clip beginning 2 min 3 s after the recording does: 8 of 8 stretches agree."
+        },
+        {
+          "id": "drift",
+          "pass": null,
+          "words": "Too short a stretch in common to measure the clocks' drift (a minute is needed)."
+        },
+        {
+          "id": "timecode",
+          "pass": true,
+          "words": "The timecodes agree with the sounds, to 44 ms."
+        },
+        {
+          "id": "clock",
+          "pass": false,
+          "words": "The files' dates agree with the match but for 5 h: one clock is set to another time zone."
+        }
+      ],
+      "confidence": 1.0,
+      "driftMs": null,
+      "match": {
+        "agreed": 8,
+        "confidence": 1.0,
+        "driftMeasured": false,
+        "offsetS": 123.45600002578261,
+        "rate": 1.0,
+        "runnerUp": 0,
+        "sharedFromS": 0.0,
+        "sharedToS": 20.0,
+        "strength": 147.19947814941406,
+        "verdict": "sure",
+        "windows": 8
+      },
+      "method": "waveform",
+      "offsetS": 123.45600002578261,
+      "rate": 1.0,
+      "verdict": "sure"
+    },
+    "of": 0
+  }
+}

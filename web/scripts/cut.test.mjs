@@ -38,6 +38,9 @@ import {
 	setLevels,
 	shapeOf,
 	soundPiece,
+	syncPair,
+	syncSound,
+	DRIFT_PLAYED,
 	setChosenFades,
 	setFades,
 	setOpacity,
@@ -496,4 +499,91 @@ test('several pieces chosen move together, each from its own level', () => {
 	const r = setLevels(p, sels.map((sel) => ({ sel, level: off[selKey(sel)] })));
 	assert.ok(r.items.every((i) => i.muted), 'Off mutes them all');
 	assert.deepEqual(r.items.map((i) => i.gain_db ?? 0), [-6, 0, 10], 'keeping each level');
+});
+
+// ---------- sync audio (docs/VIDEO.md, "Sync audio"; the phone's SyncSoundTests)
+
+const shoot = () => ({
+	id: 't', name: 'n', width: 1920, height: 1080, fps_num: 30, fps_den: 1, updated: 0,
+	items: [
+		{ id: 'a', key: 'cam1', in_s: 2, out_s: 6 },
+		{ id: 'b', key: 'cam2', in_s: 0, out_s: 10, speed: 2 }
+	],
+	audio: [{ id: 's', key: 'rec', in_s: 0, out_s: 600, at_s: 0, gain_db: 3 }],
+	overlays: [{ id: 'o', key: 'cam3', in_s: 1, out_s: 3, at_s: 5, lane: 0 }, { id: 'p', kind: 'picture', key: 'pic', out_s: 4, at_s: 0 }]
+});
+const found = (offset_s, rate = 1) => ({ offset_s, rate, method: 'waveform', verdict: 'sure' });
+
+test('sync audio takes one sound and the clips to lay it under, and nothing else', () => {
+	const t = shoot();
+	const [a, b, s, o, p] = [{ kind: 'item', index: 0 }, { kind: 'item', index: 1 }, { kind: 'sound', index: 0 }, { kind: 'overlay', index: 0 }, { kind: 'overlay', index: 1 }];
+	assert.deepEqual(syncPair(t, [a, s]), { videos: [a], sound: s });
+	assert.deepEqual(syncPair(t, [s, a, o, b]), { videos: [a, o, b], sound: s });
+	assert.equal(syncPair(t, [a, b]), null);
+	assert.equal(syncPair(t, [s]), null);
+	assert.equal(syncPair(t, [s, p]), null);
+	assert.equal(syncPair(t, [a, s, p]), null);
+});
+
+test('a synced sound is cut to its clip, laid under it, and the clip muted', () => {
+	const t = shoot();
+	// cam1 begins 100 s into the recording: its 2 s to 6 s are the recording's 102 s to 106 s.
+	const r = syncSound(t, { kind: 'item', index: 0 }, { kind: 'sound', index: 0 }, found(100), 600);
+	assert.equal(r.index, 0);
+	const s = r.timeline.audio[0];
+	assert.deepEqual([s.id, s.in_s, s.out_s, s.at_s, s.speed, s.gain_db], ['s', 102, 106, 0, undefined, 3]);
+	assert.deepEqual(s.sync, { to: 'a', key: 'cam1', offset_s: 100, method: 'waveform', verdict: 'sure' });
+	assert.equal(r.timeline.items[0].muted, true);
+	assert.equal(t.items[0].muted, undefined, 'the timeline given is left as it was');
+});
+
+test('a sound synced to one clip stays, and the next clip gets its own', () => {
+	const first = syncSound(shoot(), { kind: 'item', index: 0 }, { kind: 'sound', index: 0 }, found(100), 600).timeline;
+	// cam2 at twice the speed, after cam1's 4 s: its 10 s take 5 s, and its sound plays at 2 too.
+	const r = syncSound(first, { kind: 'item', index: 1 }, { kind: 'sound', index: 0 }, found(200), 600);
+	assert.equal(r.index, 1);
+	assert.equal(r.timeline.audio.length, 2);
+	assert.deepEqual(r.timeline.audio[0], first.audio[0]);
+	const s = r.timeline.audio[1];
+	assert.deepEqual([s.in_s, s.out_s, s.at_s, s.speed, s.sync.to], [200, 210, 4, 2, 'b']);
+	assert.notEqual(s.id, 's');
+	// Synced again to the same clip, the sound itself moves.
+	const again = syncSound(first, { kind: 'item', index: 0 }, { kind: 'sound', index: 0 }, found(101), 600);
+	assert.equal(again.timeline.audio.length, 1);
+	assert.equal(again.timeline.audio[0].in_s, 103);
+});
+
+test('a recording that covers part of a clip is laid where it begins, or not at all', () => {
+	const t = shoot();
+	// The recorder was started 3 s after cam1: the clip's 2 s to 3 s have no recording.
+	const r = syncSound(t, { kind: 'item', index: 0 }, { kind: 'sound', index: 0 }, found(-3), 600);
+	const s = r.timeline.audio[0];
+	assert.deepEqual([s.in_s, s.out_s, s.at_s], [0, 3, 1]);
+	// It ended before the clip's cut begins.
+	assert.equal(syncSound(t, { kind: 'item', index: 0 }, { kind: 'sound', index: 0 }, found(100), 101), null);
+	// A picture has no sound to match.
+	assert.equal(syncSound(t, { kind: 'overlay', index: 1 }, { kind: 'sound', index: 0 }, found(0), 600), null);
+});
+
+test('a video on a lane is synced where it lies', () => {
+	const r = syncSound(shoot(), { kind: 'overlay', index: 0 }, { kind: 'sound', index: 0 }, found(50), 600);
+	const s = r.timeline.audio[0];
+	assert.deepEqual([s.in_s, s.out_s, s.at_s, s.sync.to], [51, 53, 5, 'o']);
+	assert.equal(r.timeline.overlays[0].muted, true);
+});
+
+test('a small drift is split about the middle, a large one played out', () => {
+	const t = shoot();
+	// 100 parts in a million over cam1's 4 s is 0.4 ms: the sound keeps its pace, right at the clip's middle (4 s).
+	const small = syncSound(t, { kind: 'item', index: 0 }, { kind: 'sound', index: 0 }, found(100, 1.0001), 600).timeline.audio[0];
+	assert.equal(small.speed, undefined);
+	assert.ok(Math.abs(small.in_s - (102 + 0.0004)) < 1e-9 && Math.abs(small.out_s - small.in_s - 4) < 1e-9);
+	assert.equal(small.sync.rate, 1.0001);
+	// The same drift over half an hour is 180 ms: the sound plays at the recorder's pace.
+	const long = { ...t, items: [{ id: 'a', key: 'cam1', in_s: 0, out_s: 1800 }] };
+	assert.ok(0.0001 * 1800 > DRIFT_PLAYED);
+	const s = syncSound(long, { kind: 'item', index: 0 }, { kind: 'sound', index: 0 }, found(10, 1.0001), 4000).timeline.audio[0];
+	assert.ok(Math.abs(s.speed - 1.0001) < 1e-12);
+	assert.ok(Math.abs(s.out_s - s.in_s - 1800.18) < 1e-9);
+	assert.ok(Math.abs((s.out_s - s.in_s) / s.speed - 1800) < 1e-9, 'as long as its picture');
 });
