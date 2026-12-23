@@ -5934,6 +5934,18 @@ mod tests {
     /// A linear DNG `w × h` (before `orientation`) of what a seam, a filter's margin or a map out of place would
     /// show in: smooth light, a fine wave, hard edges and a little noise.
     fn textured_dng(dir: &std::path::Path, w: u32, h: u32, orientation: u16) -> PathBuf {
+        textured_dng_with(dir, w, h, orientation, false)
+    }
+
+    /// `textured_dng`, with noise that grows with the light as a sensor's does, or, `flat`, the same at every level
+    /// (a picture developed already, or merged from many): that one measures with no gain.
+    fn textured_dng_with(
+        dir: &std::path::Path,
+        w: u32,
+        h: u32,
+        orientation: u16,
+        flat: bool,
+    ) -> PathBuf {
         let rgb: Vec<f32> = (0..w * h)
             .flat_map(|i| {
                 let (x, y) = ((i % w) as f32, (i / w) as f32);
@@ -5944,17 +5956,14 @@ mod tests {
                 } else {
                     0.55
                 };
-                // Noise that grows with the light, as a sensor's does: one whose noise is the same at every level
-                // measures as having no gain, which the noise reduction's transform does not survive
-                // (docs/HANDOFF.md).
                 let noise = ((i.wrapping_mul(2_654_435_761) >> 12) % 1000) as f32 / 1000.0 - 0.5;
                 let clean = (0.04 + 0.5 * u * u + 0.2 * v) * bars * (0.8 + 0.25 * wave);
-                let light = clean + 0.04 * noise * clean.sqrt();
+                let light = clean + noise * if flat { 0.01 } else { 0.04 * clean.sqrt() };
                 [light, light * (0.7 + 0.3 * v), light * (1.1 - 0.4 * u)]
             })
             .collect();
         let color = tonality_color::camera::SourceSpace::Srgb.camera_color();
-        let path = dir.join(format!("textured-{w}x{h}-{orientation}.dng"));
+        let path = dir.join(format!("textured-{w}x{h}-{orientation}-{flat}.dng"));
         tonality_raw::dng_write::write(
             &path,
             w,
@@ -6220,6 +6229,43 @@ mod tests {
             assert!(
                 worst <= within.0 && mean <= within.1 && share <= far,
                 "{name}: {worst} apart at most, {mean} on average, {share} of it far"
+            );
+        }
+    }
+
+    /// A picture whose noise is the same at every level measures with no gain (`tonality_color::noise::fit`), and
+    /// is still the picture with its noise reduced: the transform the noise reduction runs under holds there
+    /// (`detail/to_opponent.wgsl`). It came out black, the luminance slider alone or the colour one.
+    #[tokio::test]
+    async fn noise_reduction_keeps_a_picture_whose_noise_does_not_grow_with_the_light() {
+        let tmp = tempfile::tempdir().unwrap();
+        let _turn = GPU_TURN.lock().await;
+        let w = Worker::new(tmp.path().join("cache")).unwrap();
+        let Some(kit) = w.gpu.clone() else {
+            return eprintln!("skipping: no GPU");
+        };
+        let edge = kit.gpu.device.limits().max_texture_dimension_2d;
+        let photo = textured_dng_with(tmp.path(), 2200, 1400, 6, true);
+        let held = Held::open(&kit, &photo, true, edge).unwrap();
+        let (model, _) = held.noise.model.expect("a model is measured");
+        eprintln!("measured {model:?}");
+        assert!(model.gain < 1e-7 && model.read > 1e-6, "{model:?}");
+        let plain = tonality_color::EditParams::default();
+        let dir = tmp.path().join("out");
+        let (_, _, before) = tiff_export(&kit, &dir, &photo, &plain, None, (edge, export::TILE));
+        for detail in [
+            serde_json::json!({ "denoiseLuminance": 30 }),
+            serde_json::json!({ "denoiseChroma": 20 }),
+            serde_json::json!({ "denoiseLuminance": 60, "denoiseChroma": 40 }),
+        ] {
+            let mut edit = plain.clone();
+            edit.detail = serde_json::from_value(detail.clone()).unwrap();
+            let (_, _, after) = tiff_export(&kit, &dir, &photo, &edit, None, (edge, export::TILE));
+            let (worst, mean) = apart(&before, &after);
+            eprintln!("{detail}: {worst:.4} from the picture at most, {mean:.5} on average");
+            assert!(
+                mean > 1e-5 && mean < 0.01 && worst < 0.2,
+                "{detail}: {worst}, {mean}"
             );
         }
     }

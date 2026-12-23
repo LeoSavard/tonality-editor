@@ -9,6 +9,10 @@
 //      what an edit saved before PROCESS_VERSION 8 was denoised with;
 //   1  the generalized Anscombe transform for this photo's measured noise, σ² = a·y + b
 //      (`tonality_engine::noise`; a in P.a, b in P.b): unit-variance noise at every level, shadows to highlights.
+//      It is written less its value at no light, t = (2/a)·(√(a·y + z) − √z) with z = ⅜·a² + b, and as
+//      2·y / (√(a·y + z) + √z): the transform's own form, 2·√(y/a + ⅜ + b/a²), adds b/a² to every pixel, which for
+//      noise that hardly grows with the light (a near 0, b not) is so large that a 32-bit float has nothing left
+//      for the picture. This form tends to y / √b there, a Gaussian's, and every later pass reads differences.
 
 @group(0) @binding(0) var<uniform> P: DetailParams;
 @group(0) @binding(1) var src: texture_2d<f32>;
@@ -21,8 +25,10 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let lum = max((c.r + c.g + c.b) / 3.0, 0.0);
   if (P.c == 1.0) {
     let a = max(P.a, 1e-12);
-    let s = sqrt(max(lum / a + 0.375 + P.b / (a * a), 0.0));
-    textureStore(dst, vec2i(id.xy), vec4f(2.0 * s, (c.r - c.g) / (a * s), (c.b - c.g) / (a * s), c.a));
+    let zero = 0.375 * a * a + max(P.b, 0.0);
+    // The noise's standard deviation at this level, as the transform has it.
+    let root = sqrt(a * lum + zero);
+    textureStore(dst, vec2i(id.xy), vec4f(2.0 * lum / (root + sqrt(zero)), (c.r - c.g) / root, (c.b - c.g) / root, c.a));
     return;
   }
   let s = sqrt(lum + STAB_EPS);

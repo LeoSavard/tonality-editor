@@ -138,6 +138,37 @@ phone's side is its branch of the same name (tonalite-ios, docs/PANORAMA.md, "Th
 - **Waiting on the owner:** whether the software renderer's ingest of clipped highlights is looked at (the research
   section, "What is not known", 3).
 
+## Noise reduction on a picture whose noise does not grow with the light (2026-12-23), branch `denoise-zero-gain`
+
+Stacked on `own-straight-lines`; not merged, no pull request. The owner, 2026-12-23, to "fix noise reduction turning
+a picture black when its noise does not grow with brightness, on its own branch": "Go with your suggestion".
+
+- **The fault.** Noise reduction runs under the generalized Anscombe transform of the photo's measured noise,
+  σ² = gain·y + read. As the papers write it, 2·√(y/gain + ⅜ + read/gain²), it adds read/gain² to every pixel.
+  Where the fitted gain is nothing (`noise::fit` gives 0 when the slope it finds is negative: a picture developed
+  already, one merged from many frames, a made-up one) the shaders held it at 10⁻¹², the term was about 10¹⁹, and a
+  32-bit float had nothing left for the picture: the luminance slider alone, or the colour one, gave a picture
+  black but for its brightest part.
+- **The fix.** The same transform less its value at no light, (2/gain)·(√(gain·y + z) − √z) with z = ⅜·gain² + read,
+  computed as 2·y / (√(gain·y + z) + √z), and Mäkitalo and Foi's inverse with its large terms cancelled on paper
+  (`shaders/detail/to_opponent.wgsl`, `from_opponent.wgsl`; `tonality_color::noise::forward`, `inverse`). Every
+  pass between the two reads differences of the stabilized value, so moving it by a constant changes nothing
+  else. With no gain it is y/√read, a Gaussian's. For a model with a gain it is the papers' transform to a
+  32-bit float's rounding (held to their forms in double precision by a test), so no process version: an edit
+  renders as it did, and the pictures that came out black come out as pictures.
+- **Checks run:** `tonality-color`'s `noise` tests (the papers' forms; a model with no gain there and back within
+  a hundred-thousandth); the engine's `detail` tests on the software renderer (flat noise over eight levels: each
+  level's mean kept, its noise brought to 9 to 13 % alike, with the gain as measured, at nothing, and the true
+  model; the same test against the old shaders fails); the worker's
+  `noise_reduction_keeps_a_picture_whose_noise_does_not_grow_with_the_light` (a linear DNG that measures gain 0,
+  read 8.7 × 10⁻⁶, exported with each slider: 0.5 % of the full scale from the picture on average, where it was
+  black); `./dev/ci-checks` whole on the software renderer, its 11 steps pass.
+- **Not checked:** in a browser (it runs the same two shaders, copied by `npm run shaders`; parity passes on
+  photos whose models have a gain); a real photo that measures with no gain (none was looked for in the
+  library).
+- **For the phone:** its `Detail.metal` and `Detail.swift` wrote the transform the same way (PEER S-50); the same
+  change is on its branch `denoise-zero-gain` (its P-51), the Metal not compiled yet.
+
 ## The server's own merge keeps its lines straight (2026-12-23), branch `own-straight-lines`
 
 Stacked on `full-size`; not merged, no pull request. The owner, 2026-12-23, having looked at three captures merged
@@ -202,18 +233,13 @@ needs is PEER S-47.
   tiles follow the loupe. On the tests' picture of 2,200 pixels the two exports are 0.2 % of the full scale apart
   at most, 0.04 % on average, with Texture, Clarity, Dehaze, noise reduction and sharpening together. (An earlier
   note here said 10 % on average: that was measured on a picture the fault below had blacked out.)
-- **A fault found on the way, not fixed (it is the engine's, and was there before):** noise reduction makes a
-  picture black, or nearly, when its measured noise does not grow with the light (`NoiseModel` with `gain` 0 and
-  `read` above 0, which `noise::fit` gives when the fitted slope is negative). The generalized Anscombe transform
-  (`shaders/detail/to_opponent.wgsl`, `from_opponent.wgsl`, `tonality_color::noise::forward` and `inverse`) then
-  holds the gain at 10⁻¹² and adds `read / gain²`, about 10¹⁹, to every pixel: a 32-bit float has nothing left for
-  the picture. Seen on this branch's first test picture (the same noise at every level: `gain` 0, `read` 8.7 × 10⁻⁶;
-  the luminance or the chroma slider alone took the export's mean from about 0.65 to 0.04, in the whole-picture
-  export too), which is why the test picture's noise now grows with its light. Not seen on the real merged pictures
-  (`gain` 2.9 × 10⁻²³ with `read` 0 on one, where the arithmetic holds; no model on the other, so the fixed
-  transform); whether a photo in the library measures that way was not looked for. The transform can be written
-  without the large term (subtract its value at zero light: `2·lum / (√(gain·lum + c) + √c)` with
-  `c = ⅜·gain² + read`, and the inverse to match); not done here.
+- **A fault found on the way** (the engine's, there before, and mended since on the branch `denoise-zero-gain`,
+  above): noise reduction made a picture black, or nearly, when its measured noise did not grow with the light
+  (`NoiseModel` with `gain` 0 and `read` above 0). Seen on this branch's first test picture (the same noise at
+  every level: `gain` 0, `read` 8.7 × 10⁻⁶; the luminance or the chroma slider alone took the export's mean from
+  about 0.65 to 0.04, in the whole-picture export too), which is why the test picture's noise grows with its
+  light. Not seen on the real merged pictures (`gain` 2.9 × 10⁻²³ with `read` 0 on one, where the arithmetic
+  held; no model on the other, so the fixed transform).
 - **Not checked:** the page and the loupe in a browser on such a picture (the routes were not run, the worker's
   functions were); an oriented real file (the tests' picture is turned a quarter); a lens profile on a picture read
   by parts (that branch of the rectangle's develop is the loupe's, unchanged, and no test picture has a profile);

@@ -978,4 +978,91 @@ mod tests {
             "every level denoised alike: factors {factors:?}"
         );
     }
+
+    /// Noise that is the same at every level (a picture developed already, or merged from many frames) measures
+    /// with no gain, or next to none. Its transform is then a Gaussian's, the level over the noise: every level's
+    /// mean is kept and its noise brought down alike, with the model as measured and with its gain at nothing.
+    /// The transform as the papers write it added read / gain² to every pixel, and the picture came back black.
+    #[test]
+    fn noise_that_does_not_grow_with_the_light_is_denoised_too() {
+        let Ok(gpu) = crate::test_gpu() else { return };
+        let detail = Detail::new(gpu).unwrap();
+        let (w, h) = (512u32, 512u32);
+        let truth = NoiseModel {
+            gain: 0.0,
+            read: 9e-6,
+        };
+        let mut synth = crate::noise::Synth::new(5);
+        // Eight flat bands from 0.02 to 0.54.
+        let level = |y: u32| 0.02 * 1.6f32.powi((y / 64) as i32);
+        let img = crate::RgbaF32 {
+            width: w,
+            height: h,
+            data: (0..h)
+                .flat_map(|y| (0..w).map(move |_| y))
+                .flat_map(|y| {
+                    let v = level(y);
+                    [
+                        synth.observe(&truth, v),
+                        synth.observe(&truth, v),
+                        synth.observe(&truth, v),
+                        0.0,
+                    ]
+                })
+                .collect(),
+        };
+        let tex = crate::upload_rgba16(gpu, &img);
+        let noise = detail.noise(gpu, &tex).unwrap();
+        let (m, sigma) = noise.model.expect("eight levels are enough to fit");
+        eprintln!("measured {m:?}, stabilized sigma {sigma}");
+        // The luminance is the mean of three channels, each with its own noise: a third of one's variance.
+        let lum = NoiseModel {
+            gain: 0.0,
+            read: truth.read / 3.0,
+        };
+        assert!(
+            m.gain < 1e-5 && (m.read / lum.read - 1.0).abs() < 0.3,
+            "{m:?}"
+        );
+        let band = |d: &[f32], b: u32| {
+            let g: Vec<f32> = (b * 64 + 8..b * 64 + 56)
+                .flat_map(|y| (8..w - 8).map(move |x| ((y * w + x) * 4 + 1) as usize))
+                .map(|i| d[i])
+                .collect();
+            let mean = g.iter().sum::<f32>() / g.len() as f32;
+            let var = g.iter().map(|v| (v - mean).powi(2)).sum::<f32>() / g.len() as f32;
+            (mean, var.sqrt())
+        };
+        for stab in [
+            noise.stabilization(true),
+            Stabilization::Model(NoiseModel { gain: 0.0, ..m }, sigma),
+            Stabilization::Model(lum, 1.0),
+        ] {
+            let out = read_rgba16(
+                gpu,
+                &detail.denoise(
+                    gpu,
+                    &tex,
+                    &stab,
+                    &constant(gpu, [60.0 / 100.0, 0.0, 0.0, 1.0]),
+                    60.0,
+                ),
+            )
+            .unwrap();
+            let mut factors = Vec::new();
+            for b in 0..8 {
+                let ((m0, s0), (m1, s1)) = (band(&img.data, b), band(&out.data, b));
+                assert!(
+                    (m1 - m0).abs() < 0.1 * s0,
+                    "{stab:?}, band {b}: the mean is kept ({m0} → {m1}, noise {s0})"
+                );
+                factors.push(s1 / s0);
+            }
+            eprintln!("{stab:?}: noise left {factors:?}");
+            let (lo, hi) = factors
+                .iter()
+                .fold((f32::MAX, f32::MIN), |(a, b), &f| (a.min(f), b.max(f)));
+            assert!(hi < 0.7 && hi / lo < 1.5, "{stab:?}: {factors:?}");
+        }
+    }
 }
