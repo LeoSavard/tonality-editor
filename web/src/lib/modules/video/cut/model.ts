@@ -467,10 +467,11 @@ export function syncPair(t: Timeline, chosen: Sel[]): { videos: Sel[]; sound: Se
  *  muted, kept under it.
  *
  *  A sound already lined up with another piece that is still there is the one the others are matched to, and stays
- *  where it is: a video on a lane is moved to it instead, to where the sound holds its first moment (on its lane,
- *  or the nearest free one). A storyline clip can't be moved by time, and a lane's video whose first moment the
- *  sound doesn't hold has nowhere to go: for those a second sound is laid, whole too, lined up with the piece, and
- *  the two are heard together wherever both run, until one is trimmed.
+ *  where it is: the clip is moved to it instead, to where the sound holds its first moment. A video on a lane moves
+ *  along its lane (or the nearest free one); a storyline clip goes onto a lane there, the first over the storyline
+ *  that is free (the owner, 2026-12-23: "The second clip simply goes into another lane"), the storyline closing up
+ *  behind it. Only a clip whose first moment the sound's cut doesn't hold has nowhere to go: for it a second sound
+ *  is laid, whole too, lined up with the piece.
  *
  *  Null where the recording has nothing of what the piece shows (`soundSeconds` its clip's length), or `video`
  *  isn't a clip. The index of the sound the piece now goes with. */
@@ -495,10 +496,15 @@ export function syncSound(t: Timeline, video: Sel, sound: Sel, found: Omit<Synce
 		return { ...u, overlays: overlaysOf(u).map((o, k) => (k === video.index ? quiet(o) : o)) };
 	};
 	const taken = !!was.sync?.to && was.sync.to !== piece.id && [...t.items, ...overlaysOf(t)].some((p) => p.id === was.sync!.to);
-	if (taken && video.kind === 'overlay' && from >= was.in_s - 1e-9 && from < was.out_s) {
-		// The sound is where the others were matched to it: this video goes to where it holds its first moment.
+	if (taken && from >= was.in_s - 1e-9 && from < was.out_s) {
+		// The sound is where the others were matched to it: this clip goes to where it holds its first moment, a
+		// lane's video along its lane, a storyline clip onto a lane (the owner, 2026-12-23).
 		const at = was.at_s + (from - was.in_s) / speedOf(was);
-		return { timeline: muted(moveOverlay(t, video.index, at, laneOf(piece as Overlay))), index: sound.index };
+		if (video.kind === 'overlay') return { timeline: muted(moveOverlay(t, video.index, at, laneOf(piece as Overlay))), index: sound.index };
+		const moved = itemToLane(t, video.index, at, 0);
+		if (!moved) return null;
+		const overlays = overlaysOf(moved.timeline).map((o, k) => (k === moved.index ? quiet(o) : o));
+		return { timeline: { ...moved.timeline, overlays }, index: sound.index };
 	}
 	// The sound moved, whole: its in at the timeline time the piece's lining up gives it.
 	let s: SeparatedSound = { ...was, id: was.id ?? newId(), at_s: where.start + (was.in_s - from) / (rate * speed) };

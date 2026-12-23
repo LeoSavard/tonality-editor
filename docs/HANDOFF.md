@@ -38,9 +38,11 @@ button runs the two files through a series of checks to match them". The server 
 - A recorder's WAV has no way into the library yet (AUDIO-SYNC.md §9, "Not built", 1): the next step, and the one
   that makes Sync serve an external recorder.
 - By ear: a long take's drift played out through the sound's `speed` (`atempo` at about 1.0001), against a resample.
-- A sound is never cut by Sync (the owner, the same day). A second **storyline** clip matched to a sound already
-  lined up with another gets a second whole sound, heard with the first where both run: to say whether it should
-  do otherwise (VIDEO.md, "Sync audio", "The rule").
+- Decided by the owner, 2026-12-23 (the questions doc, T1 to T5): a sound is never cut by Sync; a second storyline
+  clip matched to a sound already lined up goes onto a lane (built); **a wire between a synced clip and its sound,
+  as Final Cut Pro's, so they move together left and right and change lanes freely (not built: next)**; then a
+  recorder's WAV into the library and the phone's clips; then the frame rounding (item 1 below); pull requests for
+  the two branches once the phone's app code has compiled on the Mac.
 - By eye: the page in a browser. `npm run check` and the model's tests pass; no smoke script drives the tool yet.
 
 **Found in the review and fixed here:** what is chosen was let go by every save (`Editor.adopt` now finds it again by

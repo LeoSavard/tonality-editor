@@ -694,10 +694,12 @@ through a series of checks to match them"; the method and what is left of the pl
   `DRIFT_PLAYED` (20 ms) over the piece is played out, the sound's `speed` multiplied by `rate`; a smaller one is
   split about the piece's middle. The piece's own sound is muted (its `muted`), kept under it. **A sound already
   lined up with another piece that is still on the timeline stays where it is**, being the one the others are
-  matched to: a video on a lane is moved to it, to where the sound holds its first moment (its lane, or the nearest
-  free one). A storyline clip can't be moved by time, and a lane's video whose first moment the sound's cut doesn't
-  hold has nowhere to go: for those a second sound is laid, whole too, lined up with the piece, and the two are heard
-  together wherever both run until one is trimmed (the owner is to say whether that case should do otherwise).
+  matched to: the clip is moved to it, to where the sound holds its first moment, a video on a lane along its lane
+  (or the nearest free one), a storyline clip onto a lane there, the storyline closing up behind it (the owner,
+  2026-12-23: "The second clip simply goes into another lane"). Only a clip whose first moment the sound's cut
+  doesn't hold gets a second sound, whole too. **To come, the owner's the same day:** "a wire attaches the clip to
+  the sound like in Final Cut Pro, so they always move together left and right. They can change lanes by being moved
+  up and down": not built yet; a synced clip and its sound are still moved one at a time.
   Refused where the recording has nothing of what the piece shows.
 - **The page.** A clip and a sound chosen (⇧-click, or the box), then the Sync tool; or one of them chosen, the tool
   pressed, and the other tapped (how a touch screen chooses two). Several clips and one sound: each is matched in

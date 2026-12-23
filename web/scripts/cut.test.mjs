@@ -541,21 +541,21 @@ test('a synced sound is moved whole to line up with its clip, and the clip muted
 	assert.deepEqual([late.in_s, late.out_s, late.at_s], [0, 600, 1]);
 });
 
-test('a sound lined up with one clip stays: a lane video moves to it, a storyline clip gets a second sound', () => {
+test('a sound lined up with one clip stays: a lane video moves to it, a storyline clip goes onto a lane', () => {
 	const first = syncSound(shoot(), { kind: 'item', index: 0 }, { kind: 'sound', index: 0 }, found(100), 600).timeline;
 	// cam3's 1 s is the recording's 151 s, which the sound (from its 102 s at 0) plays at 49 s: the video goes there.
 	const lane = syncSound(first, { kind: 'overlay', index: 0 }, { kind: 'sound', index: 0 }, found(150), 600);
 	assert.equal(lane.index, 0);
 	assert.deepEqual(lane.timeline.audio, first.audio);
 	assert.deepEqual([lane.timeline.overlays[0].at_s, lane.timeline.overlays[0].muted], [49, true]);
-	// cam2 in the storyline, at twice the speed after cam1's 4 s, can't move: a second sound, whole, at its speed.
+	// cam2 in the storyline: its 0 s is the recording's 200 s, which the sound plays at 98 s. It leaves the storyline
+	// for a lane there, with its speed, muted; the sound stays as it is.
 	const r = syncSound(first, { kind: 'item', index: 1 }, { kind: 'sound', index: 0 }, found(200), 600);
-	assert.equal(r.index, 1);
-	assert.deepEqual(r.timeline.audio[0], first.audio[0]);
-	const s = r.timeline.audio[1];
-	assert.deepEqual([s.in_s, s.out_s, s.at_s, s.speed, s.sync.to], [192, 600, 0, 2, 'b']);
-	// (Its 0 s is the recording's 200 s, seen at 4 s: the sound's 102 s would be 45 s before the timeline's start.)
-	assert.notEqual(s.id, 's');
+	assert.equal(r.index, 0);
+	assert.deepEqual(r.timeline.audio, first.audio);
+	assert.deepEqual(r.timeline.items.map((i) => i.id), ['a']);
+	const o = r.timeline.overlays.at(-1);
+	assert.deepEqual([o.key, o.in_s, o.out_s, o.at_s, o.speed, o.muted, (o.kind ?? 'video')], ['cam2', 0, 10, 98, 2, true, 'video']);
 	// A lane video whose first moment the sound doesn't hold (before its in) gets a second sound too.
 	const early = syncSound(first, { kind: 'overlay', index: 0 }, { kind: 'sound', index: 0 }, found(50), 600);
 	assert.equal(early.index, 1);
