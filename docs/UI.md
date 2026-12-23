@@ -311,10 +311,19 @@ owner's call, and until then neither side changes to match the other.
 - **Panoramas here** (2026-12-23; `Panoramas.svelte`), under the plan, when whoever asks has panoramas on this
   server: each package by its name, with its frames and day, and a line a way. *As your phone merges it* is the
   first merge (*Merge it* where it waits, its step and share with *Stop* under way, its size and *Open* once filed,
-  the reason and *Try again* where it failed). Once it is filed, *The same picture, larger* and *This server's own
-  merge* each say in a sentence what they are and the memory they take, with *Make it*; made, each has its size and
-  *Open*. Each is a photo of its own: nothing replaces the first. The phone offers the same three by the same names
-  (PEER.md, S-45).
+  the reason and *Try again* where it failed). Once it is filed, *This server's own merge* (flat, its lines kept
+  straight, wherever the phone's is; the owner, 2026-12-23: "I did choose flat as the default"), then *This
+  server's own merge, on a cylinder* where the server offers it (a wide capture, whose flat picture takes much
+  more memory; the owner: "I would once again give the option to the user"), and then *The same picture, larger* (the owner's order, 2026-12-23) each say in a sentence what they are and the
+  memory they take, with *Make it*; made, each has its size and *Open*. Each is a photo of its own: nothing
+  replaces the first. The phone offers the same by the same names (PEER.md, S-45, S-53).
+- **A merge opens cropped to where it is whole** (the owner, 2026-12-23: a crop that can be undone, "also
+  implement this on the server"). A merged panorama's file keeps all of its picture, black rim included, and says
+  which rectangle its frames fill. On both, a merge never edited opens cropped to it; *Crop and straighten* shows
+  all of the picture with the crop on it; its *Reset* gives the rest back and stays so. Nothing new on screen and
+  no new words. The web keeps the starting crop unsaved until a change or an export; the phone makes it the first
+  version of a file it holds itself (PEER.md, S-52). Every merge does so, this server's own included, and a merge
+  never opened is cropped the same in a library's tiles and in an export of it (S-54).
 
 ### Merging photos (the phone first, 2026-12-17; the web when it offers merges, ROADMAP item 9)
 

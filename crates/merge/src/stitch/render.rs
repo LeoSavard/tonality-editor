@@ -186,6 +186,9 @@ pub struct Rendered {
     /// What the frames' values were divided by to fit under the file's white: the brightest a corrected frame
     /// could be, and a little more.
     pub headroom: f32,
+    /// Where the picture is whole: the largest rectangle every pixel of which a frame saw (`super::whole`), which
+    /// its file says as the crop an editor starts with. `None` where that is all of the picture, or none of it.
+    pub whole: Option<super::whole::Rectangle>,
 }
 
 /// Renders `frames` through `plan`. `baseline_exposure` is the reference frame's. `decided`: what a merge already
@@ -240,6 +243,9 @@ pub fn render(
     let band = 32usize;
     let mut rgb = vec![0.0f32; width * height * 3];
     let mut empty = 0usize;
+    // Whether a frame saw each pixel of the band, for where the picture is whole.
+    let mut seen_rows = vec![0u8; width * band];
+    let mut whole = super::whole::Whole::new(width);
     for (b, rows) in rgb.chunks_mut(width * band * 3).enumerate() {
         let y0 = b * band;
         let n = rows.len() / (width * 3);
@@ -248,8 +254,9 @@ pub fn render(
             .collect();
         empty += rows
             .par_chunks_mut(width * 3)
+            .zip(seen_rows.par_chunks_mut(width))
             .enumerate()
-            .map(|(r, out)| {
+            .map(|(r, (out, seen))| {
                 let y = y0 + r;
                 let mut empty = 0usize;
                 for x in 0..width {
@@ -299,6 +306,7 @@ pub fn render(
                         (sum, weights) = (cut_sum, cut_weights);
                     }
                     let o = &mut out[x * 3..x * 3 + 3];
+                    seen[x] = u8::from(weights > 0.0);
                     if weights > 0.0 {
                         // Within the file's white (1.0, where DNG clips), as floats: no shadow lost to rounding.
                         let s = 1.0 / (weights * headroom);
@@ -313,6 +321,9 @@ pub fn render(
                 empty
             })
             .sum::<usize>();
+        for row in seen_rows.chunks(width).take(n) {
+            whole.add(row);
+        }
         if !progress((y0 + n) as f64 / height as f64) {
             return None;
         }
@@ -325,5 +336,6 @@ pub fn render(
         baseline_exposure: baseline_exposure + steady::log2f(headroom),
         empty: empty as f64 / (width * height) as f64,
         headroom,
+        whole: whole.rectangle(),
     })
 }

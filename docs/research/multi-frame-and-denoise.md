@@ -317,8 +317,8 @@ The phone's method is the quicker and the lighter from ten frames up. What it co
 more (`--max-pixels 400000000`, which decides here), the same method writes the 44-frame picture at 25 028 × 15 980
 in 24 s and 8.7 GB, and the 17-frame one at 15 982 × 12 536 in 8 s. A picture drawn as the phone decided is the
 phone's size; the same decisions drawn larger came next ("Three ways", below). The two also lay a picture out differently (the phone's
-stays flat up to a wider view and keeps the parts no frame saw, black: 12 to 26 % of these; the solve above takes a
-cylinder sooner and cuts to the largest whole rectangle) and keep its colour differently (the solve above in the
+stays flat up to a wider view and keeps the parts no frame saw, black: 12 to 26 % of these; the solve above took a
+cylinder sooner, flat being a way to ask for there ("Straight lines" below), and cuts to the largest whole rectangle) and keep its colour differently (the solve above in the
 camera's own RGB with the camera's matrices, the phone's in Rec. 2020 with the white balance applied). Which is the
 better picture where frames disagree (things at several distances, something that moved) was looked at on previews
 only, where the two fail differently, and is the owner's to judge; sharpness and noise at full size were not
@@ -342,6 +342,8 @@ phone would have, and two more pictures can then be asked for, each a file of it
 - **`server`**: the solve of "Panoramas", above (`own`, moved from `tonality-dev` into the library): its own
   matches, its seams cut around what moved and blended in bands ("The server's own seams", below), cut to the
   largest rectangle, in the camera's colour.
+- **`straight`**, a fourth since the same day ("Straight lines", below): that solve drawn flat where it would
+  be a cylinder, offered only where it would be another picture than `server`.
 
 **The limit was the editor's, and is lifted (2026-12-23, branch `full-size`).** `tonality_raw::linear_dng` opened a
 linear DNG whose longer side is over the graphics card's largest texture (16 384 pixels) averaged down by a whole
@@ -368,8 +370,10 @@ the phone's method holds at its most is about 0.3 GB + 7.1 bytes a frame pixel +
 own solve 1 GB + 6.7 a frame pixel + 42 a pixel of its picture before it is cut (six and three runs, within 0.15 GB
 and 0.6 GB); a sixth is added. The server's own picture is not known until it has solved, so what is offered takes
 it for the larger picture's size and a seventh more (15.0, 14.1 and 8.1 GB said for the three above; at full size
-29.1 GB said for the 44-frame package where 15.1 were taken, its own picture being two fifths smaller than the
-phone's larger one), and the merge asks again of the real one before it blends. A merge that needs more than the machine has free (`MemAvailable`) is
+that said 29.1 GB for the 44-frame package where 15.1 were taken, its own picture being a cylinder where the
+phone's is flat; a wide flat picture of the phone's is now taken for a cylinder's size, 17.9 GB said, and the flat
+size is `straight`'s, 29.1 said where 24.5 were taken: "Straight lines", below), and the merge asks again of the
+real one before it blends. A merge that needs more than the machine has free (`MemAvailable`) is
 refused with a sentence before it holds any of it, and nothing is written; a person is told, not stopped, where the
 estimate says it may not fit.
 
@@ -411,9 +415,76 @@ too (`pano::Canvas::cut`), before any frame is blended and from what the solve a
   by luminance alone: something that moved and is as bright as what is behind it is not seen to have moved.
 
 **Where the two still differ to the eye.** `server` is another picture, not the phone's made finer: its frames are
-matched and placed again (other framing, by a few pixels to a few tens), it is cut to a rectangle, and its seams
+matched and placed again (other framing, by a few pixels to a few tens), it was cut to a rectangle (it keeps
+all of its picture since `own-merge-whole`, below), and its seams
 are hidden by a blend across them in every band where the phone's are softened over a cell. Which of the two is
-the better picture is the owner's to judge by eye, on the three files a package gives.
+the better picture is the owner's to judge by eye, on the three files a package gives. The owner, 2026-12-23, of
+three captures merged both ways: "I prefer the server's implementation with the crop already done. I wonder if it
+keeps lines straight? If so, that's the clear winner for me."
+
+**Straight lines (2026-12-23, branches `own-straight-lines` and `straight-lines-option`).** A flat picture keeps
+every straight line straight and stretches toward its edges (by 1 / cos² of the angle from its middle: three times
+at 55°); a cylinder keeps verticals straight and bows the rest. `pano::layout` chooses flat under 100° each way;
+the phone's merge (`stitch`'s `shape`) is flat while every frame's corner is within 55° of the middle, across and
+up. Of the three captures the owner looked at, two were flat here and the widest, about 100° across, was a
+cylinder, flat from the phone. Drawn flat here too it is 22,464 × 11,736 in 62 s with 24.5 GB held and a file of
+581 MB, where the cylinder is 17,912 × 11,192 in 53 s with 15.1 GB and 460 MB (the canvas before the cut is 28,672
+× 17,280 against 20,864 × 12,160: what the tangent costs).
+
+`own-straight-lines` first made flat the rule wherever no frame reaches further than 55° from the middle. The
+owner, shown both and what each takes: "I much prefer flat, but the memory budget is quite significant. I would
+once again give the option to the user. Keep straight lines, more memory, more storage." So the rule is as it
+was (a cylinder from 100°), and flat is a way to ask for, `straight` (`ways::Way::Straight`, `own::Shape::straight`):
+
+- **Offered** where the phone decided a flat picture 90° or more across or up (`ways::wide_and_flat`, read from
+  its `merge.json`: the picture's edges on its plane, as angles). The solve measures a capture by its frames in
+  steps of 5° and only once it has solved, so the offer is made from a little under its 100°.
+- **Made** by the same solve, its layout told to be flat: only where the solve's own choice is not flat already
+  (else it writes nothing and says "This server's own merge of it keeps its lines straight already: the picture
+  would be the same."), and only while no solved frame reaches further than 57° from the middle (`pano::flat_reach`;
+  the phone's 55° and 2° for what the solve moves a frame by), past which a plane has no sensible picture.
+- **What each is said to need.** The cylinder's picture is smaller than the flat one's by the angle over the
+  tangent across, and by the cosine of the angle at its sides up and down (a flat picture's top and bottom rise
+  toward its sides): 0.52 for that capture, 0.51 measured. `server` is offered at that size and `straight` at the
+  flat one: 17.9 and 29.1 GB said where 15.1 and 24.5 were taken.
+- Of the six real captures, two are offered it: the widest, and a pair of ultra-wide frames 105° up and down
+  (3,008 × 4,208 flat where the cylinder is 2,408 × 3,088; both in under 10 s with 1.4 GB). The phone drew the
+  other four narrower than 90°, and this solve draws them flat by itself: the 17-frame one, asked for anyway
+  through `tonality-dev pano-package --way straight`, is refused in 3 s with the sentence above.
+
+**Flat is the rule (2026-12-23, branch `flat-by-default`).** The reading above had the owner's words the wrong
+way round. Asked whether the three branches should land although they "make flat the default", the owner: "I did
+choose flat as the default". So `server` is flat wherever no solved frame reaches further than 57° from the middle
+(`own::Lines::Straight`, the default of `own::Shape`; `pano::layout` itself still takes a cylinder from 100°, and
+`own::stitch` asks it for a flat picture), and the way to ask for is the other picture, `cylinder`
+(`ways::Way::Cylinder`, `own::Lines::Cylinder`): offered where `straight` was, made by leaving the layout to the
+solve, refused with a sentence where the solve is flat by itself or the frames reach too far for `server` to be
+flat. What each is said to need is turned about with them: 29.1 GB for `server` and 17.9 for `cylinder` on the
+widest capture, where 24.5 and 15.0 were taken. Nothing else of the section above changed: the sizes, the times
+and the two captures of six that are offered the choice are the same, by the other name.
+
+**Where the picture is whole (2026-12-23, branch `merge-crop`).** A panorama's frames rarely fill a rectangle,
+and `phone` and `larger` draw all of what the phone decided, black where no frame looked (26 % of the 44-frame
+capture's picture). The phone's merge cut nothing, and the owner chose that it stay so with a crop the editor can
+undo, here as well. The merge finds the largest rectangle every pixel of which a frame saw, as it draws
+(`stitch::whole`: for each row the height of seen pixels above each column, then the largest rectangle under those
+heights with a stack, the well-known method; a few bytes a column, one pass), and writes it as the DNG's
+`DefaultUserCrop`. Measured: 59 % of that picture (21,128 × 11,759 of 25,629 × 16,308) and 82 % of the 10-frame
+one, with no time added (21 s before and after). The largest rectangle, not the frames' bounding box cut at some
+share seen: any black inside the starting crop would be the first thing the eye lands on. The editor's part is in
+DESIGN.md, §15, "The crop a file asks for". This server's own merge cut its picture itself and wrote no tag,
+until the next paragraph.
+
+**The own merge, whole (2026-12-23, branch `own-merge-whole`).** The owner agreed that this server's own merge
+keep all of its picture too. It draws the whole canvas before anything is cut, so nothing more is held or
+computed; the cut only made a second copy, which is gone. What it costs is the file and what an editor opens: on
+a cylinder the canvas is 1.01 to 1.25 times the whole part (the widest capture: 509 MB where 460), but flat, the
+default since `flat-by-default`, the corners of a wide view stretch away from the frames and the canvas is 1.9
+times the whole part there (28,672 × 17,280 for 22,464 × 11,736; 717 MB where 581, the black rim compressing to
+little). Under 600 million pixels still, the layout's limit, which a wider flat capture would pass: such a
+picture is now made smaller instead of refused. With every merge saying where it is whole, a photo never edited
+is also drawn so where nobody opened it (a library's tile, an export): the routes tell the worker the edit is
+nobody's, and the worker, which has the file, adds its crop.
 
 **The merged file** is written as the phone writes its own (`stitch::editor::write`): half floats (rounded to the
 nearest, as the phone's writer does) in linear Rec. 2020 (D65), `ColorMatrix1` Rec. 2020's and the neutral 1, 1, 1,

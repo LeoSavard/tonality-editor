@@ -17,6 +17,47 @@ use tonality_engine::{Gpu, Ingest};
 
 const STOPPED: &str = "the merge was stopped";
 
+/// What `Lines::Cylinder` is refused with where the solve's own picture is flat: there is no cylinder to make.
+pub const CYLINDER_FLAT: &str = "This server's own merge of it is flat without being asked, its view narrow enough: on a cylinder it would save nothing.";
+
+/// The most pixels a stitch's picture has: what the editor opens (`stitch::Limits::EDITOR`).
+const MOST_PIXELS: usize = 600_000_000;
+
+/// How far past `pano::FLAT_REACH` a solved panorama may reach and still be drawn flat: a way is offered from
+/// where the phone said its frames looked, and the solve moves them by a degree or so.
+const FLAT_LEEWAY: f64 = 2.0;
+
+/// What becomes of a stitch's ragged rim, where no frame looked.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Rim {
+    /// Kept, and the file says where the picture is whole (the DNG's `DefaultUserCrop`, as the phone's merge
+    /// writes it: `stitch::whole`), so an editor opens it cropped to that and can show the rest. The owner,
+    /// 2026-12-23, of a crop that can be undone, for this merge too: "I agree with your suggestion".
+    #[default]
+    Kept,
+    /// Cut off for good: the picture is the largest rectangle every part of which a frame saw, as every stitch
+    /// was until then.
+    Cut,
+    /// Kept, and nothing said of it.
+    Unsaid,
+}
+
+/// Whether a wide panorama's straight lines stay straight.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Lines {
+    /// Flat, its straight lines straight, wherever no frame reaches further than `pano::FLAT_REACH` from the
+    /// middle: also where the solve by itself would take a cylinder (a capture over 100° across or up). The
+    /// owner, 2026-12-23: "I much prefer flat", and of this as the rule, "I did choose flat as the default".
+    /// Wider than that, what the solve takes.
+    #[default]
+    Straight,
+    /// What the solve takes by itself, a cylinder, where `Straight` would draw that capture flat: other lines
+    /// than verticals bow, for less memory and a smaller file (the owner, 2026-12-23: "I would once again give
+    /// the option to the user", `ways::Way::Cylinder`). Refused with a sentence where the picture would be the
+    /// one `Straight` makes.
+    Cylinder,
+}
+
 /// How a stitch is laid out, and how large it may be.
 #[derive(Clone, Debug)]
 pub struct Shape {
@@ -24,8 +65,7 @@ pub struct Shape {
     pub projection: Option<pano::Projection>,
     /// Of the frames' own scale.
     pub scale: f64,
-    /// Cut to the largest rectangle every part of which a frame saw.
-    pub crop: bool,
+    pub rim: Rim,
     /// The longest side the picture may have before it is cut, 0 for any (`crate::stitch::Limits`).
     pub max_edge: usize,
     /// The memory this machine can give, bytes: a picture that needs more (`ways::needs_own`) is made as large as
@@ -34,6 +74,8 @@ pub struct Shape {
     /// The seams cut around what moved between the frames (`pano::Canvas::cut`); without, each direction from
     /// the frame nearest it, as this solve's first version drew every picture: for comparing the two.
     pub cut: bool,
+    /// Not read when `projection` is given.
+    pub lines: Lines,
 }
 
 impl Default for Shape {
@@ -41,10 +83,11 @@ impl Default for Shape {
         Shape {
             projection: None,
             scale: 1.0,
-            crop: true,
+            rim: Rim::default(),
             max_edge: 0,
             memory: None,
             cut: true,
+            lines: Lines::default(),
         }
     }
 }
@@ -77,7 +120,11 @@ pub struct Stitched {
     pub rgb: Vec<f32>,
     /// The colour they are in: the middle frame's.
     pub color: tonality_color::camera::CameraColor,
+    /// Cut to where it is whole (`Rim::Cut`).
     pub cropped: bool,
+    /// Where the picture is whole, as its file says it (`Rim::Kept`): `[x0, y0, x1, y1]` in its pixels. `None`
+    /// where it is whole everywhere, or nothing is said.
+    pub whole: Option<[u32; 4]>,
     /// The picture before it was cut.
     pub canvas: (usize, usize),
     pub projection: pano::Projection,
@@ -239,18 +286,63 @@ pub fn stitch(
         ));
     }
     let sizes: Vec<(usize, usize)> = inputs.iter().map(|i| (i.w, i.h)).collect();
-    let layout =
-        |scale: f64| pano::layout(&sol, &sizes, shape.projection, scale, 600_000_000, false);
-    let mut lay = layout(shape.scale)?;
-    // The longer side at the scale asked for, which a layout's scale is said against below.
-    let whole_long = lay.w.max(lay.h) as f64 / shape.scale;
+    let projection = match shape.projection {
+        None => {
+            // What the solve takes by itself, found on a layout too small to be refused for its size.
+            let own = pano::layout(&sol, &sizes, None, 0.02, MOST_PIXELS, false)?.projection;
+            let reach = pano::flat_reach(&sol, &sizes);
+            let may_be_flat = reach < pano::FLAT_REACH + FLAT_LEEWAY;
+            match shape.lines {
+                Lines::Straight if own != pano::Projection::Rectilinear && may_be_flat => {
+                    say(format!(
+                        "flat, its lines kept straight, where the solve by itself takes {own:?}: its frames reach {reach:.1}° from the middle"
+                    ));
+                    Some(pano::Projection::Rectilinear)
+                }
+                Lines::Straight => None,
+                Lines::Cylinder if own == pano::Projection::Rectilinear => {
+                    return Err(CYLINDER_FLAT.into());
+                }
+                Lines::Cylinder if !may_be_flat => {
+                    return Err(format!(
+                        "This server's own merge of it is not flat as it is: its frames reach {reach:.0}° from its middle, and {:.0}° is the most a flat picture holds. The picture would be the same.",
+                        pano::FLAT_REACH
+                    ));
+                }
+                Lines::Cylinder => {
+                    say(format!(
+                        "{own:?}, as the solve takes by itself, where the picture could be flat: its frames reach {reach:.1}° from the middle"
+                    ));
+                    None
+                }
+            }
+        }
+        given => given,
+    };
+    let layout = |scale: f64| pano::layout(&sol, &sizes, projection, scale, MOST_PIXELS, false);
+    // A picture of more pixels than the editor opens is made smaller, not refused (a wide capture drawn flat is
+    // several times its frames): measured on a layout a quarter the scale, which draws nothing and rounds up.
+    let mut from = shape.scale;
+    let quarter = layout(shape.scale / 4.0)?;
+    let pixels = (quarter.w * quarter.h) as f64 * 16.0;
+    if pixels > MOST_PIXELS as f64 * 0.95 {
+        from *= (MOST_PIXELS as f64 * 0.95 / pixels).sqrt();
+        say(format!(
+            "at {from:.3} of the frames' scale: the picture would be {:.0} million pixels, and {} is the most",
+            pixels / 1e6,
+            MOST_PIXELS / 1_000_000
+        ));
+    }
+    let mut lay = layout(from)?;
+    // The longer side at the frames' own scale, which a layout's scale is said against below.
+    let whole_long = lay.w.max(lay.h) as f64 / from;
     if shape.max_edge > 0 {
         // The longer side the picture would have: the whole of it, or what the cut will leave, found on a small
         // layout of the same frames (which frame sees what is known before any is blended).
         let whole = lay.w.max(lay.h);
         let mut long = whole as f64;
-        if shape.crop {
-            let small = layout(shape.scale * (2000.0 / long).min(1.0))?;
+        if shape.rim == Rim::Cut {
+            let small = layout(from * (2000.0 / long).min(1.0))?;
             let (sw, sh) = (small.w, small.h);
             let (_, seen) = Canvas::new(&sol, &sizes, small).finish();
             let (x0, y0, x1, y1) = pano::largest_rectangle(&seen, sw, sh, 2);
@@ -258,10 +350,10 @@ pub fn stitch(
         }
         if long > shape.max_edge as f64 {
             // A little under, for what the small layout could not say to the pixel.
-            lay = layout(shape.scale * shape.max_edge as f64 / long * 0.997)?;
+            lay = layout(from * shape.max_edge as f64 / long * 0.997)?;
             say(format!(
                 "at {:.3} of the frames' scale: its longer side would be {long:.0} pixels, and {} is the most asked for",
-                lay.w.max(lay.h) as f64 / whole as f64 * shape.scale,
+                lay.w.max(lay.h) as f64 / whole as f64 * from,
                 shape.max_edge
             ));
         }
@@ -349,10 +441,14 @@ pub fn stitch(
     }
     step("Finishing", 0.0)?;
     let (img, seen) = canvas.finish();
-    let (mut x0, mut y0, mut x1, mut y1) = if shape.crop {
-        pano::largest_rectangle(&seen, lay.w, lay.h, 8)
-    } else {
-        (0, 0, lay.w, lay.h)
+    // Where every pixel was seen by a frame; and what is kept: that, or all of the picture.
+    let seen_in = match shape.rim {
+        Rim::Unsaid => None,
+        _ => Some(pano::largest_rectangle(&seen, lay.w, lay.h, 8)),
+    };
+    let (mut x0, mut y0, mut x1, mut y1) = match (shape.rim, seen_in) {
+        (Rim::Cut, Some(r)) => r,
+        _ => (0, 0, lay.w, lay.h),
     };
     if shape.max_edge > 0 {
         // The limit is kept to the pixel: what is over is taken off both ends alike.
@@ -364,14 +460,33 @@ pub fn stitch(
         trim(&mut y0, &mut y1);
     }
     let (w, h) = (x1 - x0, y1 - y0);
-    let rgb: Vec<f32> = (y0..y1)
-        .flat_map(|y| {
-            img[(y * lay.w + x0) * 3..(y * lay.w + x1) * 3]
-                .iter()
-                .copied()
+    // Said in the file, in the pixels kept: nothing where that is all of them, or none.
+    let whole = seen_in
+        .filter(|_| shape.rim == Rim::Kept)
+        .map(|(a0, b0, a1, b1)| {
+            (
+                a0.clamp(x0, x1) - x0,
+                b0.clamp(y0, y1) - y0,
+                a1.clamp(x0, x1) - x0,
+                b1.clamp(y0, y1) - y0,
+            )
         })
-        .collect();
-    drop(img);
+        .filter(|&(a0, b0, a1, b1)| a0 < a1 && b0 < b1 && (a0, b0, a1, b1) != (0, 0, w, h))
+        .map(|(a0, b0, a1, b1)| [a0 as u32, b0 as u32, a1 as u32, b1 as u32]);
+    // All of the picture is the picture as it stands: no second copy of it is held.
+    let rgb: Vec<f32> = if (w, h) == (lay.w, lay.h) {
+        img
+    } else {
+        let cut = (y0..y1)
+            .flat_map(|y| {
+                img[(y * lay.w + x0) * 3..(y * lay.w + x1) * 3]
+                    .iter()
+                    .copied()
+            })
+            .collect();
+        drop(img);
+        cut
+    };
     step("Writing", 0.0)?;
     let ri = &frames.infos[sol.reference];
     let limit = sol
@@ -403,6 +518,7 @@ pub fn stitch(
                 .taken
                 .as_ref()
                 .map(|(date, offset)| (date.as_str(), Some(offset.as_str()))),
+            default_user_crop: whole,
             ..Default::default()
         },
     )
@@ -411,7 +527,11 @@ pub fn stitch(
         "{} × {}{} → {} ({:.0} MB) in {:.0} s",
         w,
         h,
-        if shape.crop { " cropped" } else { "" },
+        match (shape.rim, whole) {
+            (Rim::Cut, _) => " cropped".to_string(),
+            (_, Some([a0, b0, a1, b1])) => format!(", whole in {} × {}", a1 - a0, b1 - b0),
+            _ => String::new(),
+        },
         out.display(),
         std::fs::metadata(out).map_or(0, |m| m.len()) as f64 / 1e6,
         t0.elapsed().as_secs_f64()
@@ -421,7 +541,8 @@ pub fn stitch(
         height: h,
         rgb,
         color: middle.color.clone(),
-        cropped: shape.crop,
+        cropped: shape.rim == Rim::Cut,
+        whole,
         canvas: (lay.w, lay.h),
         projection: lay.projection,
     })

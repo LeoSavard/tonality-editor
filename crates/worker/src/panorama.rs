@@ -62,8 +62,9 @@ pub fn merge_package(
     // `Way::Phone`: the phone's own method, written again in Rust (`tonality_merge::stitch`, PEER S-44): a package the
     // phone merged (its `merge.json`) is drawn as the phone decided; one it hasn't, by the same method, as large as
     // `LIMITS` allow. `Way::Larger`: what the phone decided, drawn at the frames' own scale. `Way::Server`: this
-    // server's own solve (PEER S-45). One that needs more memory than is free now is refused with a sentence
-    // before a frame is developed.
+    // server's own solve (PEER S-45), flat wherever the phone's picture is. `Way::Cylinder`: that solve on a
+    // cylinder where it is drawn flat (PEER S-53). One that needs more memory than is free now is refused with a
+    // sentence before a frame is developed.
     ways::merge_package(
         &kit.gpu,
         &kit.ingest,
@@ -600,7 +601,7 @@ mod tests {
                 .all(|w| w["fits"] == true)
         );
         assert!(offered(&tmp.path().join("nothing"), &LIMITS, None).is_err());
-        assert_eq!(way_names(), ["phone", "larger", "server"]);
+        assert_eq!(way_names(), ["phone", "larger", "server", "cylinder"]);
     }
 
     /// A folder with no record, a DNG out that is there already or not a `.dng`, a relative path: refused.

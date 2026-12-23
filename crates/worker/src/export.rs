@@ -49,6 +49,10 @@ pub struct RenderRequest {
     /// The asset key, for the masks made from the photo's proxy.
     #[serde(default)]
     pub key: String,
+    /// The photo was never edited, and `edit` is nobody's choice: it is drawn as the editor opens it where its
+    /// file asks for a crop (`Rendering::starting`). An export made without the photo ever being opened.
+    #[serde(default)]
+    pub unedited: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -157,6 +161,9 @@ pub struct Rendering {
     pub lens_flip: i32,
     /// How much the camera brightened its own picture, in stops, where the file says (`RawInfo::exposure_intent`).
     pub exposure_intent: Option<f64>,
+    /// The crop the file asks an editor to start with (`RawInfo::user_crop`: where a merged panorama's picture is
+    /// whole).
+    pub user_crop: Option<tonality_raw::UserCrop>,
 }
 
 impl Rendering {
@@ -170,6 +177,7 @@ impl Rendering {
             sensor_aspect: if h > 0 { w as f64 / h as f64 } else { 1.5 },
             lens_flip: info.orientation_flip,
             exposure_intent: info.exposure_intent,
+            user_crop: info.user_crop,
         }
     }
 
@@ -182,12 +190,14 @@ impl Rendering {
             sensor_aspect: 1.5,
             lens_flip: 0,
             exposure_intent: None,
+            user_crop: None,
         }
     }
 
     /// The edit a photo never edited opens with in the editor (`edit-session.svelte.ts`, `begin`): the defaults,
-    /// with the lens correction this rendering's file (or lensfun) provides at full strength, and the exposure the
-    /// camera intended (Fujifilm's DR200 and DR400), to the hundredth of a stop as the editor shows it.
+    /// with the lens correction this rendering's file (or lensfun) provides at full strength, the exposure the
+    /// camera intended (Fujifilm's DR200 and DR400), to the hundredth of a stop as the editor shows it, and the
+    /// crop the file asks for (a merged panorama's, to where its picture is whole).
     pub fn unedited(&self) -> EditParams {
         let mut edit = EditParams::default();
         if let Some(profile) = &self.lens {
@@ -199,7 +209,38 @@ impl Rendering {
         if let Some(ev) = self.exposure_intent.filter(|ev| *ev != 0.0) {
             edit.exposure.ev = (ev * 100.0).round() / 100.0;
         }
+        edit.geometry = self.file_geometry();
         edit
+    }
+
+    /// The crop this rendering's file asks an editor to start with, as a geometry: nothing turned or straightened.
+    fn file_geometry(&self) -> Option<tonality_color::geometry::Geometry> {
+        let c = self.user_crop?;
+        Some(tonality_color::geometry::Geometry {
+            crop: tonality_color::geometry::Crop {
+                left: c.left,
+                top: c.top,
+                right: c.right,
+                bottom: c.bottom,
+            },
+            ..Default::default()
+        })
+    }
+
+    /// For a photo never edited (`unedited`), drawn without being opened (a library's tile, an export of it):
+    /// `edit` with the crop its file asks for, where it asks for one and `edit` has no geometry; `None` where
+    /// there is nothing to add. The crop alone, of what `unedited` gives: a tile without the black rim of a
+    /// merged panorama (the owner, 2026-12-23). The lens correction and the camera's exposure stay the editor's
+    /// to show and save (DESIGN.md §15).
+    pub fn starting(&self, edit: &EditParams, unedited: bool) -> Option<EditParams> {
+        if !unedited || edit.geometry.is_some() {
+            return None;
+        }
+        let geometry = self.file_geometry()?;
+        Some(EditParams {
+            geometry: Some(geometry),
+            ..edit.clone()
+        })
     }
 
     pub fn pack(&self, edit: &EditParams, display: DisplaySpace) -> Packed {
@@ -975,6 +1016,15 @@ pub fn render_within(
     stage(tx, "decode", 0.02);
     stage(tx, "demosaic", 0.15);
     let source = full_source_within(kit, &req.path, req.edit.camera_tone_map(), edge)?;
+    // A photo never edited is exported as the editor opens it, where its file asks for a crop.
+    let started = source
+        .rendering
+        .starting(&req.edit, req.unedited)
+        .map(|edit| RenderRequest {
+            edit,
+            ..req.clone()
+        });
+    let req = started.as_ref().unwrap_or(req);
     let coded = match &source.full {
         Some(full) => in_tiles(kit, req, masks, depth, &source, full, tile, tx)?,
         None => whole(kit, req, masks, depth, source, tx)?,

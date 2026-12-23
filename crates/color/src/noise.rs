@@ -150,26 +150,43 @@ pub fn fit(bins: &[Bin]) -> Option<NoiseModel> {
     })
 }
 
-/// The generalized Anscombe transform for `model`: unit-variance noise at every level.
-pub fn forward(model: &NoiseModel, y: f32) -> f32 {
+/// The gain the transform is given, and its variance at no light, ⅜·a² + b.
+fn floor_of(model: &NoiseModel) -> (f32, f32) {
     let a = model.gain.max(1e-12);
-    let s2 = model.read / (a * a);
-    2.0 * (y / a + 0.375 + s2).max(0.0).sqrt()
+    (a, 0.375 * a * a + model.read.max(0.0))
+}
+
+/// The generalized Anscombe transform for `model`, less its value at no light: unit-variance noise at every
+/// level. Its own form, 2·√(y/a + ⅜ + b/a²), adds b/a² to every level, which for noise that hardly grows with the
+/// light (a near 0, b not) leaves a 32-bit float nothing for the picture; this is the same transform moved by a
+/// constant, (2/a)·(√(a·y + z) − √z) with z = ⅜·a² + b, written so that it holds there, where it is y / √b.
+/// `detail/to_opponent.wgsl` is the same arithmetic.
+pub fn forward(model: &NoiseModel, y: f32) -> f32 {
+    let (a, zero) = floor_of(model);
+    // Under no light by more than the noise's own floor (a level only noise gives): where the papers' form ends.
+    let under = a * y + zero;
+    if under <= 0.0 {
+        return -2.0 * zero.sqrt() / a;
+    }
+    2.0 * y / (under.sqrt() + zero.sqrt())
 }
 
 /// Mäkitalo and Foi's closed-form approximation of the exact unbiased inverse, for `forward`'s output after
-/// denoising. Below D = 1 the expansion's negative powers run away, and the algebraic inverse (which is
-/// already near zero there) takes over; both are clamped at zero light.
-pub fn inverse(model: &NoiseModel, d: f32) -> f32 {
-    let a = model.gain.max(1e-12);
-    let s2 = model.read / (a * a);
-    let x = if d >= 1.0 {
+/// denoising. With D = t + 2·√z / a, the transform as they write it, their a·(¼D² + ¼√(3/2)/D − 11/8/D² +
+/// ⅝√(3/2)/D³ − ⅛ − b/a²) is t·(¼·a·t + √z) + a·(¼ + …), its large terms cancelled on paper. Below D = 1 the
+/// expansion's negative powers run away, and the algebraic inverse (which is already near zero there) takes
+/// over; both are clamped at zero light. `detail/from_opponent.wgsl` is the same arithmetic.
+pub fn inverse(model: &NoiseModel, t: f32) -> f32 {
+    let (a, zero) = floor_of(model);
+    let sz = zero.sqrt();
+    let mut y = t * (0.25 * a * t + sz);
+    let ad = a * t + 2.0 * sz;
+    if ad >= a {
+        let q = a / ad;
         let r = 1.224_744_9; // √(3/2)
-        0.25 * d * d + 0.25 * r / d - 1.375 / (d * d) + 0.625 * r / (d * d * d) - 0.125 - s2
-    } else {
-        0.25 * d * d - 0.375 - s2
-    };
-    a * x.max(0.0)
+        y += a * (0.25 + q * (0.25 * r + q * (-1.375 + q * 0.625 * r)));
+    }
+    y.max(0.0)
 }
 
 /// Poisson-Gaussian noise with `model`'s statistics, for tests and `tonality-dev denoise-truth`: shot noise
@@ -269,6 +286,81 @@ mod tests {
             "read {}",
             model.read
         );
+    }
+
+    /// The transform is the generalized Anscombe transform less its value at no light, and its inverse Mäkitalo
+    /// and Foi's, as their papers write them: held here to those forms in double precision, for sensors' models.
+    #[test]
+    fn the_transform_is_the_papers_moved_by_a_constant() {
+        for (gain, read) in [
+            (1e-3f32, 4e-6f32),
+            (4e-4, 2.5e-6),
+            (5e-3, 0.0),
+            (2e-5, 1e-7),
+        ] {
+            let m = NoiseModel { gain, read };
+            let (a, b) = (gain as f64, read as f64);
+            let paper = |y: f64| 2.0 * (y / a + 0.375 + b / (a * a)).sqrt();
+            for &y in &[0.0f32, 1e-4, 0.003, 0.05, 0.4, 1.0, 4.0] {
+                let t = forward(&m, y) as f64;
+                let want = paper(y as f64) - paper(0.0);
+                assert!(
+                    (t - want).abs() <= 2e-5 * want + 1e-5,
+                    "{m:?} at {y}: {t} for {want}"
+                );
+                // The inverse of the papers' value, D.
+                let d = paper(y as f64);
+                let r = 1.5f64.sqrt();
+                let x = if d >= 1.0 {
+                    0.25 * d * d + 0.25 * r / d - 1.375 / (d * d) + 0.625 * r / (d * d * d)
+                        - 0.125
+                        - b / (a * a)
+                } else {
+                    0.25 * d * d - 0.375 - b / (a * a)
+                };
+                let want = (a * x).max(0.0);
+                let back = inverse(&m, want_t(d, paper(0.0))) as f64;
+                assert!(
+                    (back - want).abs() <= 2e-5 * want + 1e-7,
+                    "{m:?} at {y}: {back} comes back for {want}"
+                );
+            }
+        }
+        fn want_t(d: f64, zero: f64) -> f32 {
+            (d - zero) as f32
+        }
+    }
+
+    /// Noise that does not grow with the light (a picture already developed, or merged from many: the fit gives no
+    /// gain, or next to none) keeps its picture through the transform and back. The papers' form adds read / gain²
+    /// to every level, 10¹⁹ here, and a 32-bit float then holds none of the picture: it came back black.
+    #[test]
+    fn noise_that_does_not_grow_with_the_light_keeps_its_picture() {
+        for gain in [0.0f32, 1e-20, 1e-9, 1e-7] {
+            let m = NoiseModel {
+                gain,
+                read: 8.65e-6,
+            };
+            let sigma = m.read.sqrt();
+            let mut last = -1.0;
+            for &y in &[0.0f32, 1e-4, 0.003, 0.05, 0.3, 1.0, 4.0] {
+                let t = forward(&m, y);
+                assert!(t > last, "{m:?}: {t} at {y} after {last}");
+                last = t;
+                // A Gaussian's: the level over its noise, but for what little the gain adds.
+                assert!(
+                    (t - y / sigma).abs() <= 0.02 * (y / sigma),
+                    "{m:?} at {y}: {t}"
+                );
+                let back = inverse(&m, t);
+                assert!((back - y).abs() <= 1e-5 * y + 1e-7, "{m:?} at {y}: {back}");
+            }
+            // A step of a noise's size is a step of one, at any level.
+            for &y in &[0.01f32, 0.3, 0.9] {
+                let step = forward(&m, y + sigma) - forward(&m, y);
+                assert!((step - 1.0).abs() < 0.02, "{m:?} at {y}: {step}");
+            }
+        }
     }
 
     /// The transform makes the noise unit-variance at every level, and the inverse brings the mean back

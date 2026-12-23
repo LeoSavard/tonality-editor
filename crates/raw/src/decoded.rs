@@ -622,6 +622,7 @@ pub fn info(exif: &Exif) -> RawInfo {
         source_space: Some(exif.space),
         crop: None,
         camera_tone_map: false,
+        user_crop: None,
     }
 }
 

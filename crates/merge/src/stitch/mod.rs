@@ -41,6 +41,7 @@ pub mod render;
 pub mod rotation;
 pub mod seams;
 pub mod steady;
+pub mod whole;
 
 use crate::{burst, package};
 use frame::Frame;

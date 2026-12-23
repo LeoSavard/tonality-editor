@@ -125,8 +125,9 @@ pub const INGEST_GENERATION: u32 = 8;
 /// 4 the camera's exposure intent (Fujifilm's dynamic-range modes, `tonality_raw::intent`). 5 tells a RAW from a
 /// developed image by its content, not its name: a NEF first seen as `IMG_3888.jpeg` was cached as a developed
 /// image with no white balance, and every later name of the same bytes was developed green from it. 6 says whether
-/// the file carries its own tone map (`RawInfo::camera_tone_map`), which the editor offers to turn off.
-pub const META_REVISION: u32 = 6;
+/// the file carries its own tone map (`RawInfo::camera_tone_map`), which the editor offers to turn off. 7 the crop
+/// a linear DNG asks an editor to start with (`RawInfo::user_crop`: where a merged panorama's picture is whole).
+pub const META_REVISION: u32 = 7;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1100,6 +1101,10 @@ pub struct PreviewRequest {
     /// A soft proof over the picture, as the browser's develop applies it after the look.
     #[serde(default)]
     pub proof: Option<ProofTable>,
+    /// The photo was never edited, and `edit` is nobody's choice: it is drawn as the editor opens it where its
+    /// file asks for a crop (`export::Rendering::starting`). A library's tile.
+    #[serde(default)]
+    pub unedited: bool,
 }
 
 /// A soft proof (module `proof`) as the api composes it for an editor without WebGPU (`proof::for_worker`): the table
@@ -1293,7 +1298,7 @@ fn preview_jpeg(
     Ok((export::jpeg_bytes(&img, 88, req.color_space)?, histogram))
 }
 
-async fn preview(State(w): State<Arc<Worker>>, Json(req): Json<PreviewRequest>) -> Response {
+async fn preview(State(w): State<Arc<Worker>>, Json(mut req): Json<PreviewRequest>) -> Response {
     if let Some(refused) = needs::refuse(&req.edit) {
         return refused;
     }
@@ -1308,6 +1313,14 @@ async fn preview(State(w): State<Arc<Worker>>, Json(req): Json<PreviewRequest>) 
         .lock()
         .unwrap()
         .insert(req.key.clone(), req.path.clone());
+    let rendering = match w.cached_meta(&req.key).await {
+        Ok(m) => export::Rendering::of(&m.info),
+        Err(e) => return internal(e),
+    };
+    // A photo never edited is drawn as the editor opens it, where its file asks for a crop.
+    if let Some(started) = rendering.starting(&req.edit, req.unedited) {
+        req.edit = started;
+    }
     let mut edge = req.long_edge.unwrap_or(1600).clamp(256, 4096);
     // A crop keeps part of the proxy: develop a larger one so what is kept still fills the screen. Rounded up
     // to a few sizes, since each new size is a decode of its own.
@@ -1328,10 +1341,6 @@ async fn preview(State(w): State<Arc<Worker>>, Json(req): Json<PreviewRequest>) 
     };
     // Zooming in or cropping asks for a larger proxy next: the photo's session makes it without the file.
     w.warm_session(req.key.clone(), req.path.clone(), tone_map);
-    let rendering = match w.cached_meta(&req.key).await {
-        Ok(m) => export::Rendering::of(&m.info),
-        Err(e) => return internal(e),
-    };
     let masks = w.mask_images(&req.key, &req.edit).await;
     let depth = w.depth_map(&req.key, &req.edit).await;
     // Focus peaking reads the focus mask made with this proxy.
@@ -4009,6 +4018,7 @@ mod tests {
             long_edge: Some(1024),
             sidecar: serde_json::json!({}),
             key: String::new(),
+            unedited: false,
         };
         let outbox = dir.join("outbox-photo");
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
@@ -5934,6 +5944,18 @@ mod tests {
     /// A linear DNG `w × h` (before `orientation`) of what a seam, a filter's margin or a map out of place would
     /// show in: smooth light, a fine wave, hard edges and a little noise.
     fn textured_dng(dir: &std::path::Path, w: u32, h: u32, orientation: u16) -> PathBuf {
+        textured_dng_with(dir, w, h, orientation, false)
+    }
+
+    /// `textured_dng`, with noise that grows with the light as a sensor's does, or, `flat`, the same at every level
+    /// (a picture developed already, or merged from many): that one measures with no gain.
+    fn textured_dng_with(
+        dir: &std::path::Path,
+        w: u32,
+        h: u32,
+        orientation: u16,
+        flat: bool,
+    ) -> PathBuf {
         let rgb: Vec<f32> = (0..w * h)
             .flat_map(|i| {
                 let (x, y) = ((i % w) as f32, (i / w) as f32);
@@ -5944,17 +5966,14 @@ mod tests {
                 } else {
                     0.55
                 };
-                // Noise that grows with the light, as a sensor's does: one whose noise is the same at every level
-                // measures as having no gain, which the noise reduction's transform does not survive
-                // (docs/HANDOFF.md).
                 let noise = ((i.wrapping_mul(2_654_435_761) >> 12) % 1000) as f32 / 1000.0 - 0.5;
                 let clean = (0.04 + 0.5 * u * u + 0.2 * v) * bars * (0.8 + 0.25 * wave);
-                let light = clean + 0.04 * noise * clean.sqrt();
+                let light = clean + noise * if flat { 0.01 } else { 0.04 * clean.sqrt() };
                 [light, light * (0.7 + 0.3 * v), light * (1.1 - 0.4 * u)]
             })
             .collect();
         let color = tonality_color::camera::SourceSpace::Srgb.camera_color();
-        let path = dir.join(format!("textured-{w}x{h}-{orientation}.dng"));
+        let path = dir.join(format!("textured-{w}x{h}-{orientation}-{flat}.dng"));
         tonality_raw::dng_write::write(
             &path,
             w,
@@ -5982,6 +6001,19 @@ mod tests {
         photo: &std::path::Path,
         edit: &tonality_color::EditParams,
         long_edge: Option<u32>,
+        limits: (u32, u32),
+    ) -> (u32, u32, Vec<u16>) {
+        tiff_export_of(kit, dir, photo, edit, false, long_edge, limits)
+    }
+
+    /// `tiff_export`, `unedited` saying whether the photo was never edited (`RenderRequest::unedited`).
+    fn tiff_export_of(
+        kit: &export::Kit,
+        dir: &std::path::Path,
+        photo: &std::path::Path,
+        edit: &tonality_color::EditParams,
+        unedited: bool,
+        long_edge: Option<u32>,
         (edge, tile): (u32, u32),
     ) -> (u32, u32, Vec<u16>) {
         let req = export::RenderRequest {
@@ -5995,6 +6027,7 @@ mod tests {
             long_edge,
             sidecar: serde_json::json!({}),
             key: String::new(),
+            unedited,
         };
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
         let export::Progress::Done { width, height, .. } =
@@ -6224,6 +6257,154 @@ mod tests {
         }
     }
 
+    /// A picture whose noise is the same at every level measures with no gain (`tonality_color::noise::fit`), and
+    /// is still the picture with its noise reduced: the transform the noise reduction runs under holds there
+    /// (`detail/to_opponent.wgsl`). It came out black, the luminance slider alone or the colour one.
+    #[tokio::test]
+    async fn noise_reduction_keeps_a_picture_whose_noise_does_not_grow_with_the_light() {
+        let tmp = tempfile::tempdir().unwrap();
+        let _turn = GPU_TURN.lock().await;
+        let w = Worker::new(tmp.path().join("cache")).unwrap();
+        let Some(kit) = w.gpu.clone() else {
+            return eprintln!("skipping: no GPU");
+        };
+        let edge = kit.gpu.device.limits().max_texture_dimension_2d;
+        let photo = textured_dng_with(tmp.path(), 2200, 1400, 6, true);
+        let held = Held::open(&kit, &photo, true, edge).unwrap();
+        let (model, _) = held.noise.model.expect("a model is measured");
+        eprintln!("measured {model:?}");
+        assert!(model.gain < 1e-7 && model.read > 1e-6, "{model:?}");
+        let plain = tonality_color::EditParams::default();
+        let dir = tmp.path().join("out");
+        let (_, _, before) = tiff_export(&kit, &dir, &photo, &plain, None, (edge, export::TILE));
+        for detail in [
+            serde_json::json!({ "denoiseLuminance": 30 }),
+            serde_json::json!({ "denoiseChroma": 20 }),
+            serde_json::json!({ "denoiseLuminance": 60, "denoiseChroma": 40 }),
+        ] {
+            let mut edit = plain.clone();
+            edit.detail = serde_json::from_value(detail.clone()).unwrap();
+            let (_, _, after) = tiff_export(&kit, &dir, &photo, &edit, None, (edge, export::TILE));
+            let (worst, mean) = apart(&before, &after);
+            eprintln!("{detail}: {worst:.4} from the picture at most, {mean:.5} on average");
+            assert!(
+                mean > 1e-5 && mean < 0.01 && worst < 0.2,
+                "{detail}: {worst}, {mean}"
+            );
+        }
+    }
+
+    /// A file that says where its picture is whole (a merged panorama's, as DNG's `DefaultUserCrop`) is read with
+    /// that crop turned upright, the edit a photo never edited opens with crops to it, and the export of that edit
+    /// is that part of the whole picture's export, pixel for pixel: nothing was cut from the file, and the crop
+    /// lies where the stored pixels are once the picture is turned.
+    #[tokio::test]
+    async fn a_file_that_says_where_it_is_whole_starts_cropped_to_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let _turn = GPU_TURN.lock().await;
+        let w = Worker::new(tmp.path().join("cache")).unwrap();
+        let Some(kit) = w.gpu.clone() else {
+            return eprintln!("skipping: no GPU");
+        };
+        let edge = kit.gpu.device.limits().max_texture_dimension_2d;
+        // Stored 600 × 400 and shown a quarter turn clockwise; whole but for its stored left tenth and top tenth.
+        let (sw, sh) = (600u32, 400u32);
+        let rgb: Vec<f32> = (0..sw * sh)
+            .flat_map(|i| {
+                let (x, y) = ((i % sw) as f32, (i / sw) as f32);
+                let light = 0.05 + 0.6 * (x / sw as f32) + 0.1 * (0.5 + 0.5 * (y * 0.2).sin());
+                [light, light * (0.5 + 0.5 * y / sh as f32), light * 0.8]
+            })
+            .collect();
+        let color = tonality_color::camera::SourceSpace::Srgb.camera_color();
+        let photo = tmp.path().join("whole.dng");
+        tonality_raw::dng_write::write_with(
+            &photo,
+            sw,
+            sh,
+            &rgb,
+            &tonality_raw::dng_write::DngMeta {
+                make: "Test",
+                model: "Whole",
+                software: "test",
+                color: &color,
+                orientation: 6,
+                noise: None,
+                linear_response_limit: Some(1.0),
+            },
+            &tonality_raw::dng_write::DngNotes {
+                default_user_crop: Some([60, 40, 600, 400]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let info = tonality_raw::linear_dng::info(&photo, &Default::default()).unwrap();
+        assert_eq!((info.width, info.height), (400, 600));
+        // Upright, the stored left is the top and the stored top the right.
+        let crop = info.user_crop.expect("the file's crop is read");
+        assert_eq!(
+            crop,
+            tonality_raw::UserCrop {
+                left: 0.0,
+                top: 0.1,
+                right: 0.9,
+                bottom: 1.0
+            }
+        );
+        let unedited = export::Rendering::of(&info).unedited();
+        let g = unedited.geometry.as_ref().expect("it starts cropped");
+        assert_eq!(
+            (g.crop.left, g.crop.top, g.crop.right, g.crop.bottom),
+            (0.0, 0.1, 0.9, 1.0)
+        );
+        assert!(g.rotate == 0 && !g.flip && g.angle == 0.0);
+        let dir = tmp.path().join("out");
+        let plain = tonality_color::EditParams::default();
+        let (ww, wh, whole) = tiff_export(&kit, &dir, &photo, &plain, None, (edge, export::TILE));
+        assert_eq!((ww, wh), (400, 600));
+        let (cw, ch, cropped) =
+            tiff_export(&kit, &dir, &photo, &unedited, None, (edge, export::TILE));
+        assert_eq!((cw, ch), (360, 540));
+        let part: Vec<u16> = (60..600usize)
+            .flat_map(|y| {
+                let row = &whole[y * 400 * 3..(y + 1) * 400 * 3];
+                row[..360 * 3].to_vec()
+            })
+            .collect();
+        let (worst, mean) = apart(&part, &cropped);
+        eprintln!(
+            "the crop against that part of the whole: {worst:.5} at most, {mean:.6} on average"
+        );
+        assert!(worst < 2e-3, "{worst}, {mean}");
+        // And all of the picture, said outright, is the whole picture: what the crop tool's Reset saves.
+        let mut reset = unedited.clone();
+        reset.geometry = Some(Default::default());
+        let (rw, rh, all) = tiff_export(&kit, &dir, &photo, &reset, None, (edge, export::TILE));
+        assert_eq!((rw, rh), (400, 600));
+        assert_eq!(apart(&whole, &all).0, 0.0);
+        // Never opened: a tile or an export of the default edit, said to be nobody's, is the cropped picture; of
+        // one that says all of the picture outright, all of it.
+        assert!(tonality_raw::linear_dng::asks_for_a_crop(&photo));
+        let rendering = export::Rendering::of(&info);
+        assert_eq!(
+            rendering.starting(&plain, true).and_then(|e| e.geometry),
+            unedited.geometry
+        );
+        assert!(rendering.starting(&plain, false).is_none());
+        assert!(rendering.starting(&reset, true).is_none());
+        let limits = (edge, export::TILE);
+        let (nw, nh, never) = tiff_export_of(&kit, &dir, &photo, &plain, true, None, limits);
+        assert_eq!((nw, nh), (360, 540));
+        let just_cropped = tonality_color::EditParams {
+            geometry: unedited.geometry.clone(),
+            ..Default::default()
+        };
+        let (_, _, same) = tiff_export(&kit, &dir, &photo, &just_cropped, None, limits);
+        assert_eq!(apart(&never, &same).0, 0.0);
+        let (aw, ah, _) = tiff_export_of(&kit, &dir, &photo, &reset, true, None, limits);
+        assert_eq!((aw, ah), (400, 600));
+    }
+
     /// A spot too large for a texture to hold what it reads at the picture's own size is taken from the picture
     /// averaged down, and only its disc: the picture is close to the whole's on average, a little softer inside
     /// the spot, and outside it the file's own pixels.
@@ -6413,6 +6594,7 @@ mod tests {
                 long_edge,
                 sidecar: serde_json::json!({}),
                 key: String::new(),
+                unedited: false,
             };
             let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
             let t = std::time::Instant::now();

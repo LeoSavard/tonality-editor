@@ -319,6 +319,8 @@ pub async fn create(
         Err(e) => return (StatusCode::NOT_FOUND, format!("{e}")).into_response(),
     };
     let etag = tonality_xmp::etag_of(&edit);
+    // Never edited: the default edit, and not a virtual copy's (`run`).
+    let unedited = copy.is_none() && etag == tonality_xmp::etag_of(&EditParams::default());
     let copy_name = copy
         .as_deref()
         .and_then(|id| doc.history().copy(id).map(|c| c.name.clone()));
@@ -377,7 +379,10 @@ pub async fn create(
     let (app2, job2, name2) = (app.clone(), job.clone(), file_name.clone());
     // As whoever started it: a module may act for them once it is rendered (module `immich`: their library).
     crate::person::spawn(async move {
-        let outcome = run(&app2, &job2, &rec, &req, edit, version, &name2, already).await;
+        let outcome = run(
+            &app2, &job2, &rec, &req, edit, unedited, version, &name2, already,
+        )
+        .await;
         app2.jobs.numbering.lock().unwrap().remove(&req.asset_key);
         if let Err(e) = outcome {
             tracing::error!("export {}: {e:#}", job2.id);
@@ -401,6 +406,7 @@ async fn run(
     rec: &AssetRecord,
     req: &ExportRequest,
     edit: EditParams,
+    unedited: bool,
     version: u64,
     file_name: &str,
     recorded: Option<Value>,
@@ -412,10 +418,12 @@ async fn run(
         "editEtag": req.edit_etag,
         "edit": edit,
     });
+    // `unedited`: a photo never edited is exported as the editor opens it where its file asks for a crop, which
+    // the worker, having the file, sees to (`tonality_worker::export::Rendering::starting`).
     let body = json!({
         "jobId": job.id, "path": rec.path, "fileName": file_name, "edit": edit, "format": req.format,
         "colorSpace": req.color_space, "quality": req.quality, "longEdge": req.long_edge, "sidecar": sidecar,
-        "key": req.asset_key,
+        "key": req.asset_key, "unedited": unedited,
     });
     let resp = app
         .http

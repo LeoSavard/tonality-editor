@@ -48,7 +48,7 @@ grant, behind the token as everything under the prefix.
 | POST | `/api/device/library/folders/{root}/open` `{ path }` | `/api/folders/{root}/open`: `{ key }`, and the photo joins Recent |
 | GET | `/api/device/library/folders/{root}/thumb?path=&longEdge=` | `/api/folders/{root}/thumb`: a photo found by browsing as a tile (at most 256), without opening it |
 | GET | `/api/device/library/recent` | `/api/recent` |
-| GET | `/api/device/library/assets/{key}/meta` | `/api/assets/{key}/meta`, with `render`: the route below |
+| GET | `/api/device/library/assets/{key}/meta` | `/api/assets/{key}/meta`, with `render`: the route below. `info.userCrop` (`{ left, top, right, bottom }`, shares of the upright picture) where the file asks for a crop to start with (a merged panorama's: where its picture is whole; PEER.md S-52), absent otherwise: a photo never edited opens cropped to it, and its `…/thumb` is drawn so |
 | GET | `/api/device/library/assets/{key}/render` | none (the browser works it out itself): what the edit takes to render beyond the proxy, below |
 | GET | `/api/device/library/assets/{key}/camera-profile` | none: the camera profile the photo's file carries, below; `404` where it carries none |
 | GET | `/api/device/library/assets/{key}/original` | none: the photo's file as it is on disk, with ranges (below) |
@@ -335,7 +335,7 @@ in the editor are already there.
 | Method | Path | Purpose |
 |---|---|---|
 | POST | `/api/device/pair` | A pairing code for a token (above) |
-| GET | `/api/device/capabilities` | This server's modules, models and limits, so the app offers only what it can do; `panoramas` (`{ receive: true, merge, ways }`, or `null` without module `video`) says a panorama's package is taken through `/api/device/push`, whether this server merges it (`merge`: its worker's `panoramaMerge`) and the ways it can (`ways`: `["phone", "larger", "server"]`, "Panoramas" below; `[]` where it merges none; `contract/server/capabilities-panoramas.json`); `events` (`{ path, kinds, resume }`, or `null` without module `video-editor`) names the event stream; `masks` (`{ assets: true }`, or `null` without module `masks`) says the routes below give a photo's masks; `limits` (`{ upload, device, keepDays }`, bytes and days) bound the uploads |
+| GET | `/api/device/capabilities` | This server's modules, models and limits, so the app offers only what it can do; `panoramas` (`{ receive: true, merge, ways }`, or `null` without module `video`) says a panorama's package is taken through `/api/device/push`, whether this server merges it (`merge`: its worker's `panoramaMerge`) and the ways it can (`ways`: `["phone", "larger", "server", "cylinder"]`, "Panoramas" below; `[]` where it merges none; `contract/server/capabilities-panoramas.json`); `events` (`{ path, kinds, resume }`, or `null` without module `video-editor`) names the event stream; `masks` (`{ assets: true }`, or `null` without module `masks`) says the routes below give a photo's masks; `limits` (`{ upload, device, keepDays }`, bytes and days) bound the uploads |
 | DELETE | `/api/device/self` | Unpaired on the phone: the device is removed here too, and its token stops working |
 | POST | `/api/device/assets/{key}/claim` | "I have this photo": `{ nonce, expiresIn, proved }`, a challenge, or `404` if the server doesn't have it (below) |
 | POST | `/api/device/assets/{key}/claim/answer` | `{ nonce, answer }`: the challenge answered. `200` with the photo as held, `{ key, uploaded, size, expiresIn }`; `403` for a wrong answer; `409` for a challenge not open |
@@ -617,10 +617,30 @@ never in its place: `merged_<package>_larger.dng` and `merged_<package>_server.d
   picture of any size at its own pixels), or as large as the worker's free memory allows where that is less.
   Offered only where the phone decided and the picture can be larger by a fiftieth or more.
 - `server`: this server's own merge of the same frames (its own matching, its seams cut around what moved between
-  frames and blended in bands, cut to a rectangle, in the camera's own colour). Another picture, not the phone's
-  made finer: the frames are matched and placed again, so its framing and its seams are its own, and it takes two
-  to four times the memory and the time. Its step under way reads `Developing`, `Solving`, `Cutting seams`,
-  `Blending`, `Finishing`, `Writing`. It can also be asked for where the first merge failed.
+  frames and blended in bands, in the camera's own colour; all of its picture kept, its file saying where it is
+  whole, as the phone's merge does, so `info.userCrop` comes with it and it opens cropped). **Flat, its straight lines
+  straight, wherever the phone's merge is** (the owner, 2026-12-23: "I much prefer flat", and "I did choose flat
+  as the default"): while no frame reaches further than 55° from the picture's middle, across and up, also past
+  100° across, where its solve by itself lays a capture on a cylinder. Wider than that it is a cylinder, which
+  keeps verticals straight and bows the other lines toward the picture's edges. A flat picture grows with the
+  tangent of its angle: on a capture about 100° across, 22,464 × 11,736 with 24.5 GB held and a file of 581 MB.
+  Another picture, not the phone's made finer: the frames are matched and placed again, so its
+  framing and its seams are its own, and it takes two to four times the memory and the time. Its step under way
+  reads `Developing`, `Solving`, `Cutting seams`, `Blending`, `Finishing`, `Writing`. It can also be asked for
+  where the first merge failed.
+- `cylinder`, a fourth (the owner, 2026-12-23, of a wide capture drawn both ways: "I much prefer flat, but the
+  memory budget is quite significant. I would once again give the option to the user. Keep straight lines, more
+  memory, more storage."): the server's own merge on a cylinder where `server` draws it flat, filed as
+  `merged_<package>_cylinder.dng`. It takes less memory and is a smaller file, and lines other than verticals
+  bow: on that capture, 17,912 × 11,192 with 15.1 GB held and a file of 460 MB. Offered only where it would be
+  another picture than `server`: where the phone decided a flat picture 90° or more across or up (this server's
+  solve takes a cylinder by itself from 100°). Where the solve then finds the capture narrow enough to be flat
+  by itself, it ends `failed` with "This server's own merge of it is flat without being asked, its view narrow
+  enough: on a cylinder it would save nothing." and writes nothing.
+
+Shown, the server's own comes before the larger, and `cylinder` right after the server's own (the owner,
+2026-12-23: of those that can be asked for, the server's own is the better picture): the page and the phone order
+what they show; the answers below list `larger` first, as before, and `cylinder` last.
 
 A single package's answer (`GET …/panoramas/{id}`, and what `PUT`, `POST …/merge` and `DELETE …/merge` answer) says
 them in `ways`, with `memoryFree`, the worker's free memory in bytes where it says. Each entry is `{ way, state }`
@@ -632,10 +652,11 @@ with `needs` and `fits`. The list (`GET …/panoramas`) asks the worker nothing:
 The package's own `state`, `progress`, `stage`, `error` and `result` stay the first merge's, as before there were
 ways; `made` is that picture's `{ width, height, method }`.
 
-Asking: `POST …/panoramas/{id}/merge` with `{ "way": "larger" }` or `{ "way": "server" }` (no body, `{}` or `{ "way":
-"phone" }` is the first merge, as before): `202` and the package, the way `queued`. `409` with a sentence before the
-first merge is filed, while it is merging or merged that way, or when there is nothing larger to make; `422` for a
-way this server does not know; `503` when its worker does not answer. The `larger` way and the server's own are
+Asking: `POST …/panoramas/{id}/merge` with `{ "way": "larger" }`, `{ "way": "server" }` or `{ "way": "cylinder" }`
+(no body, `{}` or `{ "way": "phone" }` is the first merge, as before): `202` and the package, the way `queued`. `409`
+with a sentence before the first merge is filed, while it is merging or merged that way, or when there is nothing
+larger to make, or no cylinder to make (the way is not among those offered); `422` for
+a way this server does not know; `503` when its worker does not answer. The `larger` way and the server's own are
 offered, and made, as large as the memory free allows where their frames' own size needs more, so the `width` and
 `height` offered can change with what is free. Nothing is refused for `fits: false`: the estimate runs high, and
 the merge itself asks again, of the picture it will really make, before it holds any of it; one that has no room
@@ -648,7 +669,7 @@ every merge of the package under way.
 | GET | `/api/device/library/panoramas` | `{ panoramas: [package] }`, newest name first: the device's own and its person's |
 | GET | `/api/device/library/panoramas/{id}` | One package; `404` for one not theirs |
 | PUT | `/api/device/library/panoramas/{id}` | `{ merge: "arrival" \| "later" }`: the package; to `arrival` while `ready`, merged now |
-| POST | `/api/device/library/panoramas/{id}/merge` | `{ way? }` (`phone`, the default: the first merge; `larger`, `server`: another photo beside it, "Three ways" above): `202`, the package, that way `queued`; `409` with a sentence while files are still to come, or merging, or merged that way, or before the first merge is filed; `422` a record that doesn't read, or a way not known |
+| POST | `/api/device/library/panoramas/{id}/merge` | `{ way? }` (`phone`, the default: the first merge; `larger`, `server`, `cylinder`: another photo beside it, "Three ways" above): `202`, the package, that way `queued`; `409` with a sentence while files are still to come, or merging, or merged that way, or before the first merge is filed; `422` a record that doesn't read, or a way not known |
 | DELETE | `/api/device/library/panoramas/{id}/merge` | `?way=` one way's merge, else every one under way: the package, `cancelled`; `409` when nothing is merging |
 | GET | `/api/device/library/panoramas/{id}/files/{name}` | A file of it, with one range (`206`, `416`), `ETag` its size and time |
 
@@ -663,8 +684,8 @@ A package (`contract/server/panorama.json`):
 `stage` (what the merge is doing) and `error` (a sentence) appear while they mean something; `result` once merged
 (`key` `null`, with `error`, where the DNG was filed but this server couldn't read it).
 
-The same package once its first merge is filed, the larger made and this server's own on offer
-(`contract/server/panorama-ways.json`):
+The same package once its first merge is filed, the larger made, and this server's own and the same on a
+cylinder on offer, the first needing more memory than is free (`contract/server/panorama-ways.json`):
 
 ```json
 { "id": "pano-20261220-161616", "state": "merged", "progress": 1.0, "memoryFree": 8000000000,
@@ -675,7 +696,8 @@ The same package once its first merge is filed, the larger made and this server'
       "result": { "path": "2026/2026-12-20/merged_pano-20261220-161616.dng", "key": "<sha-1>" } },
     { "way": "larger", "state": "merged", "width": 6000, "height": 3000,
       "result": { "path": "2026/2026-12-20/merged_pano-20261220-161616_larger.dng", "key": "<another>" } },
-    { "way": "server", "state": "offered", "needs": 9000000000, "fits": false }
+    { "way": "server", "state": "offered", "needs": 12000000000, "fits": false },
+    { "way": "cylinder", "state": "offered", "needs": 7000000000, "fits": true }
   ], … }
 ```
 
