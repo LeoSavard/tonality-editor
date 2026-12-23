@@ -34,6 +34,10 @@ machine without a GPU encoder catches the contract's machine-dependent values (b
 2026-12-22).
 
 **Landed since 2026-12-21** (newest first; PEER.md has the details the phone needs):
+- **A panorama's fourth way, `straight`** (branch `straight-lines-option`, stacked on `denoise-zero-gain`, not
+  merged; PEER S-51; "The server's own merge with its lines kept straight, a way to ask for", below): this
+  server's own merge is a cylinder past 100°, as it was, and the same drawn flat can be asked for where that
+  differs.
 - **Pictures larger than a texture** (branch `full-size`, stacked on `panorama-agree`, not merged; PEER S-47;
   "Pictures larger than a texture", below): the editor's loupe and export draw a linear DNG of any size at its own
   pixels, and a merged panorama is no longer held to 16,384 pixels a side.
@@ -138,6 +142,47 @@ phone's side is its branch of the same name (tonalite-ios, docs/PANORAMA.md, "Th
 - **Waiting on the owner:** whether the software renderer's ingest of clipped highlights is looked at (the research
   section, "What is not known", 3).
 
+## The server's own merge with its lines kept straight, a way to ask for (2026-12-23), branch `straight-lines-option`
+
+Stacked on `denoise-zero-gain`; not merged, no pull request. `own-straight-lines` (two sections down) had made a
+flat picture the rule wherever the phone draws one. The owner, 2026-12-23, shown the widest capture both ways and
+what each takes: "I much prefer flat, but the memory budget is quite significant. I would once again give the
+option to the user. Keep straight lines, more memory, more storage."
+
+- **The rule is as it was.** `pano::layout` chooses flat under 100° each way and a cylinder beyond; the 55° rule
+  of `own-straight-lines` is gone from it (`FLAT_REACH` and `pano::flat_reach` stay, for the way below).
+- **A fourth way, `straight`** (`ways::Way::Straight`, `own::Shape::straight`; filed as
+  `merged_<package>_straight.dng`): this server's own merge drawn flat where it would be a cylinder. Offered only
+  where it would be another picture than `server`: where the phone decided a flat picture 90° or more across or
+  up (`ways::wide_and_flat`). Asked for where the solve's own picture turns out flat, it writes nothing and ends
+  with "This server's own merge of it keeps its lines straight already: the picture would be the same."; where a
+  solved frame reaches further than 57° from the middle, with a sentence saying the view is too wide.
+- **What `server` is said to need** was the flat picture's memory even where it draws a cylinder (29.1 GB said for
+  the widest capture, 15.1 taken, since `full-size`). It is now a cylinder's there (17.9 said), and the flat size
+  is `straight`'s (29.1 said, 24.5 taken).
+- **The routes and the page.** `capabilities.panoramas.ways` and the worker's `panoramaWays` gain `straight`; a
+  package's `ways` lists it last where the worker offers it; `POST …/merge { "way": "straight" }`, `409` with a
+  sentence where there is none to make (DEVICES.md, "Three ways"). Send footage's *Panoramas here* shows *This
+  server's own merge, its lines kept straight* right after *This server's own merge* (`push.ts`, `shownWays`; a
+  way the page does not know now comes last instead of first). The examples
+  `contract/server/capabilities-panoramas.json` and `panorama-ways.json` are written again.
+- **Measured** on the NVIDIA card, `tonality-dev pano-package --way`, the six real packages: two are offered it.
+  The 44-frame one: `server` 17,912 × 11,192 in 53 s with 15.1 GB held (a file of 460 MB), `straight` 22,464 ×
+  11,736 in 62 s with 24.5 GB (581 MB). A pair of ultra-wide frames, 105° up and down: 2,408 × 3,088 and 3,008 ×
+  4,208, each in under 10 s with 1.4 GB. The other four are not offered it; the 17-frame one asked anyway is
+  refused in 3 s with the sentence above.
+- **Checks run:** `tonality-merge`'s tests (50: a row of 104° says how far it reaches and is flat when asked; the
+  way is offered for a wide flat picture and a tall one, not for a narrow one or one the phone drew as a cylinder,
+  with a cylinder's memory for `server`); the worker's and the routes' panorama tests with the way in them;
+  `./dev/ci-checks` whole on the software renderer, its 11 steps pass (`svelte-check` among them). In a browser,
+  against a dev server of this branch on the NVIDIA card: the 44-frame package's lines on Send footage in their
+  order, `straight` on offer with "about 29 GB of memory; 126 GB is free now", *Make it*, made in 66 s (22,464 ×
+  11,736), filed beside the others and opened in the editor.
+- **Not checked:** a server short of memory for the flat picture (it is then drawn smaller, as any way's is, by
+  the code `server` uses); the `failed` sentence for a capture the solve finds flat, through the routes (it was
+  seen from `tonality-dev` only, the routes offering the way for no such package here); a phone asking for it.
+- **For the phone:** PEER S-51; its side is on its branch `panorama-agree` (its P-52), the screen not compiled.
+
 ## Noise reduction on a picture whose noise does not grow with the light (2026-12-23), branch `denoise-zero-gain`
 
 Stacked on `own-straight-lines`; not merged, no pull request. The owner, 2026-12-23, to "fix noise reduction turning
@@ -174,6 +219,10 @@ a picture black when its noise does not grow with brightness, on its own branch"
 Stacked on `full-size`; not merged, no pull request. The owner, 2026-12-23, having looked at three captures merged
 the phone's way and this server's own: "I prefer the server's implementation with the crop already done. I wonder
 if it keeps lines straight? If so, that's the clear winner for me."
+
+**Taken back in part the same day** (`straight-lines-option`, above): the owner chose the flat picture as a way to
+ask for, for what it takes, and not as the rule. Of this section the order on the page stands; the layout's rule
+is the old one again, and what is measured here for the widest capture drawn flat is that way's.
 
 - **It did on two of the three, and now does on the third.** `pano::layout` drew a flat picture (straight lines
   straight) under 100° each way and a cylinder beyond; the phone's merge is flat while every corner is within 55°

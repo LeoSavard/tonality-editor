@@ -13,6 +13,11 @@
 //! most), and `Way::Server`, this server's own solve, whose bands are blended across the seams and which costs
 //! several times the memory. `offers` says what each would be and what it needs, without merging anything, and
 //! `merge_package` (feature `editor`) makes one.
+//!
+//! And a fourth, `Way::Straight`: the server's own merge drawn flat where it would be a cylinder. The owner,
+//! 2026-12-23, of a capture a little over 100° across merged both ways: "I much prefer flat, but the memory budget
+//! is quite significant. I would once again give the option to the user. Keep straight lines, more memory, more
+//! storage."
 
 use crate::package::Package;
 pub use crate::stitch::Limits;
@@ -37,10 +42,14 @@ pub enum Way {
     /// This server's own solve (`pano`, through `own`): its own matching, its bands blended across the seams, cut
     /// to a rectangle, in the camera's own colour. Another picture, and several times the memory.
     Server,
+    /// The server's own solve drawn flat, its straight lines straight, where it would be a cylinder (a capture
+    /// over 100° across or up) and the phone drew a flat picture of it: more memory than the cylinder, and a
+    /// larger file. Only for a package the phone merged flat, that wide.
+    Straight,
 }
 
 impl Way {
-    pub const ALL: [Way; 3] = [Way::Phone, Way::Larger, Way::Server];
+    pub const ALL: [Way; 4] = [Way::Phone, Way::Larger, Way::Server, Way::Straight];
 
     /// As routes and files say it.
     pub fn name(self) -> &'static str {
@@ -48,6 +57,7 @@ impl Way {
             Way::Phone => "phone",
             Way::Larger => "larger",
             Way::Server => "server",
+            Way::Straight => "straight",
         }
     }
 
@@ -62,6 +72,7 @@ impl Way {
             Way::Phone => "",
             Way::Larger => "_larger",
             Way::Server => "_server",
+            Way::Straight => "_straight",
         }
     }
 }
@@ -151,6 +162,40 @@ pub fn fitted_own(frames: u64, memory: u64) -> u64 {
     (memory / 7 * 6).saturating_sub(1_000_000_000 + frames * 67 / 10) / 42
 }
 
+/// From how wide a flat picture of the phone's this server's own solve may take a cylinder, degrees: it does from
+/// 100° as it measures a capture (`pano::layout`, in steps of 5° and after its own solve), so `Way::Straight` is
+/// offered from a little under. Where the solve's picture turns out flat after all, the way says so and makes
+/// nothing (`own::STRAIGHT_ALREADY`).
+const STRAIGHT_FROM: f64 = 90.0;
+
+/// A flat picture the phone decided, as this server's own solve would see it: `Some` where that solve may take a
+/// cylinder of it (`STRAIGHT_FROM`), with how much smaller a cylinder's picture is than the flat one's. Across, a
+/// cylinder is as wide as the angle where the flat picture is as wide as its tangents; up, the flat picture's top
+/// and bottom rise toward its sides by 1 / cos of the angle there, and a cylinder's do not: 0.44 in all at 52°
+/// either side (0.51 measured on the owner's widest package, where this says 0.52). `None` for a picture that is not
+/// flat, or narrow.
+fn wide_and_flat(d: &Decided) -> Option<f64> {
+    let s = &d.solution;
+    if s.projection != stitch::render::Projection::Flat
+        || s.origin.len() != 2
+        || s.plan_focal <= 0.0
+    {
+        return None;
+    }
+    // The picture's edges on its plane, in focal lengths from the middle, and as angles.
+    let edges = |origin: f64, size: usize| {
+        let (lo, hi) = (
+            (0.5 - origin) / s.plan_focal,
+            (size as f64 - 0.5 - origin) / s.plan_focal,
+        );
+        (hi - lo, lo.atan(), hi.atan())
+    };
+    let (across, left, right) = edges(s.origin[0], s.width);
+    let (_, top, bottom) = edges(s.origin[1], s.height);
+    ((right - left).max(bottom - top).to_degrees() >= STRAIGHT_FROM && across > 0.0)
+        .then(|| ((right - left) / across * left.abs().max(right.abs()).cos()).min(1.0))
+}
+
 /// The picture a limit allows of `pixels`: all of them, or as many as a square of its longest side.
 fn within(limits: &Limits, pixels: u64) -> u64 {
     let mut most = pixels;
@@ -165,9 +210,10 @@ fn within(limits: &Limits, pixels: u64) -> u64 {
 
 /// What each way would make of the package in `folder`, within `limits` and with `memory` bytes to give (`None`
 /// asks nothing of it): the phone's always, the larger where the phone decided and the picture can be larger, the
-/// server's own always. The larger and the server's own are as large as the memory allows where their frames' own
-/// size needs more (`fitted`). Nothing is merged; the record and what the phone decided are read. An error for a
-/// folder whose record does not read.
+/// server's own always, and the server's own with its lines kept straight where the phone drew a flat picture wide
+/// enough for the server's own to be a cylinder (`wide_and_flat`). The larger and the server's own are as large as
+/// the memory allows where their frames' own size needs more (`fitted`). Nothing is merged; the record and what
+/// the phone decided are read. An error for a folder whose record does not read.
 pub fn offers(folder: &Path, limits: &Limits, memory: Option<u64>) -> Result<Vec<Offer>, String> {
     let package = Package::read(folder)?;
     let frames: u64 = package
@@ -208,9 +254,10 @@ pub fn offers(folder: &Path, limits: &Limits, memory: Option<u64>) -> Result<Vec
     // The server's own picture before it is cut, which is what its memory goes by: about the phone's at the
     // frames' own scale, held to the limits in its own shape (a wide picture's long side meets the longest side
     // allowed long before its pixels would fill a square of it), and a seventh more for what the cut removes;
-    // where the phone decided nothing, no more than its frames. An estimate, within a quarter over on the owner's
-    // packages (15.0, 14.1 and 8.1 GB said where 13.3, 11.2 and 6.4 were taken): the merge itself asks again
-    // once it has solved, of the picture it will really make (`own::stitch`).
+    // where the phone decided nothing, no more than its frames. An estimate, within three tenths over on the
+    // owner's packages (17.9, 14.1 and 8.1 GB said where 15.1, 11.1 and 6.3 were taken, and 29.1 where 24.5 for
+    // the widest drawn flat): the merge itself asks again once it has solved, of the picture it will really make
+    // (`own::stitch`).
     let canvas = match &decided {
         Some(d) => {
             let s = &d.solution;
@@ -227,17 +274,32 @@ pub fn offers(folder: &Path, limits: &Limits, memory: Option<u64>) -> Result<Vec
         None => within(limits, frames),
     };
     // Its own memory's: 42 bytes a pixel where the phone's method takes 12 (`own::stitch` makes it so).
-    let canvas = match memory {
+    let fit = |canvas: u64| match memory {
         Some(free) => canvas.min(fitted_own(frames, free).max(1)),
         None => canvas,
     };
+    // The canvas above is the phone's flat picture's. Where that is wide, the server's own is a cylinder, a
+    // smaller picture, and the flat one is the further way.
+    let straight = decided.as_ref().and_then(wide_and_flat);
     out.push(Offer {
         way: Way::Server,
         width: None,
         height: None,
         times: None,
-        needs: needs_own(frames, canvas),
+        needs: needs_own(
+            frames,
+            fit((canvas as f64 * straight.unwrap_or(1.0)).round() as u64),
+        ),
     });
+    if straight.is_some() {
+        out.push(Offer {
+            way: Way::Straight,
+            width: None,
+            height: None,
+            times: None,
+            needs: needs_own(frames, fit(canvas)),
+        });
+    }
     Ok(out)
 }
 
@@ -294,7 +356,7 @@ pub fn merge_package(
         .iter()
         .map(|f| (f.width * f.height) as u64)
         .sum();
-    if way == Way::Server {
+    if matches!(way, Way::Server | Way::Straight) {
         let made = own::package(
             gpu,
             ingest,
@@ -305,6 +367,7 @@ pub fn merge_package(
             &own::Shape {
                 max_edge: limits.max_edge,
                 memory,
+                straight: way == Way::Straight,
                 ..Default::default()
             },
             say,
@@ -410,7 +473,7 @@ mod tests {
         assert_eq!(Way::default(), Way::Phone);
         assert_eq!(
             Way::ALL.map(Way::suffix),
-            ["", "_larger", "_server"],
+            ["", "_larger", "_server", "_straight"],
             "the phone's way keeps the name the phone gives its merge"
         );
     }
@@ -480,6 +543,75 @@ mod tests {
         }
     }
 
+    /// Where the phone drew a flat picture wide enough for this server's own merge to be a cylinder of it, that
+    /// merge with its lines kept straight is offered too, and says it needs more: the flat picture's canvas, where
+    /// the cylinder's is smaller across by the angle over the tangent. A narrower picture, or one the phone did not
+    /// draw flat, has no such way.
+    #[test]
+    fn the_own_merge_with_its_lines_straight_is_offered_where_it_would_be_a_cylinder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let record = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../contract/phone/panorama.json");
+        std::fs::copy(&record, tmp.path().join(crate::package::FILE)).unwrap();
+        let frames = 2 * 4224 * 3024;
+        let write = |d: &Decided| {
+            std::fs::write(
+                tmp.path().join(stitch::DECIDED_NAME),
+                serde_json::to_vec(d).unwrap(),
+            )
+            .unwrap()
+        };
+        // 52° either side of the middle across (a tangent of 1.28), 27° up and down.
+        let mut wide = decided_small();
+        (wide.solution.width, wide.solution.height) = (5120, 2000);
+        wide.solution.origin = vec![2560.0, 1000.0];
+        write(&wide);
+        let all = offers(tmp.path(), &Limits::EDITOR, None).unwrap();
+        assert_eq!(all.iter().map(|o| o.way).collect::<Vec<_>>(), Way::ALL);
+        let canvas = 7680.0 * 3000.0 * OWN_CANVAS;
+        assert_eq!(all[3].needs, needs_own(frames, canvas.round() as u64));
+        let smaller = 2.0 * 1.28f64.atan() / 2.56 * 1.28f64.atan().cos();
+        assert!((smaller - 0.4365).abs() < 0.001, "{smaller}");
+        let cylinder = needs_own(frames, (canvas * smaller).round() as u64);
+        assert!(
+            all[2].needs.abs_diff(cylinder) < 1_000_000,
+            "{} for {cylinder}",
+            all[2].needs
+        );
+        assert!(all[2].needs < all[3].needs);
+        assert_eq!(
+            serde_json::to_value(&all[3]).unwrap(),
+            serde_json::json!({ "way": "straight", "needs": all[3].needs })
+        );
+        // Memory for the cylinder alone: the flat one is offered as large as that allows, which is smaller.
+        let fit = offers(tmp.path(), &Limits::EDITOR, Some(all[2].needs)).unwrap();
+        assert!(fit[3].needs <= all[2].needs && fit[2].needs == all[2].needs);
+        // Tall instead: as wide a view up and down is a cylinder too.
+        let mut tall = decided_small();
+        (tall.solution.width, tall.solution.height) = (2000, 5120);
+        tall.solution.origin = vec![1000.0, 2560.0];
+        write(&tall);
+        let all = offers(tmp.path(), &Limits::EDITOR, None).unwrap();
+        assert_eq!(all.last().map(|o| o.way), Some(Way::Straight));
+        // 85° across: the own merge is flat by itself.
+        let mut narrow = decided_small();
+        (narrow.solution.width, narrow.solution.height) = (3664, 2000);
+        narrow.solution.origin = vec![1832.0, 1000.0];
+        write(&narrow);
+        let ways = |d: &Decided| {
+            write(d);
+            offers(tmp.path(), &Limits::EDITOR, None)
+                .unwrap()
+                .iter()
+                .map(|o| o.way)
+                .collect::<Vec<_>>()
+        };
+        assert!(!ways(&narrow).contains(&Way::Straight));
+        // Not flat on the phone: too wide for a flat picture there, so here.
+        wide.solution.projection = stitch::render::Projection::Cylinder;
+        assert!(!ways(&wide).contains(&Way::Straight));
+    }
+
     /// A package the phone has not merged is offered the phone's way and this server's own; one it has, at less
     /// than its frames' scale, the same picture larger too, with its size and how many times; what the phone
     /// decided of other frames counts for nothing; a folder without a record is an error.
@@ -510,7 +642,10 @@ mod tests {
         };
         write(&decided);
         let all = offers(tmp.path(), &Limits::EDITOR, None).unwrap();
-        assert_eq!(all.iter().map(|o| o.way).collect::<Vec<_>>(), Way::ALL);
+        assert_eq!(
+            all.iter().map(|o| o.way).collect::<Vec<_>>(),
+            [Way::Phone, Way::Larger, Way::Server]
+        );
         assert_eq!((all[0].width, all[0].height), (Some(4000), Some(2000)));
         assert_eq!(
             (all[1].width, all[1].height, all[1].times),

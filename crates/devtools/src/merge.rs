@@ -555,7 +555,7 @@ pub fn pano(out: &std::path::Path, args: &[&str]) -> Result<()> {
 /// gravity), `--no-motion` to solve from the frames alone; then stitched as `pano` does.
 pub fn pano_package(out: &std::path::Path, args: &[&str]) -> Result<()> {
     if let Some(at) = args.iter().position(|a| *a == "--way") {
-        // One of the three ways a server offers, as its job merges it.
+        // One of the ways a server offers, as its job merges it.
         let (Some(way), [folder]) = (
             args.get(at + 1),
             &args
@@ -565,7 +565,9 @@ pub fn pano_package(out: &std::path::Path, args: &[&str]) -> Result<()> {
                 .map(|(_, a)| *a)
                 .collect::<Vec<_>>()[..],
         ) else {
-            bail!("pano-package <out.dng> <folder> --way phone|larger|server takes nothing else");
+            bail!(
+                "pano-package <out.dng> <folder> --way phone|larger|server|straight takes nothing else"
+            );
         };
         return crate::phone_merge::pano_way(out, std::path::Path::new(folder), way);
     }

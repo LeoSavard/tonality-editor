@@ -311,11 +311,12 @@ owner's call, and until then neither side changes to match the other.
 - **Panoramas here** (2026-12-23; `Panoramas.svelte`), under the plan, when whoever asks has panoramas on this
   server: each package by its name, with its frames and day, and a line a way. *As your phone merges it* is the
   first merge (*Merge it* where it waits, its step and share with *Stop* under way, its size and *Open* once filed,
-  the reason and *Try again* where it failed). Once it is filed, *This server's own merge* and then *The same picture,
-  larger* (the owner's order, 2026-12-23) each say in a sentence what they are and the memory they take, with
-  *Make it*; made, each has its size and
-  *Open*. Each is a photo of its own: nothing replaces the first. The phone offers the same three by the same names
-  (PEER.md, S-45).
+  the reason and *Try again* where it failed). Once it is filed, *This server's own merge*, then *This server's own
+  merge, its lines kept straight* where the server offers it (a wide capture the phone drew flat, which the
+  server's own bows; the owner, 2026-12-23: "Keep straight lines, more memory, more storage", as a choice), and
+  then *The same picture, larger* (the owner's order, 2026-12-23) each say in a sentence what they are and the
+  memory they take, with *Make it*; made, each has its size and *Open*. Each is a photo of its own: nothing
+  replaces the first. The phone offers the same by the same names (PEER.md, S-45, S-51).
 
 ### Merging photos (the phone first, 2026-12-17; the web when it offers merges, ROADMAP item 9)
 

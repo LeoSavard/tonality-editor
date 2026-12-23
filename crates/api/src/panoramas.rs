@@ -16,7 +16,9 @@
 //! scale, and `server`, this server's own merge. Each is a photo of its own, filed beside the first as
 //! `merged_<package>_larger.dng` and `merged_<package>_server.dng` with its own key; the first is never replaced.
 //! A single package's answer says what each would be and what memory it needs, as the worker says it
-//! (`/v1/panorama/ways`).
+//! (`/v1/panorama/ways`). And where the worker offers it, `straight`: the server's own merge with its lines kept
+//! straight (`merged_<package>_straight.dng`; the owner, 2026-12-23: "Keep straight lines, more memory, more
+//! storage", as a choice).
 //!
 //! Where a package stands is kept beside its files, in `<package>/.tonality.json`: whose it is, the choice, the state
 //! (`receiving`, `ready`, `queued`, `merging`, `merged`, `failed`, `cancelled`), the files still to come, the merge's
@@ -1063,7 +1065,7 @@ pub async fn start(
             Err(_) => {
                 return refuse(
                     StatusCode::UNPROCESSABLE_ENTITY,
-                    "The way to merge it is one of phone, larger, server.",
+                    "The way to merge it is one of phone, larger, server, straight.",
                 );
             }
         }
@@ -1098,6 +1100,10 @@ pub async fn start(
                     Way::Larger => {
                         "There is no larger picture to make of it: the phone's is as large as its frames, or as \
                          this server's memory allows now, or the phone decided nothing of it."
+                    }
+                    Way::Straight => {
+                        "There is no picture of it with its lines kept straight to make: this server's own merge \
+                         keeps them already, or the view is too wide for it, or the phone decided nothing of it."
                     }
                     _ => "This server doesn't merge it that way.",
                 },
@@ -1305,6 +1311,7 @@ pub(crate) mod tests {
                 { "way": "larger", "width": 6000, "height": 3000, "times": 1.5, "needs": 2_000_000_000u64,
                   "fits": true },
                 { "way": "server", "needs": 9_000_000_000u64, "fits": false },
+                { "way": "straight", "needs": 12_000_000_000u64, "fits": false },
             ],
         })
     }
@@ -1320,7 +1327,8 @@ pub(crate) mod tests {
                 "/v1/capabilities",
                 get(|| async {
                     Json(json!({
-                        "gpu": true, "panoramaMerge": true, "panoramaWays": ["phone", "larger", "server"],
+                        "gpu": true, "panoramaMerge": true,
+                        "panoramaWays": ["phone", "larger", "server", "straight"],
                     }))
                 }),
             )
@@ -1880,7 +1888,7 @@ pub(crate) mod tests {
         .unwrap();
         assert_eq!(
             capabilities(&app).await,
-            json!({ "receive": true, "merge": true, "ways": ["phone", "larger", "server"] })
+            json!({ "receive": true, "merge": true, "ways": ["phone", "larger", "server", "straight"] })
         );
         // The list says what was made, and asks the worker nothing.
         let (_, all) = s.json("GET", "/api/panoramas", Value::Null).await;
