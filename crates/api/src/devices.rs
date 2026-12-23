@@ -686,7 +686,6 @@ pub async fn library_gate(req: Request, next: Next) -> Response {
 
 /// Whether device `id` is still paired and may open the library: asked again while a long answer (the event stream)
 /// stays open, so a device removed or closed out stops hearing.
-#[cfg(feature = "video-editor")]
 pub(crate) async fn library_open(app: &App, id: &str) -> bool {
     app.store
         .get::<Device>(DEVICES, id)
@@ -829,8 +828,9 @@ pub async fn capabilities(
         "footage": crate::footage::capabilities(&app).await,
         // The phone's video work this server takes (module `video`); absent without it.
         "video": video_capabilities(&app),
-        // The event stream, in library mode (module `video-editor`); absent without it.
-        "events": events_capabilities(),
+        // The event stream, in library mode: where it is and the kinds this build sends (`timeline` needs module
+        // `video-editor`).
+        "events": crate::events::capabilities(crate::events::DEVICE_PATH),
         // A photo's model masks for the phone (module `masks`): `assets` the claims, uploads and masks under
         // `/api/device/assets/{key}`; absent without it.
         "masks": masks_capabilities(),
@@ -871,16 +871,6 @@ fn masks_capabilities() -> serde_json::Value {
 
 #[cfg(not(feature = "masks"))]
 fn masks_capabilities() -> serde_json::Value {
-    serde_json::Value::Null
-}
-
-#[cfg(feature = "video-editor")]
-fn events_capabilities() -> serde_json::Value {
-    crate::events::capabilities()
-}
-
-#[cfg(not(feature = "video-editor"))]
-fn events_capabilities() -> serde_json::Value {
     serde_json::Value::Null
 }
 

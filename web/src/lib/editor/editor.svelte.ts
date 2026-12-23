@@ -33,7 +33,7 @@ import { groupOf as catalogGroup, type Group, type GroupId, type ToolId } from '
 import { groups as offeredGroups, offered as isOffered, tools as offeredTools } from '$lib/tools/registry';
 import { EditSession, type EditState } from '$lib/state/edit-session.svelte';
 import type { RetouchTool, SpotSettings } from '$lib/ui/sections/section';
-import { hasModule } from '$lib/modules';
+import { hasEvents, hasModule } from '$lib/modules';
 import { inHand as stockInHand, isMissing as stockMissing, slideFor, stockFor } from '$lib/modules/film/stocks';
 import { invertNegative, startNegative, takeNegativeOff } from '$lib/modules/film/negative';
 import { lookFor } from '$lib/modules/luts/look';
@@ -167,7 +167,7 @@ export function createEditor(editKey: string, url: () => URL) {
 	/** The keyboard shortcuts, listed over the editor (`?`). */
 	let showShortcuts = $state(false);
 	/** What the worker can do (`GET /api/capabilities`); null until it says. */
-	let capabilities = $state<{ gpu: boolean; adapter?: { name: string; backend: string; software: boolean } | null; modules?: string[]; models?: boolean; maskNames?: string[] } | null>(null);
+	let capabilities = $state<{ gpu: boolean; adapter?: { name: string; backend: string; software: boolean } | null; modules?: string[]; models?: boolean; maskNames?: string[]; events?: { path: string; kinds: string[]; resume: boolean } | null } | null>(null);
 	let softwareNoticeDismissed = $state(false);
 	/** The editing tools put away so the photo has the screen: only the section tabs stay. Kept per device. */
 	let toolsHidden = $state(typeof localStorage !== 'undefined' && localStorage.getItem('tonality.toolsHidden') === '1');
@@ -2198,9 +2198,9 @@ export function createEditor(editKey: string, url: () => URL) {
 			const asShot = packer.pack(defaults, meta!.info.color, meta!.info.sourceKind ?? 'raw', display);
 			asShotWb = { temperatureK: asShot.temperatureK, tint: asShot.tint };
 			await session.begin(state, meta!.info.lensProfile, meta!.info.exposureIntent, meta!.info.userCrop);
-			// Saved on another device while open here: shown as it lands (`$lib/events`; the stream is module
-			// `video-editor`'s, so only where the server has it). Stopped as the page's canvas goes (`mount`).
-			if (hasModule(capabilities, 'video-editor')) session.listen();
+			// Saved on another device while open here: shown as it lands (`$lib/events`, where the server's
+			// capabilities name a stream). Stopped as the page's canvas goes (`mount`).
+			if (hasEvents(capabilities)) session.listen();
 			const prefs = await settings();
 			display = prefs.outputSpace;
 			displaySpace = display;
@@ -2680,7 +2680,7 @@ export function createEditor(editKey: string, url: () => URL) {
 		document.addEventListener('visibilitychange', onHide);
 		canvas.addEventListener('wheel', wheel, { passive: false });
 		// Mounted again (another canvas) after the photo opened: hear its saves elsewhere again.
-		if (hasModule(capabilities, 'video-editor')) session.listen();
+		if (hasEvents(capabilities)) session.listen();
 		if (!started) {
 			started = true;
 			start();
