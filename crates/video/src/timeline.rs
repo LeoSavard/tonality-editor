@@ -397,7 +397,7 @@ impl Timeline {
         let fps = self.fps();
         self.audio
             .iter()
-            .map(|s| s.at_s.max(0.0) + s.duration())
+            .map(|s| s.at_s + s.duration())
             .chain(crate::overlay::of(self).iter().map(|o| o.end_s()))
             .filter(|end| end.is_finite())
             // The frames whose time is before its end (a hair's leeway for a time written in decimals).
@@ -536,10 +536,8 @@ impl Timeline {
             );
         }
         for (i, s) in self.audio.iter().enumerate() {
-            ensure!(
-                s.at_s.is_finite() && s.at_s >= 0.0,
-                "sound {i}: where it starts"
-            );
+            // Before the timeline's start too (the owner, 2026-12-23): what lies there is kept, and not heard.
+            ensure!(s.at_s.is_finite(), "sound {i}: where it starts");
             let Some(d) = duration_of(&s.key) else {
                 ensure!(allow_missing, "sound {i}: no such clip");
                 ensure!(s.in_s >= 0.0 && s.out_s > s.in_s, "sound {i}: in and out");
@@ -549,10 +547,8 @@ impl Timeline {
                 s.in_s >= 0.0 && s.out_s > s.in_s && s.out_s <= d + 0.05,
                 "sound {i}: in and out must lie in the clip ({d:.3} s)"
             );
-            ensure!(
-                s.at_s.is_finite() && s.at_s >= 0.0,
-                "sound {i}: where it starts"
-            );
+            // Before the timeline's start too (the owner, 2026-12-23): what lies there is kept, and not heard.
+            ensure!(s.at_s.is_finite(), "sound {i}: where it starts");
         }
         Ok(())
     }
@@ -953,7 +949,11 @@ pub fn sound_args(items: &[Sound], laid: &[Laid], length: f64, out: &Path) -> Ve
         let Some(db) = l.sound.gain().heard(l.edit) else {
             continue;
         };
-        if !l.clip.has_audio || l.sound.duration() <= 0.0 {
+        // None, or all of it before the timeline's start.
+        if !l.clip.has_audio
+            || l.sound.duration() <= 0.0
+            || l.sound.at_s + l.sound.duration() <= 0.0
+        {
             continue;
         }
         let speed = l.sound.speed();
@@ -969,15 +969,20 @@ pub fn sound_args(items: &[Sound], laid: &[Laid], length: f64, out: &Path) -> Ve
         let delay = (l.sound.at_s.max(0.0) * 1000.0).round() as u64;
         let tempo = tempo_filters(speed);
         // Its fades over what is heard of it, to the timeline's end.
-        let heard = l
-            .sound
-            .duration()
-            .min(until - l.sound.at_s.max(0.0))
-            .max(0.0);
+        let heard = l.sound.duration().min(until - l.sound.at_s).max(0.0);
         let fades = l.sound.fades().sound_filters(heard);
+        // A sound laid from before the timeline's start (the owner, 2026-12-23: a piece moved past 0:00 is kept
+        // whole, and what lies before it isn't exported): made whole, its fades where they are, then what lies
+        // before 0:00 left out.
+        let before = (-l.sound.at_s).max(0.0);
+        let head = if before > 0.0 {
+            format!("atrim=start={before:.6},asetpts=PTS-STARTPTS,")
+        } else {
+            String::new()
+        };
         chains.push(format!(
             "[{input}:a:0]aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo,{level}{tempo}\
-             atrim=duration={d},asetpts=PTS-STARTPTS,{fades}adelay=delays={delay}:all=1[l{j}]"
+             atrim=duration={d},asetpts=PTS-STARTPTS,{fades}{head}adelay=delays={delay}:all=1[l{j}]"
         ));
         mixed.push(format!("[l{j}]"));
         input += 1;
@@ -1722,6 +1727,98 @@ mod tests {
             "colour": "hlg", "rotation": 0, "hasAudio": true, "timecode": null, "created": null, "camera": null,
         }))
         .unwrap()
+    }
+
+    /// A sound laid from before the timeline's start (the owner, 2026-12-23: a piece moved past 0:00 by another's
+    /// movement is kept whole, and "won't make it to the export"): what lies before 0:00 isn't heard, the rest is
+    /// heard from 0:00 where it would be, and one that lies wholly before it is left out.
+    #[test]
+    fn a_sound_laid_before_the_timelines_start_is_heard_from_its_start_on() {
+        use crate::media::{self, Colour};
+        let dir = tempfile::tempdir().unwrap();
+        let Some(src) = crate::ffmpeg::tests::make_clip(dir.path(), "tone.mp4", Colour::Sdr, 3)
+        else {
+            return;
+        };
+        let clip = media::probe(&src, 0, "tone.mp4", "k".into()).unwrap();
+        let plain = ClipEdit::default();
+        let items = [Sound {
+            path: &src,
+            clip: Some(&clip),
+            edit: &plain,
+            seconds: 3.0,
+            silent: true,
+            speed: 1.0,
+            fades: Fades::default(),
+            gain: Gain::default(),
+        }];
+        let sound = |at_s: f64| SeparatedSound {
+            id: None,
+            key: "k".into(),
+            in_s: 0.0,
+            out_s: 2.5,
+            at_s,
+            other: Default::default(),
+        };
+        // 2.5 s from 1.5 s before the start: its last second is heard, over the timeline's first.
+        let (early, gone) = (sound(-1.5), sound(-3.0));
+        let laid = [&early, &gone].map(|sound| Laid {
+            path: &src,
+            clip: &clip,
+            edit: &plain,
+            sound,
+        });
+        let args = sound_args(&items, &laid, 3.0, &dir.path().join("sound.mp4"));
+        let chain = args.join(" ");
+        assert!(
+            chain.contains("atrim=start=1.500000,asetpts=PTS-STARTPTS,adelay=delays=0:all=1[l0]"),
+            "{chain}"
+        );
+        assert!(
+            !chain.contains("[l1]"),
+            "one wholly before the start is left out: {chain}"
+        );
+        let out = dir.path().join("sound.mp4");
+        run(&args).unwrap();
+        let level = |from: f64, to: f64| -> f64 {
+            let o = std::process::Command::new(crate::ffmpeg::program())
+                .args([
+                    "-hide_banner",
+                    "-nostdin",
+                    "-ss",
+                    &from.to_string(),
+                    "-t",
+                    &(to - from).to_string(),
+                    "-i",
+                ])
+                .arg(&out)
+                .args(["-af", "volumedetect", "-f", "null", "-"])
+                .output()
+                .unwrap();
+            String::from_utf8_lossy(&o.stderr)
+                .lines()
+                .find_map(|l| l.split("mean_volume:").nth(1).map(str::to_string))
+                .and_then(|v| v.trim().trim_end_matches(" dB").parse().ok())
+                .unwrap_or(-200.0)
+        };
+        assert!(
+            level(0.1, 0.9) > -50.0,
+            "heard from the start: {} dB",
+            level(0.1, 0.9)
+        );
+        assert!(
+            level(1.2, 2.8) < -80.0,
+            "and no longer than it is: {} dB",
+            level(1.2, 2.8)
+        );
+        // Kept by a save's checks, and the timeline no longer for it.
+        let t: Timeline = serde_json::from_value(serde_json::json!({
+            "id": "t", "name": "n", "width": 1920, "height": 1080, "fps_num": 30, "fps_den": 1, "items": [],
+            "audio": [{ "key": "k", "in_s": 0, "out_s": 2.5, "at_s": -1.5 }], "updated": 0
+        }))
+        .unwrap();
+        assert!(t.validate(|_| Some(3.0)).is_ok());
+        assert_eq!(t.length_frames(), (1.0 * t.fps()) as u64);
     }
 
     /// A timeline without speeds or fades makes its sound with the same arguments as before they were read

@@ -49,9 +49,16 @@ button runs the two files through a series of checks to match them". The server 
   allows that today.** A save with a sound or an overlay at a negative `at_s` is refused (`Timeline::validate`,
   `Overlay`'s check), the web's and the phone's moves stop at 0 (`moveSound`, `moveOverlay`, `layout.ts`'s landing;
   `Project.moveSound`, `moveOverlay`, `validate`), and `syncSound` leaves a sound's head out where it would begin
-  before 0. To build with the wire: a negative `at_s` kept as it is, and what lies before 0 neither shown nor heard
-  nor exported (the export's `sound_args` and overlay frames, the web's `compose.ts` and player, the phone's
-  composition, the tracks' drawing on both), the piece's in and out untouched.
+  before 0. The owner, the same day: "Whatever is before 0.0 should show in the editor so the user knows it's there
+  and to address it", and it "won't make it to the export". **Built, the server's half:** a save keeps a sound or
+  an overlay with a negative `at_s` (`Timeline::validate`, `Overlay::check`: finite is enough), the timeline's
+  length counts only what is at or after 0:00, and the export leaves out a sound's part before 0:00 and a sound
+  wholly before it (`sound_args`; `a_sound_laid_before_the_timelines_start_is_heard_from_its_start_on`). An
+  overlay's frames before 0:00 are read as left out by the worker (`Layer::new` starts at frame 0 and opens the
+  clip at the time that frame falls on), which no test of the worker's shows yet. **Not built:** the web's and
+  the phone's moves still stop at 0:00, their tracks don't draw before it (they must: the part before 0:00 shown,
+  marked as not exported), their players and the phone's composition and validation don't take a negative start,
+  and `syncSound` still leaves a sound's head out. All of it goes with the wire.
 - By eye: the page in a browser. `npm run check` and the model's tests pass; no smoke script drives the tool yet.
 
 **Found in the review and fixed here:** what is chosen was let go by every save (`Editor.adopt` now finds it again by

@@ -701,6 +701,10 @@ through a series of checks to match them"; the method and what is left of the pl
   the sound like in Final Cut Pro, so they always move together left and right. They can change lanes by being moved
   up and down": not built yet; a synced clip and its sound are still moved one at a time.
   Refused where the recording has nothing of what the piece shows.
+- **Before 0:00** (the owner, 2026-12-23): a sound or an overlay may start before the timeline does (`at_s`
+  negative), as when the piece it is wired to moves; it is never cut for it. What lies before 0:00 is to show in
+  the editor, so that it is seen and dealt with, and is not exported. The server keeps and exports such a timeline
+  so; the pages don't make or draw one yet (HANDOFF.md).
 - **The page.** A clip and a sound chosen (⇧-click, or the box), then the Sync tool; or one of them chosen, the tool
   pressed, and the other tapped (how a touch screen chooses two). Several clips and one sound: each is matched in
   turn. The sheet that follows lists each clip with its verdict and every check's sentence; an unsure match is laid

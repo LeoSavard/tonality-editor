@@ -196,10 +196,8 @@ impl Overlay {
     /// An export's checks, as a separated sound's: where it starts, and a video's cut within its clip of `duration`
     /// seconds (`None` for a picture, which shows for `out_s − in_s`).
     pub fn check(&self, i: usize, duration: Option<f64>) -> Result<()> {
-        ensure!(
-            self.at_s.is_finite() && self.at_s >= 0.0,
-            "overlay {i}: where it starts"
-        );
+        // Before the timeline's start too (the owner, 2026-12-23): what lies there is kept, and not exported.
+        ensure!(self.at_s.is_finite(), "overlay {i}: where it starts");
         ensure!(
             self.in_s >= 0.0 && self.out_s > self.in_s,
             "overlay {i}: in and out"
@@ -320,6 +318,11 @@ mod tests {
         assert!(o[1].check(1, None).is_ok(), "a picture's length is its own");
         let mut early = o[0].clone();
         early.at_s = -1.0;
+        assert!(
+            early.check(0, None).is_ok(),
+            "before the timeline's start: kept"
+        );
+        early.at_s = f64::NAN;
         assert!(early.check(0, None).is_err());
     }
 
