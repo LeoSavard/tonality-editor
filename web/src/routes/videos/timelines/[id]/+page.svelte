@@ -203,13 +203,13 @@ slider under its speed and fades. The page's state and what it does with the tra
 
 <svelte:head><title>{t?.name ?? 'Timeline'} · Tonalité</title></svelte:head>
 
-<!-- A film or a picture from this computer: Import from Files' picker, or one dropped anywhere on the page. -->
+<!-- A film, a sound (a recorder's file) or a picture from this computer: Import from Files' picker, or one dropped anywhere on the page. -->
 <input
 	bind:this={picker}
 	type="file"
 	multiple
 	class="hidden"
-	accept="video/*,image/*,.mov,.mp4,.m4v,.mts,.m2ts,.mkv,.heic,.heif,.dng,.cr2,.cr3,.nef,.arw,.raf,.orf,.rw2"
+	accept="video/*,audio/*,image/*,.wav,.bwf,.flac,.aif,.aiff,.m4a,.mp3,.mov,.mp4,.m4v,.mts,.m2ts,.mkv,.heic,.heif,.dng,.cr2,.cr3,.nef,.arw,.raf,.orf,.rw2"
 	onchange={(e) => {
 		editor.importFiles([...(e.currentTarget.files ?? [])]);
 		e.currentTarget.value = '';
@@ -332,7 +332,7 @@ slider under its speed and fades. The page's state and what it does with the tra
 						entries={[
 							{ label: 'Text', icon: 'text', hint: 'A title, to drag onto the timeline; its style is chosen with Edit clip', onclick: () => editor.waitTitle() },
 							{ label: 'Import from your server', icon: 'server', onclick: openServer },
-							...(filesOffered ? [{ label: 'Import from Files', icon: 'folder' as const, hint: 'A film or a picture from this computer; dropping one on the page does the same', onclick: () => picker?.click() }] : []),
+							...(filesOffered ? [{ label: 'Import from Files', icon: 'folder' as const, hint: 'A film, a sound or a picture from this computer; dropping one on the page does the same', onclick: () => picker?.click() }] : []),
 							...(takesOffered ? [{ label: 'Import from takes', icon: 'takes' as const, onclick: () => (sheet = 'takes') }] : [])
 						]}><CutIcon name="plus" /></Menu
 					>

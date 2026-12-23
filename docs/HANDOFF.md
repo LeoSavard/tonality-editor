@@ -35,8 +35,9 @@ button runs the two files through a series of checks to match them". The server 
 **Waits on the owner.**
 - Real recordings: the thresholds are from synthetic sounds. A camera clip and a recorder's file of the same
   moment, in a film's container for now, say whether "sure" is sure.
-- A recorder's WAV has no way into the library yet (AUDIO-SYNC.md §9, "Not built", 1): the next step, and the one
-  that makes Sync serve an external recorder.
+- A recorder's WAV is a clip of the library now (VIDEO.md, "Sounds in the library"; **built 2026-12-23**, server
+  and web): what makes Sync serve an external recorder. Not driven in a browser yet; no real recorder's file has
+  been through it (the tests' WAVs are ffmpeg's and one written by hand).
 - By ear: a long take's drift played out through the sound's `speed` (`atempo` at about 1.0001), against a resample.
 - Decided by the owner, 2026-12-23 (the questions doc, T1 to T5): a sound is never cut by Sync; a second storyline
   clip matched to a sound already lined up goes onto a lane (built); a wire between a synced clip and its sound,

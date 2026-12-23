@@ -471,6 +471,10 @@ pub async fn poster(
     let Some(clip) = clip_for(&app, &key).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
+    // A sound has no frame to show.
+    if clip.sound_only {
+        return StatusCode::NOT_FOUND.into_response();
+    }
     let edit = resolved(&app, edit_of(&app, &clip).await).await;
     #[cfg(feature = "immich")]
     if edit.is_identity()
@@ -737,13 +741,18 @@ pub(crate) fn encoding(body: &[u8]) -> Result<Codec, (StatusCode, String)> {
 /// Whether this server renders `clip`: its colour, or ProRes RAW, which is developed into a film first (module
 /// `video-formats` and the decoder's program; the worker's `as_developed`).
 pub(crate) fn renderable(clip: &Clip) -> bool {
-    clip.colour.renderable()
+    !clip.sound_only && clip.colour.renderable()
         || clip.colour == media::Colour::ProResRaw && tonality_video::ffmpeg::prores_raw()
 }
 
 /// Why `clip` can't be rendered: Apple Log without module `video-formats`, ProRes RAW without it or the decoder's
 /// program, or a colour that can't be told.
 pub(crate) fn unrenderable(clip: &Clip) -> (StatusCode, String) {
+    if clip.sound_only {
+        let why =
+            "it is a sound, with no picture: a timeline lays it as a sound, under the storyline";
+        return (StatusCode::UNPROCESSABLE_ENTITY, why.into());
+    }
     let why = match clip.colour {
         media::Colour::AppleLog | media::Colour::AppleLog2 => {
             format!("{} footage needs module video-formats", clip.colour.label())

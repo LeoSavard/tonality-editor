@@ -19,6 +19,11 @@ use crate::media::{self, Clip};
 /// a film until it is developed (docs/VIDEO.md, step 4).
 const EXTENSIONS: [&str; 6] = ["mov", "mp4", "m4v", "mts", "m2ts", "mkv"];
 
+/// The files that are a clip of sound alone (docs/VIDEO.md, "Sounds in the library"; the owner, 2026-12-23: a
+/// recorder's file, to sync with a camera's clip): a recorder's WAV or Broadcast Wave file, and the other files a
+/// sound comes in. A clip of these has no picture (`Clip::sound_only`).
+const SOUNDS: [&str; 7] = ["wav", "bwf", "flac", "aif", "aiff", "m4a", "mp3"];
+
 /// What a file was keyed as, with the size and time it had then: a file that has neither changed is not read
 /// again.
 #[derive(Clone, Serialize, Deserialize)]
@@ -265,7 +270,7 @@ impl Library {
             if ft.is_dir() {
                 let take = e.path().join("mosaic.json").is_file();
                 folders.push(Folder { name, take });
-            } else if is_file(&e) && is_film(&name) {
+            } else if is_file(&e) && is_clip(&name) {
                 let Ok(meta) = std::fs::metadata(e.path()) else {
                     continue;
                 };
@@ -753,6 +758,17 @@ pub fn is_film(name: &str) -> bool {
     EXTENSIONS.contains(&ext.as_str())
 }
 
+/// Whether a file is a sound alone, by its name (`SOUNDS`).
+pub fn is_sound(name: &str) -> bool {
+    let ext = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    SOUNDS.contains(&ext.as_str())
+}
+
+/// Whether a file is one of a folder's clips: a film, or a sound alone.
+pub fn is_clip(name: &str) -> bool {
+    is_film(name) || is_sound(name)
+}
+
 /// The films under `dir`, as (folder, path inside it, path). Hidden files and folders are left out (a videos
 /// folder's `.incoming`, among them), and so is a take's packed mosaic, whatever it is named: a folder with a
 /// `mosaic.json` names its movie there (`movie`), `mosaic.mov` before it did.
@@ -769,7 +785,7 @@ fn walk(root: &Path, dir: &Path, i: usize, out: &mut Vec<(usize, String, PathBuf
         let ft = e.file_type()?;
         if ft.is_dir() {
             walk(root, &path, i, out)?;
-        } else if is_file(&e) && is_film(&name) {
+        } else if is_file(&e) && is_clip(&name) {
             let rel = path
                 .strip_prefix(root)?
                 .to_string_lossy()
@@ -818,6 +834,27 @@ mod tests {
             rels,
             ["2026/2026-12-12/take-01/developed.mov", "older/mosaic.mov"]
         );
+    }
+
+    /// A recorder's file is one of a folder's clips, beside the films; other files are not.
+    #[test]
+    fn a_folders_sounds_are_its_clips_too() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in [
+            "A001.mov",
+            "ZOOM0001.WAV",
+            "room.flac",
+            "notes.txt",
+            "cover.jpg",
+        ] {
+            std::fs::write(dir.path().join(name), b"x").unwrap();
+        }
+        let mut out = Vec::new();
+        walk(dir.path(), dir.path(), 0, &mut out).unwrap();
+        let rels: Vec<_> = out.iter().map(|(_, r, _)| r.as_str()).collect();
+        assert_eq!(rels, ["A001.mov", "ZOOM0001.WAV", "room.flac"]);
+        assert!(is_sound("ZOOM0001.WAV") && !is_film("ZOOM0001.WAV") && is_clip("a.m4a"));
+        assert!(!is_sound("A001.mov") && !is_clip("notes.txt"));
     }
 
     /// The takes of a videos folder: the folders with a layout, wherever they are filed, hidden ones left out.

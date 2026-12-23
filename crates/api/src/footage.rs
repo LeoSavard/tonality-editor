@@ -1331,13 +1331,16 @@ pub async fn import(
             "The file has no name this server can keep: rename it and import it again.",
         );
     };
-    let film = tonality_video::library::is_film(&name);
+    // A sound alone (a recorder's file) is filed and read as a film is: a clip, of sound only.
+    let sound = tonality_video::library::is_sound(&name);
+    let film = sound || tonality_video::library::is_film(&name);
     if !film && !is_picture(FsPath::new(&name)) {
         return refuse(
             StatusCode::UNSUPPORTED_MEDIA_TYPE,
             &format!(
-                "{name} is neither a film nor a picture this server reads: import a film (.mov, .mp4, .m4v, .mts, \
-                 .m2ts, .mkv) or a picture (JPEG, HEIC, PNG, TIFF, WebP or a RAW)."
+                "{name} is not a film, a sound or a picture this server reads: import a film (.mov, .mp4, .m4v, \
+                 .mts, .m2ts, .mkv), a sound (.wav, .bwf, .flac, .aif, .m4a, .mp3) or a picture (JPEG, HEIC, PNG, \
+                 TIFF, WebP or a RAW)."
             ),
         );
     }
@@ -1375,8 +1378,13 @@ pub async fn import(
     else {
         return bad_template();
     };
+    // A sound is kept here, in the videos folder, whatever Immich takes: Immich keeps films and pictures.
     #[cfg(feature = "immich")]
-    let immich = crate::immich_footage::target(&app).await;
+    let immich = if sound {
+        None
+    } else {
+        crate::immich_footage::target(&app).await
+    };
     #[cfg(not(feature = "immich"))]
     let immich: Option<()> = None;
     if immich.is_none() && place.exists() {
@@ -1549,7 +1557,13 @@ pub async fn import(
             StatusCode::UNPROCESSABLE_ENTITY,
             &format!(
                 "{name} arrived but couldn't be read as a {}: it wasn't kept.",
-                if film { "film" } else { "picture" }
+                if sound {
+                    "sound"
+                } else if film {
+                    "film"
+                } else {
+                    "picture"
+                }
             ),
         );
     };
@@ -1804,8 +1818,43 @@ mod tests {
         // A type this server can't read.
         let (s, body) = send(&r, "name=notes.txt&day=2026-12-16", vec![1; 10]).await;
         assert_eq!(s, StatusCode::UNSUPPORTED_MEDIA_TYPE, "{body}");
-        assert!(body.contains("neither a film nor a picture"), "{body}");
+        assert!(body.contains("not a film, a sound or a picture"), "{body}");
         assert!(!day.join("notes.txt").exists());
+
+        // A recorder's file: a second of 16-bit sound at 8 kHz, as a WAV. Filed as a film is, and a clip of sound
+        // alone from then on (where this machine has ffprobe to read it).
+        let mut wav = Vec::new();
+        let samples = 8000u32;
+        wav.extend(b"RIFF");
+        wav.extend((36 + samples * 2).to_le_bytes());
+        wav.extend(b"WAVEfmt ");
+        wav.extend(16u32.to_le_bytes());
+        wav.extend([1u16, 1].iter().flat_map(|v| v.to_le_bytes()));
+        wav.extend([8000u32, 16000].iter().flat_map(|v| v.to_le_bytes()));
+        wav.extend([2u16, 16].iter().flat_map(|v| v.to_le_bytes()));
+        wav.extend(b"data");
+        wav.extend((samples * 2).to_le_bytes());
+        wav.extend((0..samples).flat_map(|i| (((i % 80) as i16 - 40) * 500).to_le_bytes()));
+        let (s, body) = send(&r, "name=ZOOM0001.WAV&day=2026-12-16", wav).await;
+        let probes = std::process::Command::new(tonality_video::ffmpeg::probe_program())
+            .arg("-version")
+            .output()
+            .is_ok_and(|o| o.status.success());
+        if probes {
+            assert_eq!(s, StatusCode::CREATED, "{body}");
+            let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+            assert_eq!(v["kind"], "video");
+            let clip = crate::video::clip_for(&app, v["key"].as_str().unwrap())
+                .await
+                .unwrap();
+            assert!(clip.sound_only && (clip.duration - 1.0).abs() < 0.01);
+            assert_eq!(clip.tags.colour, "Sound");
+            assert!(day.join("ZOOM0001.WAV").is_file());
+        } else {
+            assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+            assert!(body.contains("couldn't be read as a sound"), "{body}");
+        }
+        assert!(incoming_empty(), "nothing left waiting");
 
         // No room: the videos folder's reserve is more than the disk has.
         let mut full = config.clone();

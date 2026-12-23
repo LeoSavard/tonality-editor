@@ -152,11 +152,11 @@ series of checks to match them", on the server's timeline and the phone's.
 
 **Not built, in the order it matters.**
 
-1. **A recorder's own files in the library.** The library takes films only (`library::EXTENSIONS`), and the phone
-   imports movies only: a WAV has no way in. Until it has, Sync serves two cameras (or a phone and a camera) of one
-   moment, or a recording kept in a film's container. What it takes: a clip that is sound alone (probe, proxy as
-   AAC, no poster), the browser and the timeline's rows laying it as a sound, the phone's importer and library
-   likewise. The time reference of a Broadcast Wave file is already read (`Clip::time_of_day`).
+1. **A recorder's own files in the library: built on the server and the web, 2026-12-23** (docs/VIDEO.md,
+   "Sounds in the library"). A WAV, a Broadcast Wave file, FLAC, AIFF, M4A or MP3 in a videos folder, or imported
+   from the browser, is a clip of sound alone (`Clip::sound_only`): probed, previewed as AAC, shown in the library
+   with a sound's mark, and laid on a timeline as a sound, to sync or to keep. The time reference of a Broadcast
+   Wave file is read (`Clip::time_of_day`) and is the checks' timecode. The phone's side is its P-48.
 2. **The thresholds on real recordings** (§8). They are set on synthetic sounds (noise in bursts, another
    microphone's echo and hiss, AAC at 48 kb/s through ffmpeg): `Z_MIN`, the verdict's limits, `RIVAL`. The owner's
    camera and recorder pairs are to say whether "sure" is sure.

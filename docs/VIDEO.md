@@ -1088,6 +1088,30 @@ where it was last left on this device, the tab and the folder (`ClipBrowser.svel
 a timeline's **Add a clip** opens where it was last left for that timeline, else where it was last left anywhere, so
 the next clip from the same folder is two taps. Its tiles take as many columns as its width holds.
 
+**Sounds in the library** (the owner, 2026-12-23: a recorder's file, to sync with a camera's clip; AUDIO-SYNC.md §9).
+A file of sound alone in a videos folder is one of its clips, beside the films: `.wav`, `.bwf`, `.flac`, `.aif`,
+`.aiff`, `.m4a`, `.mp3` (`library::is_sound`).
+
+- **The clip.** Probed as a film is, keyed the same; with no picture stream (a cover's image is not one) it is a
+  clip of sound alone: `soundOnly: true` in its JSON (left out of a film's), width, height and frame rate 0, `codec`
+  its sound's, `colour` `unknown`, `hasAudio` true, its tags `Sound` where a film says its colour and `sound` where
+  it says its shape, size and rate (so one filter shows the sounds or leaves them out). A Broadcast Wave file's time
+  reference is its `timeOfDay`, which Sync audio reads as a film's timecode.
+- **What it has.** A preview (`…/proxy`, `…/proxy.mp4`: its sound as AAC in an MP4, no picture, made by the
+  worker as a film's is), its peaks, its file (`…/source`). **What it has not:** a poster (`404`), a still, a
+  grade, a render or a steadying (`422`, "it is a sound, with no picture"), and no place in a storyline or on a
+  lane: an export of a timeline that has one there is refused with the same sentence.
+- **Imported from the browser** (`POST /api/video/imports`) as a film is, and filed with the day's imports; kept in
+  the videos folder even where footage goes to Immich, which keeps films and pictures.
+- **On the pages.** The library shows it with a sound's mark and no link to a clip page (there is nothing to grade).
+  A timeline's **Import from your server**, or a file dropped on the page, lays it whole as a sound at the playhead,
+  under the storyline, chosen (`cut/model.ts`'s `addSound`): ready for the Sync tool, or to stay as music or a
+  voice.
+- **Tests.** `a_recorders_wav_is_a_clip_of_sound_alone` (the probe, the tags, the preview's arguments),
+  `a_wav_is_probed_as_a_sound_and_previewed_as_one` (a WAV ffmpeg wrote, through ffprobe and the preview),
+  `a_folders_sounds_are_its_clips_too`, the import's (`a_browser_imports_a_film_or_a_picture`: a WAV written by
+  hand, filed and read), `cut.test.mjs` (laid, rowed, synced). Not driven in a browser; no recorder's own file yet.
+
 **Scan the library** is the server's choice, off at first: on, every film of every folder not known yet is read in
 the background (four at a time, the keys kept every 10 s), so every clip is known and can be filtered; off, the
 clips known are those of the folders opened. Turning it off stops the scan under way, and what it found stays known.

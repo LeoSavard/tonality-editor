@@ -38,6 +38,8 @@ export type Clip = {
   make: string | null;
   /** What the clip is, in words, to show and filter by (`tonality_video::media::Tags`). */
   tags: Tags;
+  /** A clip of sound alone (a recorder's file): no picture; a timeline lays it as a sound. Left out of a film's. */
+  soundOnly?: boolean;
 };
 
 /** Mirrors `tonality_video::media::Tags`. */

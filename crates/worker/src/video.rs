@@ -766,7 +766,7 @@ pub async fn proxy_handler(
         if let Err(e) = as_developed(&w, &mut req.path, &mut req.clip) {
             return failed(e);
         }
-    } else if !raw && !req.clip.colour.proxyable() {
+    } else if !raw && !req.clip.sound_only && !req.clip.colour.proxyable() {
         return Json(Proxy::None {
             reason: format!("{} footage has no preview yet", req.clip.colour.label()),
         })

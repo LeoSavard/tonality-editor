@@ -13,6 +13,7 @@ import { before, blocks, layout, wires } from '../src/lib/modules/video/cut/trac
 import {
 	addOverlay,
 	addPicture,
+	addSound,
 	addTitle,
 	compactLanes,
 	endOf,
@@ -609,6 +610,22 @@ test('a small drift is split about the middle, a large one played out', () => {
 	const s = syncSound(long, { kind: 'item', index: 0 }, { kind: 'sound', index: 0 }, found(10, 1.0001), 4000).timeline.audio[0];
 	assert.ok(Math.abs(s.speed - 1.0001) < 1e-12 && s.at_s === 0);
 	assert.ok(Math.abs((s.out_s - s.in_s) / s.speed - 1800) < 1e-9, 'as long as its picture');
+});
+
+test('a clip of sound alone is laid whole as a sound, and synced like any other', () => {
+	// A recorder's file from the library, ten minutes long, laid at the playhead.
+	const r = addSound({ ...shoot(), audio: [] }, 'zoom', 600, 2.5);
+	assert.equal(r.index, 0);
+	const s = r.timeline.audio[0];
+	assert.deepEqual([s.key, s.in_s, s.out_s, s.at_s], ['zoom', 0, 600, 2.5]);
+	assert.ok(s.id);
+	assert.deepEqual(r.timeline.items, shoot().items, 'nothing of the storyline moves');
+	// Beside the sounds there, in its own row where they overlap.
+	const two = addSound(shoot(), 'zoom', 600, 0);
+	assert.deepEqual(soundLanes(two.timeline), [0, 1]);
+	// Synced to cam1 as a separated sound is.
+	const synced = syncSound(r.timeline, { kind: 'item', index: 0 }, { kind: 'sound', index: 0 }, found(100), 600).timeline;
+	assert.deepEqual([synced.audio[0].at_s, synced.items[0].wire], [-102, s.id]);
 });
 
 // ---------- the wire (docs/VIDEO.md, "The wire"; the phone's WireTests)

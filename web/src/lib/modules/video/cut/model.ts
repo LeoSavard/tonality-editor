@@ -215,6 +215,14 @@ export function unwire(t: Timeline, s: Sel): Timeline {
 	return { ...t, items: t.items.map((p, n) => off(p, n, 'item')), ...(t.overlays ? { overlays: t.overlays.map((p, n) => off(p, n, 'overlay')) } : {}) };
 }
 
+/** A clip of sound alone (a recorder's file, the library's `soundOnly`) laid whole as a sound from `at`, on the
+ *  first row under the storyline that is free there (`soundLanes`). The sound's index. */
+export function addSound(t: Timeline, key: string, seconds: number, at: number): Placed {
+	const s: SeparatedSound = { id: newId(), key, in_s: 0, out_s: Math.max(seconds, frame(t)), at_s: Math.max(0, at) };
+	const audio = [...soundsOf(t), s];
+	return { timeline: { ...t, audio }, index: audio.length - 1 };
+}
+
 export function removeSound(t: Timeline, j: number): Timeline {
 	if (!soundsOf(t)[j]) return t;
 	// What was wired to it is wired to nothing.

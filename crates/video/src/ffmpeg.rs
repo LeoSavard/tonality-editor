@@ -793,6 +793,41 @@ pub(crate) mod tests {
         );
     }
 
+    /// A recorder's WAV as ffmpeg writes one: probed as a clip of sound alone, and its preview its sound, no picture.
+    #[test]
+    fn a_wav_is_probed_as_a_sound_and_previewed_as_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("rec.wav");
+        let made = std::process::Command::new(program())
+            .args(["-hide_banner", "-v", "error", "-y", "-f", "lavfi", "-i"])
+            .arg("sine=frequency=440:sample_rate=48000:duration=2")
+            .args(["-c:a", "pcm_s24le"])
+            .arg(&src)
+            .status();
+        if !made.is_ok_and(|s| s.success()) {
+            return;
+        }
+        let clip = crate::media::probe(&src, 0, "rec.wav", "k".into()).unwrap();
+        assert!(clip.sound_only && clip.has_audio);
+        assert_eq!(
+            (clip.codec.as_str(), clip.width, clip.bits),
+            ("pcm_s24le", 0, 24)
+        );
+        assert!((clip.duration - 2.0).abs() < 0.01);
+        let out = dir.path().join("proxy.mp4");
+        let args = crate::media::proxy_args(&clip, &src, &out);
+        assert!(
+            std::process::Command::new(program())
+                .args(&args)
+                .output()
+                .unwrap()
+                .status
+                .success()
+        );
+        let proxy = crate::media::probe(&out, 0, "proxy.mp4", "k".into()).unwrap();
+        assert!(proxy.sound_only && proxy.codec == "aac" && (proxy.duration - 2.0).abs() < 0.1);
+    }
+
     /// Out through the reader and back in through the writer: the frames, the size and the sound survive, cut.
     #[test]
     fn frames_go_out_and_back_in() {

@@ -998,6 +998,16 @@ export class Editor {
 	/** A clip of the server's waiting, by its clip. */
 	waitClip(c: Clip) {
 		this.clips = { ...this.clips, [c.key]: c };
+		// A sound alone has no place to choose: it is laid at the playhead, under the storyline, and chosen (to sync
+		// it, or to move it).
+		if (c.soundOnly) {
+			if (!this.timeline) return;
+			const r = cut.addSound(this.timeline, c.key, c.duration, this.at);
+			this.change(r.timeline);
+			this.chosen = [];
+			this.selection = { kind: 'sound', index: r.index };
+			return;
+		}
 		this.wait([{ id: tl.newId(), kind: 'video', key: c.key, seconds: c.duration, name: c.name }]);
 	}
 	/** Plain text waiting, its style chosen afterwards with Edit clip (the phone's "Text"). */

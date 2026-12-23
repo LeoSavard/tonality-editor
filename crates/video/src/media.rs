@@ -121,6 +121,11 @@ pub struct Clip {
     /// What the clip is, in words, to show and to filter by (`Clip::tags`). Worked out each time the clip is read.
     #[serde(default)]
     pub tags: Tags,
+    /// A clip of sound alone (a recorder's WAV; `library::is_sound`): no picture, so no poster, grade or place
+    /// in the storyline or on a lane; a timeline lays it as a sound. Its width, height and frame rate are 0, its
+    /// codec its sound's, its colour unknown. Left out of its JSON where false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sound_only: bool,
 }
 
 /// The probe's version: 2 reads the camera's make.
@@ -144,6 +149,33 @@ pub struct Tags {
     pub colour: String,
     /// The year it was recorded, where it says.
     pub year: Option<String>,
+}
+
+impl Clip {
+    /// A sound's tags: "sound" where a film says its shape, size and rate, and "Sound" as its colour, so one
+    /// filter shows the sounds or leaves them out.
+    fn sound_tags(&self) -> Tags {
+        let length = match self.duration {
+            d if d < 10.0 => "under 10 s",
+            d if d < 60.0 => "10 s – 1 min",
+            d if d < 300.0 => "1 – 5 min",
+            _ => "over 5 min",
+        };
+        Tags {
+            make: self.make.clone(),
+            model: None,
+            orientation: "sound".into(),
+            resolution: "sound".into(),
+            rate: "sound".into(),
+            length: length.into(),
+            colour: "Sound".into(),
+            year: self
+                .created
+                .as_deref()
+                .filter(|c| c.len() >= 4 && c[..4].bytes().all(|b| b.is_ascii_digit()))
+                .map(|c| c[..4].to_string()),
+        }
+    }
 }
 
 /// The tags one can filter by, as the api names them.
@@ -195,6 +227,9 @@ impl Clip {
 
     /// The clip's tags, from what it is and from `upright` (set first).
     pub fn tags(&self) -> Tags {
+        if self.sound_only {
+            return self.sound_tags();
+        }
         let [w, h] = if self.upright % 2 == 1 {
             [self.height, self.width]
         } else {
@@ -369,13 +404,65 @@ pub fn from_probe(
     size: u64,
 ) -> Result<Clip> {
     let streams = json["streams"].as_array().cloned().unwrap_or_default();
-    let v = streams
-        .iter()
-        .find(|s| s["codec_type"] == "video" && s["disposition"]["attached_pic"] != 1)
-        .context("no video stream")?;
-    let has_audio = streams.iter().any(|s| s["codec_type"] == "audio");
     let format = &json["format"];
     let tags = &format["tags"];
+    let Some(v) = streams
+        .iter()
+        .find(|s| s["codec_type"] == "video" && s["disposition"]["attached_pic"] != 1)
+    else {
+        // No picture (a cover's image is not one): a clip of sound alone, where it has a sound.
+        let a = streams
+            .iter()
+            .find(|s| s["codec_type"] == "audio")
+            .context("no video stream, and no sound")?;
+        let duration: f64 = s(format, "duration")
+            .parse()
+            .ok()
+            .or_else(|| s(a, "duration").parse().ok())
+            .unwrap_or(0.0);
+        return Ok(Clip {
+            key,
+            rel: rel.to_string(),
+            root,
+            name: rel.rsplit('/').next().unwrap_or(rel).to_string(),
+            size,
+            duration,
+            width: 0,
+            height: 0,
+            fps_num: 0,
+            fps_den: 1,
+            codec: s(a, "codec_name").to_string(),
+            codec_tag: s(a, "codec_tag_string").to_string(),
+            bits: a["bits_per_raw_sample"]
+                .as_str()
+                .and_then(|b| b.parse().ok())
+                .or_else(|| a["bits_per_sample"].as_u64().map(|b| b as u32))
+                .unwrap_or(0),
+            full_range: false,
+            colour: Colour::Unknown,
+            rotation: 0,
+            upright: 0,
+            has_audio: true,
+            timecode: a["tags"]["timecode"]
+                .as_str()
+                .or_else(|| tags["timecode"].as_str())
+                .map(str::to_string),
+            time_of_day: time_of_day(&streams, tags),
+            created: tags["creation_time"]
+                .as_str()
+                .or_else(|| tags["date"].as_str())
+                .map(str::to_string),
+            camera: tags["encoded_by"]
+                .as_str()
+                .or_else(|| tags["originator"].as_str())
+                .map(str::to_string),
+            make: None,
+            probed: PROBE,
+            tags: Tags::default(),
+            sound_only: true,
+        });
+    };
+    let has_audio = streams.iter().any(|s| s["codec_type"] == "audio");
     let (fps_num, fps_den) = parse_rate(s(v, "avg_frame_rate"))
         .filter(|(n, _)| *n > 0)
         .or_else(|| parse_rate(s(v, "r_frame_rate")))
@@ -437,6 +524,7 @@ pub fn from_probe(
         make,
         probed: PROBE,
         tags: Tags::default(),
+        sound_only: false,
     })
 }
 
@@ -565,6 +653,9 @@ pub fn proxy_size(c: &Clip) -> (u32, u32) {
 /// HEVC: encoding HEVC is module `video-formats`' (patent pools), and AV1 plays in every current browser. Encoded on
 /// the CPU; the GPU stays the develop's.
 pub fn proxy_args(c: &Clip, src: &Path, out: &Path) -> Vec<String> {
+    if c.sound_only {
+        return sound_proxy_args(src, out);
+    }
     let (w, h) = proxy_size(c);
     let tags = c
         .colour
@@ -614,9 +705,93 @@ pub fn proxy_args(c: &Clip, src: &Path, out: &Path) -> Vec<String> {
     a
 }
 
+/// `ffmpeg` arguments that make the preview of a clip of sound alone: its first sound as AAC in an MP4, as a
+/// film's preview has its sound, with no picture (a cover's image left out). A browser plays it where it wouldn't
+/// play a recorder's 32-bit float WAV.
+fn sound_proxy_args(src: &Path, out: &Path) -> Vec<String> {
+    let mut a: Vec<String> = ["-hide_banner", "-v", "error", "-y", "-i"]
+        .map(String::from)
+        .to_vec();
+    a.push(src.display().to_string());
+    for x in [
+        "-map",
+        "0:a:0",
+        "-vn",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "160k",
+        "-ac",
+        "2",
+        "-movflags",
+        "+faststart",
+        "-f",
+        "mp4",
+        "-progress",
+        "pipe:1",
+        "-nostats",
+    ] {
+        a.push(x.into());
+    }
+    a.push(out.display().to_string());
+    a
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_recorders_wav_is_a_clip_of_sound_alone() {
+        // ffprobe's answer for a Broadcast Wave file: one sound, its time reference among the format's tags.
+        let json = serde_json::json!({
+            "streams": [{ "codec_type": "audio", "codec_name": "pcm_s24le", "codec_tag_string": "[1][0][0][0]",
+                          "sample_rate": "48000", "channels": 2, "bits_per_sample": 24, "duration": "600.000000" }],
+            "format": { "duration": "600.000000",
+                        "tags": { "time_reference": "1728000000", "date": "2026-12-01", "encoded_by": "ZOOM F3" } }
+        });
+        let c = from_probe(&json, None, 0, "day1/ZOOM0001.WAV", "k".into(), 172_800_000).unwrap();
+        assert!(c.sound_only && c.has_audio);
+        assert_eq!((c.width, c.height, c.fps_num, c.duration), (0, 0, 0, 600.0));
+        assert_eq!(
+            (c.codec.as_str(), c.bits, c.colour),
+            ("pcm_s24le", 24, Colour::Unknown)
+        );
+        assert_eq!(
+            c.time_of_day,
+            Some(36000.0),
+            "ten in the morning, at 48 kHz"
+        );
+        assert_eq!(c.camera.as_deref(), Some("ZOOM F3"));
+        let t = c.tags();
+        assert_eq!(
+            (
+                t.colour.as_str(),
+                t.orientation.as_str(),
+                t.length.as_str(),
+                t.year.as_deref()
+            ),
+            ("Sound", "sound", "over 5 min", Some("2026"))
+        );
+        // Written with `soundOnly`, which a film's JSON leaves out.
+        assert_eq!(serde_json::to_value(&c).unwrap()["soundOnly"], true);
+        // Its preview is its sound alone.
+        let args = proxy_args(&c, Path::new("in.wav"), Path::new("out.mp4")).join(" ");
+        assert!(args.contains("-map 0:a:0 -vn -c:a aac") && !args.contains("libsvtav1"));
+        // A file with a cover's image and a sound is a sound too; one with neither is refused.
+        let cover = serde_json::json!({
+            "streams": [{ "codec_type": "video", "codec_name": "mjpeg", "disposition": { "attached_pic": 1 } },
+                        { "codec_type": "audio", "codec_name": "mp3" }],
+            "format": { "duration": "3.5" }
+        });
+        assert!(
+            from_probe(&cover, None, 0, "a.mp3", "k".into(), 1)
+                .unwrap()
+                .sound_only
+        );
+        let none = serde_json::json!({ "streams": [], "format": {} });
+        assert!(from_probe(&none, None, 0, "a.wav", "k".into(), 1).is_err());
+    }
 
     fn film(codec_tag: &str, colour: Colour, rotation: i32, camera: Option<&str>) -> Clip {
         Clip {
@@ -645,6 +820,7 @@ mod tests {
             make: None,
             probed: PROBE,
             tags: Tags::default(),
+            sound_only: false,
         }
     }
 

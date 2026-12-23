@@ -127,7 +127,13 @@ columns as its width holds. -->
 
 {#snippet tile(c: Clip)}
 	{#snippet inner()}
-		{#if failed[c.key]}
+		{#if c.soundOnly}
+			<!-- A sound alone has no picture: its mark, and what it is. -->
+			<span class="flex aspect-video w-full flex-col items-center justify-center gap-1 rounded-photo bg-raised text-xs text-muted" data-testid="video.clip.sound">
+				<svg viewBox="0 0 16 16" class="size-8" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M1.5 7v2M4 4.5v7M6.5 6v4M9 2.5v11M11.5 5.5v5M14 7v2" /></svg>
+				Sound
+			</span>
+		{:else if failed[c.key]}
 			<span class="flex aspect-video w-full items-center justify-center rounded-photo bg-raised px-2 text-center text-xs text-muted">{c.colour === 'pro-res-raw' ? 'ProRes RAW: open it to develop it, and its picture shows' : `No picture yet: ${c.tags?.colour ?? 'this film'} can't be shown here`}</span>
 		{:else}
 			<img
@@ -146,6 +152,9 @@ columns as its width holds. -->
 	<li>
 		{#if onpick}
 			<button type="button" class="block w-full overflow-hidden rounded-card bg-panel text-left hover:bg-raised" onclick={() => onpick(c)}>{@render inner()}</button>
+		{:else if c.soundOnly}
+			<!-- A sound has no clip page (no picture to grade or cut): it is used from a timeline. -->
+			<div class="block overflow-hidden rounded-card bg-panel" title="A sound: add it to a timeline (+, Import from your server) to lay it under a clip or sync it">{@render inner()}</div>
 		{:else}
 			<a href="/videos/{c.key}" class="block overflow-hidden rounded-card bg-panel hover:bg-raised">{@render inner()}</a>
 		{/if}
