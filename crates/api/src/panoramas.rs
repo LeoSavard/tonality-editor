@@ -653,8 +653,8 @@ fn theirs(
     app: &App,
     device: &Option<Extension<Device>>,
     id: &str,
-) -> Result<(PathBuf, Record), Response> {
-    let none = || refuse(StatusCode::NOT_FOUND, "No such panorama.");
+) -> Result<(PathBuf, Record), Box<Response>> {
+    let none = || Box::new(refuse(StatusCode::NOT_FOUND, "No such panorama."));
     let dir = dir_of(app, id).ok_or_else(none)?;
     let r = load(&dir).ok_or_else(none)?;
     if !visible(&r, device) {
@@ -667,7 +667,7 @@ async fn answer(app: &App, device: &Option<Extension<Device>>, id: &str) -> Resp
     let _g = LOCK.lock().await;
     match theirs(app, device, id) {
         Ok((dir, r)) => Json(view(&dir, &r)).into_response(),
-        Err(r) => r,
+        Err(r) => *r,
     }
 }
 
@@ -718,7 +718,7 @@ pub async fn set(
         let _g = LOCK.lock().await;
         let (dir, mut r) = match theirs(&app, &device, &id) {
             Ok(x) => x,
-            Err(r) => return r,
+            Err(r) => return *r,
         };
         r.merge = c.merge;
         save(&dir, &r);
@@ -740,7 +740,7 @@ pub async fn start(
     {
         let _g = LOCK.lock().await;
         if let Err(r) = theirs(&app, &device, &id) {
-            return r;
+            return *r;
         }
     }
     if let Err((status, why)) = begin(&app, &id).await {
@@ -760,7 +760,7 @@ pub async fn cancel(
     {
         let _g = LOCK.lock().await;
         if let Err(r) = theirs(&app, &device, &id) {
-            return r;
+            return *r;
         }
     }
     if let Err((status, why)) = stop(&app, &id).await {
@@ -779,7 +779,7 @@ pub async fn file(
     {
         let _g = LOCK.lock().await;
         if let Err(r) = theirs(&app, &device, &id) {
-            return r;
+            return *r;
         }
     }
     let (within, name) = name.rsplit_once('/').unwrap_or(("", &name));
