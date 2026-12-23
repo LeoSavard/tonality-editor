@@ -34,14 +34,18 @@ machine without a GPU encoder catches the contract's machine-dependent values (b
 2026-12-22).
 
 **Landed since 2026-12-21** (newest first; PEER.md has the details the phone needs):
+- **Flat is the server's own merge's default; the cylinder is the way to ask for** (branch `flat-by-default`,
+  stacked on `merge-crop`, not merged; PEER S-53; "Flat by default", below): `straight-lines-option` had it the
+  other way round, which the owner corrected. `server` keeps straight lines straight wherever the phone's merge
+  does, and `cylinder` replaces `straight` as the fourth way.
 - **A merge's file says where its picture is whole** (branch `merge-crop`, stacked on `straight-lines-option`, not
   merged; PEER S-52; "A merge's file says where its picture is whole", below): `phone` and `larger` cut nothing,
   write the largest rectangle the frames fill as the DNG's `DefaultUserCrop`, and the editor opens a photo never
   edited cropped to it, Reset in the crop tool giving the rest back.
-- **A panorama's fourth way, `straight`** (branch `straight-lines-option`, stacked on `denoise-zero-gain`, not
-  merged; PEER S-51; "The server's own merge with its lines kept straight, a way to ask for", below): this
-  server's own merge is a cylinder past 100°, as it was, and the same drawn flat can be asked for where that
-  differs.
+- **A panorama's fourth way** (branch `straight-lines-option`, stacked on `denoise-zero-gain`, not merged; PEER
+  S-51; "The server's own merge with its lines kept straight, a way to ask for", below): a choice between this
+  server's own merge flat and on a cylinder where they differ. Which of the two is the default was turned about
+  by `flat-by-default`, above.
 - **Pictures larger than a texture** (branch `full-size`, stacked on `panorama-agree`, not merged; PEER S-47;
   "Pictures larger than a texture", below): the editor's loupe and export draw a linear DNG of any size at its own
   pixels, and a merged panorama is no longer held to 16,384 pixels a side.
@@ -146,6 +150,45 @@ phone's side is its branch of the same name (tonalite-ios, docs/PANORAMA.md, "Th
 - **Waiting on the owner:** whether the software renderer's ingest of clipped highlights is looked at (the research
   section, "What is not known", 3).
 
+## Flat by default (2026-12-23), branch `flat-by-default`
+
+Stacked on `merge-crop`; not merged, no pull request. `straight-lines-option` (two sections down) read the owner's
+"I much prefer flat, but the memory budget is quite significant. I would once again give the option to the user.
+Keep straight lines, more memory, more storage." as: a cylinder stays the rule past 100°, and flat is the way to
+ask for. Asked by the session that lands these branches whether to land them although the first two "make flat
+the default, which you didn't choose", the owner, 2026-12-23: "Yes, and I did choose flat as the default in that
+session, which is why you didn't see it." So the rule is `own-straight-lines`' again, and the choice offered is
+the other picture.
+
+- **`server` is flat wherever the phone's merge is.** `own::Shape::lines` is `Lines::Straight` by default: where
+  the solve by itself takes a cylinder (`pano::layout`, from 100° across or up, unchanged) and no solved frame
+  reaches further than 57° from the middle (`pano::flat_reach`; the phone's 55° and 2° for what the solve moves a
+  frame by), the layout is asked for a flat picture. Wider than that, the solve's own. Nothing is refused.
+- **The fourth way is `cylinder`** (`ways::Way::Cylinder`, `own::Lines::Cylinder`; filed as
+  `merged_<package>_cylinder.dng`), in place of `straight`: the solve's own cylinder, for less memory and a
+  smaller file. Offered where `straight` was (the phone decided a flat picture 90° or more across or up,
+  `ways::wide_and_flat`). Asked for where the solve is flat by itself, it writes nothing and ends with "This
+  server's own merge of it is flat without being asked, its view narrow enough: on a cylinder it would save
+  nothing."; where the frames reach too far for `server` to be flat, with a sentence saying the picture would be
+  the same.
+- **What each is said to need** is turned about with them: `server` the flat picture's (29.1 GB said for the
+  widest capture, 24.5 taken), `cylinder` the smaller one's (17.9 said, 15.0 taken).
+- **The routes and the page.** `capabilities.panoramas.ways` and the worker's `panoramaWays` end in `cylinder`;
+  `POST …/merge { "way": "cylinder" }`; `straight` is no longer a way (`422`). Nothing was released or deployed
+  with `straight`. Send footage shows *This server's own merge, on a cylinder* where *…, its lines kept straight*
+  was, saying that it takes less memory, is a smaller file, and bows lines other than verticals. The examples
+  `contract/server/capabilities-panoramas.json` and `panorama-ways.json` are written again (the second now has
+  `server` needing more than is free and `cylinder` fitting, which is what the choice is for).
+- **Measured** on the NVIDIA card, `tonality-dev pano-package --way`: the 44-frame capture `server` 22,464 ×
+  11,736 in 62 s with 24.5 GB held (581 MB), `cylinder` 17,912 × 11,192 in 52 s with 15.0 GB (460 MB). The pair
+  of ultra-wide frames, 105° up and down: 3,008 × 4,208 and 2,408 × 3,088. The 10- and 17-frame captures and a
+  pair of main-lens frames: `server` as before, `cylinder` not offered, and refused in under 3 s when asked
+  anyway.
+- **Not changed:** `tonality-dev pano` and `pano-package --own` take `own::Shape`'s default, so they are flat
+  under the same rule now; `--projection` still says otherwise.
+- **For the phone:** PEER S-53; its `PanoramaWay.straight`, already in its `main`, becomes `cylinder` on its
+  branch `panorama-cylinder` (its P-54).
+
 ## A merge's file says where its picture is whole (2026-12-23), branch `merge-crop`
 
 Stacked on `straight-lines-option`; not merged, no pull request. The phone's merge, and this server's drawing of
@@ -201,6 +244,10 @@ suggestion, the owner, 2026-12-23: "Go with your suggestion, also implement this
 - **For the phone:** PEER S-52; its side is on its branch `merge-crop` (2ce9a0b, its P-53).
 
 ## The server's own merge with its lines kept straight, a way to ask for (2026-12-23), branch `straight-lines-option`
+
+**Turned about the same day** (`flat-by-default`, above): the owner had chosen flat as the default, and the
+choice to offer is the cylinder. What follows is this branch as it was; of it the offer's condition, the estimates
+and the measurements stand, under the other way's name.
 
 Stacked on `denoise-zero-gain`; not merged, no pull request. `own-straight-lines` (two sections down) had made a
 flat picture the rule wherever the phone draws one. The owner, 2026-12-23, shown the widest capture both ways and
@@ -278,9 +325,9 @@ Stacked on `full-size`; not merged, no pull request. The owner, 2026-12-23, havi
 the phone's way and this server's own: "I prefer the server's implementation with the crop already done. I wonder
 if it keeps lines straight? If so, that's the clear winner for me."
 
-**Taken back in part the same day** (`straight-lines-option`, above): the owner chose the flat picture as a way to
-ask for, for what it takes, and not as the rule. Of this section the order on the page stands; the layout's rule
-is the old one again, and what is measured here for the widest capture drawn flat is that way's.
+**Taken back in part the same day** (`straight-lines-option`, above), **and restored** (`flat-by-default`, further
+above): the owner had chosen flat as the rule, as this section has it. The rule now lives in `own::Shape`
+(`Lines::Straight`), not in `pano::layout`, and the cylinder is a way to ask for.
 
 - **It did on two of the three, and now does on the third.** `pano::layout` drew a flat picture (straight lines
   straight) under 100° each way and a cylinder beyond; the phone's merge is flat while every corner is within 55°

@@ -16,9 +16,10 @@
 //! scale, and `server`, this server's own merge. Each is a photo of its own, filed beside the first as
 //! `merged_<package>_larger.dng` and `merged_<package>_server.dng` with its own key; the first is never replaced.
 //! A single package's answer says what each would be and what memory it needs, as the worker says it
-//! (`/v1/panorama/ways`). And where the worker offers it, `straight`: the server's own merge with its lines kept
-//! straight (`merged_<package>_straight.dng`; the owner, 2026-12-23: "Keep straight lines, more memory, more
-//! storage", as a choice).
+//! (`/v1/panorama/ways`). The server's own merge keeps straight lines straight wherever the phone's does (the
+//! owner, 2026-12-23: "I did choose flat as the default"), and where the worker offers it, `cylinder` is the same
+//! merge on a cylinder, for less memory and a smaller file (`merged_<package>_cylinder.dng`; the owner: "I would
+//! once again give the option to the user").
 //!
 //! Where a package stands is kept beside its files, in `<package>/.tonality.json`: whose it is, the choice, the state
 //! (`receiving`, `ready`, `queued`, `merging`, `merged`, `failed`, `cancelled`), the files still to come, the merge's
@@ -1065,7 +1066,7 @@ pub async fn start(
             Err(_) => {
                 return refuse(
                     StatusCode::UNPROCESSABLE_ENTITY,
-                    "The way to merge it is one of phone, larger, server, straight.",
+                    "The way to merge it is one of phone, larger, server, cylinder.",
                 );
             }
         }
@@ -1101,9 +1102,9 @@ pub async fn start(
                         "There is no larger picture to make of it: the phone's is as large as its frames, or as \
                          this server's memory allows now, or the phone decided nothing of it."
                     }
-                    Way::Straight => {
-                        "There is no picture of it with its lines kept straight to make: this server's own merge \
-                         keeps them already, or the view is too wide for it, or the phone decided nothing of it."
+                    Way::Cylinder => {
+                        "There is no cylinder to make of it: this server's own merge of it is flat without being \
+                         asked, or is on a cylinder already, or the phone decided nothing of it."
                     }
                     _ => "This server doesn't merge it that way.",
                 },
@@ -1301,8 +1302,8 @@ pub(crate) mod tests {
         Holds,
     }
 
-    /// What the stand-in worker offers of any package: the phone's way, the same half as large again, and its own,
-    /// for which it hasn't the memory.
+    /// What the stand-in worker offers of any package: the phone's way, the same half as large again, its own, for
+    /// which it hasn't the memory, and its own on a cylinder, for which it has.
     pub(crate) fn offered() -> Value {
         json!({
             "free": 8_000_000_000u64,
@@ -1310,8 +1311,8 @@ pub(crate) mod tests {
                 { "way": "phone", "width": 4000, "height": 2000, "needs": 1_000_000_000u64, "fits": true },
                 { "way": "larger", "width": 6000, "height": 3000, "times": 1.5, "needs": 2_000_000_000u64,
                   "fits": true },
-                { "way": "server", "needs": 9_000_000_000u64, "fits": false },
-                { "way": "straight", "needs": 12_000_000_000u64, "fits": false },
+                { "way": "server", "needs": 12_000_000_000u64, "fits": false },
+                { "way": "cylinder", "needs": 7_000_000_000u64, "fits": true },
             ],
         })
     }
@@ -1328,7 +1329,7 @@ pub(crate) mod tests {
                 get(|| async {
                     Json(json!({
                         "gpu": true, "panoramaMerge": true,
-                        "panoramaWays": ["phone", "larger", "server", "straight"],
+                        "panoramaWays": ["phone", "larger", "server", "cylinder"],
                     }))
                 }),
             )
@@ -1876,7 +1877,7 @@ pub(crate) mod tests {
         );
         assert_eq!(
             way(&v, "server"),
-            &json!({ "way": "server", "state": "offered", "needs": 9_000_000_000u64, "fits": false })
+            &json!({ "way": "server", "state": "offered", "needs": 12_000_000_000u64, "fits": false })
         );
         // What the phone is told this server does with panoramas.
         let app = App::new({
@@ -1888,7 +1889,7 @@ pub(crate) mod tests {
         .unwrap();
         assert_eq!(
             capabilities(&app).await,
-            json!({ "receive": true, "merge": true, "ways": ["phone", "larger", "server", "straight"] })
+            json!({ "receive": true, "merge": true, "ways": ["phone", "larger", "server", "cylinder"] })
         );
         // The list says what was made, and asks the worker nothing.
         let (_, all) = s.json("GET", "/api/panoramas", Value::Null).await;
@@ -1944,7 +1945,7 @@ pub(crate) mod tests {
             ),
             "{v}"
         );
-        assert_eq!(own["needs"], 9_000_000_000u64, "on offer again: {v}");
+        assert_eq!(own["needs"], 12_000_000_000u64, "on offer again: {v}");
         assert!(!s.merged_as(pano, "_server").exists());
         *s.does.lock().unwrap() = Does::Writes;
         let (st, _) = s.ask(pano, json!({ "way": "server" })).await;

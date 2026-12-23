@@ -566,7 +566,7 @@ pub fn pano_package(out: &std::path::Path, args: &[&str]) -> Result<()> {
                 .collect::<Vec<_>>()[..],
         ) else {
             bail!(
-                "pano-package <out.dng> <folder> --way phone|larger|server|straight takes nothing else"
+                "pano-package <out.dng> <folder> --way phone|larger|server|cylinder takes nothing else"
             );
         };
         return crate::phone_merge::pano_way(out, std::path::Path::new(folder), way);

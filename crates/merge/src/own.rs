@@ -17,12 +17,28 @@ use tonality_engine::{Gpu, Ingest};
 
 const STOPPED: &str = "the merge was stopped";
 
-/// What `Shape::straight` is refused with where the solve's own picture is flat: there is nothing to make.
-pub const STRAIGHT_ALREADY: &str = "This server's own merge of it keeps its lines straight already: the picture would be the same.";
+/// What `Lines::Cylinder` is refused with where the solve's own picture is flat: there is no cylinder to make.
+pub const CYLINDER_FLAT: &str = "This server's own merge of it is flat without being asked, its view narrow enough: on a cylinder it would save nothing.";
 
-/// How far past `pano::FLAT_REACH` a solved panorama may reach and still be drawn flat when asked: the offer is
-/// made from where the phone said its frames looked, and the solve moves them by a degree or so.
-const STRAIGHT_LEEWAY: f64 = 2.0;
+/// How far past `pano::FLAT_REACH` a solved panorama may reach and still be drawn flat: a way is offered from
+/// where the phone said its frames looked, and the solve moves them by a degree or so.
+const FLAT_LEEWAY: f64 = 2.0;
+
+/// Whether a wide panorama's straight lines stay straight.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Lines {
+    /// Flat, its straight lines straight, wherever no frame reaches further than `pano::FLAT_REACH` from the
+    /// middle: also where the solve by itself would take a cylinder (a capture over 100° across or up). The
+    /// owner, 2026-12-23: "I much prefer flat", and of this as the rule, "I did choose flat as the default".
+    /// Wider than that, what the solve takes.
+    #[default]
+    Straight,
+    /// What the solve takes by itself, a cylinder, where `Straight` would draw that capture flat: other lines
+    /// than verticals bow, for less memory and a smaller file (the owner, 2026-12-23: "I would once again give
+    /// the option to the user", `ways::Way::Cylinder`). Refused with a sentence where the picture would be the
+    /// one `Straight` makes.
+    Cylinder,
+}
 
 /// How a stitch is laid out, and how large it may be.
 #[derive(Clone, Debug)]
@@ -41,11 +57,8 @@ pub struct Shape {
     /// The seams cut around what moved between the frames (`pano::Canvas::cut`); without, each direction from
     /// the frame nearest it, as this solve's first version drew every picture: for comparing the two.
     pub cut: bool,
-    /// Flat, its straight lines straight, where the solve would choose a cylinder and no frame reaches further
-    /// than `pano::FLAT_REACH` from the middle; refused with a sentence where the solve's own picture is flat
-    /// already, or the frames reach further. The owner, 2026-12-23: "Keep straight lines, more memory, more
-    /// storage", as a choice (`ways::Way::Straight`). Not read when `projection` is given.
-    pub straight: bool,
+    /// Not read when `projection` is given.
+    pub lines: Lines,
 }
 
 impl Default for Shape {
@@ -57,7 +70,7 @@ impl Default for Shape {
             max_edge: 0,
             memory: None,
             cut: true,
-            straight: false,
+            lines: Lines::default(),
         }
     }
 }
@@ -253,23 +266,35 @@ pub fn stitch(
     }
     let sizes: Vec<(usize, usize)> = inputs.iter().map(|i| (i.w, i.h)).collect();
     let projection = match shape.projection {
-        None if shape.straight => {
-            // What the solve chooses by itself, found on a layout too small to be refused for its size.
+        None => {
+            // What the solve takes by itself, found on a layout too small to be refused for its size.
             let own = pano::layout(&sol, &sizes, None, 0.02, 600_000_000, false)?.projection;
             let reach = pano::flat_reach(&sol, &sizes);
-            if own == pano::Projection::Rectilinear {
-                return Err(STRAIGHT_ALREADY.into());
+            let may_be_flat = reach < pano::FLAT_REACH + FLAT_LEEWAY;
+            match shape.lines {
+                Lines::Straight if own != pano::Projection::Rectilinear && may_be_flat => {
+                    say(format!(
+                        "flat, its lines kept straight, where the solve by itself takes {own:?}: its frames reach {reach:.1}° from the middle"
+                    ));
+                    Some(pano::Projection::Rectilinear)
+                }
+                Lines::Straight => None,
+                Lines::Cylinder if own == pano::Projection::Rectilinear => {
+                    return Err(CYLINDER_FLAT.into());
+                }
+                Lines::Cylinder if !may_be_flat => {
+                    return Err(format!(
+                        "This server's own merge of it is not flat as it is: its frames reach {reach:.0}° from its middle, and {:.0}° is the most a flat picture holds. The picture would be the same.",
+                        pano::FLAT_REACH
+                    ));
+                }
+                Lines::Cylinder => {
+                    say(format!(
+                        "{own:?}, as the solve takes by itself, where the picture could be flat: its frames reach {reach:.1}° from the middle"
+                    ));
+                    None
+                }
             }
-            if reach >= pano::FLAT_REACH + STRAIGHT_LEEWAY {
-                return Err(format!(
-                    "This panorama is too wide for a picture that keeps its lines straight: its frames reach {reach:.0}° from its middle, and {:.0}° is the most.",
-                    pano::FLAT_REACH
-                ));
-            }
-            say(format!(
-                "flat where the solve chose {own:?}: its frames reach {reach:.1}° from the middle"
-            ));
-            Some(pano::Projection::Rectilinear)
         }
         given => given,
     };

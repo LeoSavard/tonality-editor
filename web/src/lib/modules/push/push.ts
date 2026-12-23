@@ -167,15 +167,15 @@ function patch(id: string, offset: number, blob: Blob, onprogress: (n: number) =
 }
 
 /** A way a panorama's package is merged here (`tonality_merge::ways::Way`): the phone's picture, which is the first;
- * the same picture at the frames' own size; this server's own merge; and that merge with its lines kept straight,
- * where it would bow them. */
-export type WayName = 'phone' | 'larger' | 'server' | 'straight';
+ * the same picture at the frames' own size; this server's own merge, which keeps straight lines straight wherever
+ * the phone's does; and that merge on a cylinder, where the flat picture is wide and costly. */
+export type WayName = 'phone' | 'larger' | 'server' | 'cylinder';
 
-/** The order the ways are shown in: the first merge, then this server's own and the same with its lines kept
- * straight, then the first drawn larger (the owner, 2026-12-23: of those that can be asked for, the server's own is
+/** The order the ways are shown in: the first merge, then this server's own and the same on a cylinder, then the
+ * first drawn larger (the owner, 2026-12-23: of those that can be asked for, the server's own is
  * the better picture). The server lists them as `tonality_merge::ways::Way::ALL` does, which the wire keeps; a way
  * this page doesn't know comes last. */
-const SHOWN_ORDER: string[] = ['phone', 'server', 'straight', 'larger'];
+const SHOWN_ORDER: string[] = ['phone', 'server', 'cylinder', 'larger'];
 const shown = (way: string) => {
 	const at = SHOWN_ORDER.indexOf(way);
 	return at < 0 ? SHOWN_ORDER.length : at;

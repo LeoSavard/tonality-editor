@@ -69,15 +69,15 @@
     },
     {
       "fits": false,
-      "needs": 9000000000,
+      "needs": 12000000000,
       "state": "offered",
       "way": "server"
     },
     {
-      "fits": false,
-      "needs": 12000000000,
+      "fits": true,
+      "needs": 7000000000,
       "state": "offered",
-      "way": "straight"
+      "way": "cylinder"
     }
   ]
 }

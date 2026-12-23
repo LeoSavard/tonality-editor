@@ -40,11 +40,11 @@
 //!                                        `--larger` draws what was decided at the frames' own scale, or as
 //!                                        near it as `--max-edge` allows (the editor's 16384 when not given)
 //!                                        (docs/research/multi-frame-and-denoise.md, "The phone's own merge, here")
-//! `tonality-dev pano-package <out.dng> <folder> --way phone|larger|server|straight`  the same package as a server's
+//! `tonality-dev pano-package <out.dng> <folder> --way phone|larger|server|cylinder`  the same package as a server's
 //!                                        job merges it, one of its ways (`tonality_merge::ways`): the
-//!                                        phone's picture, the same larger, the server's own solve, or that
-//!                                        solve drawn flat where it would be a cylinder; says first what each
-//!                                        would make and need
+//!                                        phone's picture, the same larger, the server's own solve (flat
+//!                                        wherever the phone's is), or that solve on a cylinder where it is
+//!                                        drawn flat; says first what each would make and need
 //! `tonality-dev pano-package <out.dng> <folder> --own [--bursts] [--no-motion] [--projection …] [--scale s]
 //!                  [--max-edge n] [--no-crop] [--nearest] [--png <out.png>]`  the same package by the server's own solve: its frames
 //!                                        (with `--bursts`, the sensor's own, merged here), placed with the

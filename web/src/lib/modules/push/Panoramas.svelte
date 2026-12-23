@@ -3,8 +3,8 @@ Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality
 The phone's panoramas kept on this server (`tonality_api::panoramas`; docs/DEVICES.md, "Panoramas"; docs/UI.md, "Send
 footage"), on the Send footage page: each package with where its merge stands, and, once that first picture (the one
 the phone made, or would make) is filed, the choice of more from the same frames: the same picture at the frames' own
-size, this server's own merge, and that merge with its lines kept straight where it would bow them, each said with
-the memory it needs before it is asked for. Each is a photo of its own beside the first; nothing is replaced. -->
+size, this server's own merge (flat, its lines kept straight, wherever your phone's is), and that merge on a cylinder
+where the flat picture is wide, each said with the memory it needs before it is asked for. Each is a photo of its own beside the first; nothing is replaced. -->
 <script lang="ts">
 	import { onDestroy } from 'svelte';
 	import Button from '$lib/ui/kit/Button.svelte';
@@ -75,7 +75,7 @@ the memory it needs before it is asked for. Each is a photo of its own beside th
 		phone: 'As your phone merges it',
 		larger: 'The same picture, larger',
 		server: "This server's own merge",
-		straight: "This server's own merge, its lines kept straight"
+		cylinder: "This server's own merge, on a cylinder"
 	};
 
 	/** What a way is, or would be, in a sentence. */
@@ -90,8 +90,8 @@ the memory it needs before it is asked for. Each is a photo of its own beside th
 			return `The same merge drawn from the frames at their own size${dims(w) ? `: ${dims(w)}` : ''}${times ? `, ${times}` : ''}.${memory ? ` It takes ${memory}.` : ''}`;
 		}
 		if (made) return dims(w);
-		if (w.way === 'straight') {
-			return `This server's own merge drawn flat, as your phone draws it: straight lines stay straight where the merge above bows them toward the picture's edges. It takes more memory, and its picture is a larger file${memory ? `: ${memory}${free}` : ''}.`;
+		if (w.way === 'cylinder') {
+			return `This server's own merge on a cylinder: it takes less memory and its picture is a smaller file, but lines other than verticals bow toward the picture's edges, where the merge above keeps them straight${memory ? `. It takes ${memory}${free}` : ''}.`;
 		}
 		return `The same frames matched again by this server, its seams cut around what moved and blended across, and the picture cut to a rectangle: another picture, to compare with your phone's. It takes several times the memory and the time${memory ? `: ${memory}${free}` : ''}.`;
 	}

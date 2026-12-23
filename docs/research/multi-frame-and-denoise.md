@@ -451,6 +451,17 @@ was (a cylinder from 100°), and flat is a way to ask for, `straight` (`ways::Wa
   other four narrower than 90°, and this solve draws them flat by itself: the 17-frame one, asked for anyway
   through `tonality-dev pano-package --way straight`, is refused in 3 s with the sentence above.
 
+**Flat is the rule (2026-12-23, branch `flat-by-default`).** The reading above had the owner's words the wrong
+way round. Asked whether the three branches should land although they "make flat the default", the owner: "I did
+choose flat as the default". So `server` is flat wherever no solved frame reaches further than 57° from the middle
+(`own::Lines::Straight`, the default of `own::Shape`; `pano::layout` itself still takes a cylinder from 100°, and
+`own::stitch` asks it for a flat picture), and the way to ask for is the other picture, `cylinder`
+(`ways::Way::Cylinder`, `own::Lines::Cylinder`): offered where `straight` was, made by leaving the layout to the
+solve, refused with a sentence where the solve is flat by itself or the frames reach too far for `server` to be
+flat. What each is said to need is turned about with them: 29.1 GB for `server` and 17.9 for `cylinder` on the
+widest capture, where 24.5 and 15.0 were taken. Nothing else of the section above changed: the sizes, the times
+and the two captures of six that are offered the choice are the same, by the other name.
+
 **Where the picture is whole (2026-12-23, branch `merge-crop`).** A panorama's frames rarely fill a rectangle,
 and `phone` and `larger` draw all of what the phone decided, black where no frame looked (26 % of the 44-frame
 capture's picture). The phone's merge cut nothing, and the owner chose that it stay so with a crop the editor can
