@@ -9,6 +9,13 @@
 # Every step runs even after one fails, so a red result names everything that is broken. The last line says what
 # passed or what failed (dev/beelink-ci posts it as the commit's status). Needs no network once `fetch` has run:
 #   ./dev/ci-checks fetch   # crates and npm packages; runs no package's code (npm's scripts are skipped)
+# dev/check runs some of these steps for the crates a change touched, through three optional variables; unset (as the
+# Beelink runs it), every step is the whole workspace's:
+#   CI_PACKAGES       the cargo packages of clippy-core and test-core, e.g. "-p tonality-color -p tonality-raw", in
+#                     place of --workspace --exclude 'tonality-ml*'
+#   CI_FULL_PACKAGES  the same for clippy-full and test-full (default: CI_PACKAGES)
+#   CI_FULL_FEATURES  their features, in place of tonality/full,tonality-devtools/full (cargo takes crate/feature for
+#                     the selected packages only)
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
@@ -16,6 +23,11 @@ export CARGO_PROFILE_DEV_DEBUG=line-tables-only CARGO_PROFILE_TEST_DEBUG=line-ta
 # Jobs, not threads: each rustc of the full build's test binaries can take 1–2 GB, and the Beelink has 12 GB in all.
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-6}"
 full=(--features tonality/full,tonality-devtools/full)
+core_packages=(--workspace --exclude 'tonality-ml*')
+[[ -z "${CI_PACKAGES:-}" ]] || read -ra core_packages <<< "$CI_PACKAGES"
+full_packages=("${core_packages[@]}")
+[[ -z "${CI_FULL_PACKAGES:-}" ]] || read -ra full_packages <<< "$CI_FULL_PACKAGES"
+[[ -z "${CI_FULL_FEATURES:-}" ]] || full=(--features "$CI_FULL_FEATURES")
 
 step_fetch() {
   cargo fetch --locked && (cd web && npm ci --ignore-scripts --no-audit --no-fund)
@@ -26,10 +38,10 @@ step_licences() {
   if ! command -v cargo-deny > /dev/null; then echo "cargo-deny isn't installed here: skipped"; return 0; fi
   cargo deny --all-features --offline check licenses
 }
-step_clippy-core() { cargo clippy --offline --workspace --exclude 'tonality-ml*' --all-targets -- -D warnings; }
-step_test-core() { cargo test --offline --workspace --exclude 'tonality-ml*'; }
-step_clippy-full() { cargo clippy --offline --workspace --exclude 'tonality-ml*' --all-targets "${full[@]}" -- -D warnings; }
-step_test-full() { cargo test --offline --workspace --exclude 'tonality-ml*' "${full[@]}"; }
+step_clippy-core() { cargo clippy --offline "${core_packages[@]}" --all-targets -- -D warnings; }
+step_test-core() { cargo test --offline "${core_packages[@]}"; }
+step_clippy-full() { cargo clippy --offline "${full_packages[@]}" --all-targets "${full[@]}" -- -D warnings; }
+step_test-full() { cargo test --offline "${full_packages[@]}" "${full[@]}"; }
 # The web app's edit types are generated from tonality-color and committed: fail if they've drifted.
 step_generated-ts() {
   TS_RS_EXPORT_DIR="$PWD/web/src/lib/generated" cargo test --offline -q -p tonality-color --features ts export_bindings \
@@ -60,7 +72,7 @@ step_parity() {
 all=(fmt licences clippy-core test-core clippy-full test-full generated-ts web install ml parity)
 case "${1:-}" in
   --list) printf '%s\n' fetch "${all[@]}"; exit 0 ;;
-  -h | --help) sed -n '2,12p' "$0"; exit 0 ;;
+  -h | --help) sed -n '2,19p' "$0"; exit 0 ;;
 esac
 steps=("$@")
 [[ ${#steps[@]} -gt 0 ]] || steps=("${all[@]}")

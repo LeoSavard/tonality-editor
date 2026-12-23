@@ -99,6 +99,29 @@ once it passes every check. The golden renders were blessed on 2026-12-22.
 (P-37) and plays the Level slider while it moves (P-38), on its branch `web-ui-port`. Answered in S-38: P-23,
 P-24, P-27, P-36, P-41. For the owner: P-25 (device routes to import and remove a colour stock) and P-42 (a panorama
 package, merged on the server and kept whole by Send footage).
+## The everyday gate, `./dev/check` (2026-12-22, reworked 2026-12-23), branch `helper/everyday-check`
+
+The owner asked to "streamline the test suite, CI runner, crawler, regression testing, so that it takes less time for
+updates to be released/deployed", then (2026-12-23): "rework #59 as a fast planner on top of the Beelink's
+dev/ci-checks".
+
+- **Built:** `./dev/run ./dev/check`, the fast, optional gate before a push (ARCHITECTURE.md, "Before pushing").
+  `dev/check-plan.mjs` maps the paths changed since the branch's upstream (else `origin/main`; `--base` overrides) and
+  in the working tree to crates: the crate that holds a path, the crates that embed it and their dependants, and the
+  crates whose tests read it at run time (`CARGO_MANIFEST_DIR` joined with a path, now scanned as `include_str!` was:
+  `contract/`, `shaders/`, `web/src/lib/formats.ts`, `deploy/`, `docs/MODULES.md`). dev/check then runs
+  `./dev/ci-checks <steps>` with `CI_PACKAGES`, `CI_FULL_PACKAGES` and `CI_FULL_FEATURES` set; dev/ci-checks reads
+  them in its four cargo steps and is unchanged when they are unset (the Beelink's run). The toolchain files, the
+  workspace's `Cargo.toml`/`Cargo.lock`, `dev/Dockerfile`, `.cargo/`, `deny.toml`, dev/ci-checks itself and a path no
+  rule covers run all of dev/ci-checks, and say why. The step commands are dev/ci-checks' alone: dev/check's own
+  copies and its `--all` are gone. In a worktree, `./dev/check` from the host (it mounts the git directory
+  read-only into the container). The planner's tests (`dev/check-plan.test.mjs`) run in the web's `npm test`.
+- **Kept from the first version:** dev/release-check's `software-renderer` step runs the GPU crates alone
+  (`dev/check-plan.mjs --gpu-crates`), and its `say`/`record`/`step` live in `dev/steps.sh`. Dropped: the workflow's
+  Playwright cache (Actions are off).
+- **Left out of dev/check on purpose:** the software-renderer pass the first version ran (dev/ci-checks has no such
+  step; the Beelink has no GPU, so its run is the software renderer's).
+
 ## The phone's merge and the server's are one (2026-12-22), branch `panorama-agree`
 
 The owner, that day: "get the server and phone to agree completely in how they merge images … the phone and server
@@ -319,34 +342,6 @@ phone's panorama".
   DNGs as loose photos and does not send `panorama.json` or `motion.csv` (PEER.md, S-36). Keeping the folder whole
   (as a take's folder is) needs a place for it and a decision on whether the server merges it by itself.
 - **For the phone:** PEER.md, S-36 and S-37.
-
-## The everyday gate, `./dev/check` (2026-12-22), branch `helper/everyday-check`
-
-The owner asked to "streamline the test suite, CI runner, crawler, regression testing, so that it takes less time for
-updates to be released/deployed". The everyday gate was the release check's: the whole workspace built and tested
-several times over (core, full, the software renderer, Clippy on the newest Rust), most of an hour for any change. The
-phone's repository already has the rule "an everyday change runs the tests of what it touched"; this is the server's.
-
-- **Built:** `dev/check [BASE]`, the gate before a push (ARCHITECTURE.md, "Working on it"). From the paths changed
-  since the merge-base with `origin/main` and in the working tree, `dev/check-plan.mjs` (in the dev container, from
-  `cargo metadata`) finds the crates that hold them, every crate that depends on those, and the steps: fmt always;
-  Clippy and the tests of the affected crates, core, and with the module features for the crates those change
-  (cargo takes `crate/feature` only for the selected crates, so the planner passes the fewest that turn on everything
-  the full build turns on in them); `tonality-ml*` on their own; the generated TypeScript when `tonality-color` is
-  affected; the software renderer for the affected crates that open a GPU; the web app's check and tests when
-  `web/`, `shaders/` or `tonality-color` changed; the licences when the manifests changed. `--list` shows the plan
-  and stops; `--all` runs the release check's gates. The release check's `software-renderer` step now runs the GPU
-  crates alone (`dev/check-plan.mjs --gpu-crates`: the crates depending on `tonality-engine` or on `wgpu`, six today),
-  as the other crates' tests cannot differ on lavapipe. Its `say`/`record`/`step` moved to `dev/steps.sh`, shared with
-  `dev/check`. CI's parity job keeps Playwright's Chromium between runs (`actions/cache`, keyed on the version
-  `web/package-lock.json` pins); the workflow itself still runs on a release tag or by hand only.
-- **Measured:** a comment added to `crates/xmp/src/lib.rs` (affected: `tonality-api`, `tonality-worker`, `tonality`;
-  six steps, 349 tests) ran in 2 min 29 s on the fresh worktree's first build and 1 min 08 s warm, against most of an
-  hour for the full gates. A change under `docs/`, `dev/` or `.github/` alone plans fmt and says so (0.4 s to plan).
-  The scoped `software-renderer` step, on lavapipe: the six GPU crates' 149 tests in 50 s with the target directory warm, where the whole workspace's 517 took 1 min 02 s warm (the step runs right after test-core, so it is always warm in the release check; the saving there is small, the point is that nothing that could differ is left out). `npm test`: 182 pass, the attribution
-  test skipped as it is in a worktree inside the container (checked by hand over the tree: no file misses the line).
-- **For the owner:** the release check's other stages (parity, install, add-ons, smoke, crawl, stress) are untouched;
-  they run before a release as before. Nothing in CI ran: the workflow runs on tags and by hand only.
 
 ## Clarity calibrated to the common range (2026-12-21), branch `helper/clarity`, merged and deployed
 

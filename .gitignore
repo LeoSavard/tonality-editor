@@ -10,7 +10,6 @@ node_modules
 /testdata/cache
 /testdata/parity-out
 /testdata/release-check
-/testdata/check
 /web/src/lib/color/tonality_color.wasm
 __pycache__/
 /deploy/installed

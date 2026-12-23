@@ -1,151 +1,88 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 # Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
-# dev/check — the everyday gate: the tests of what a change touched, before a push. The release check's gates build
-# and test the whole workspace several times over (most of an hour); the owner asked on 2026-12-22 that updates take
-# less time to release, so an everyday change runs the gates of the crates it touched, as the phone's repository does.
+# dev/check — the fast, optional gate before a push: dev/ci-checks' steps for what a change touched, not the whole
+# workspace's (the owner, 2026-12-22, asking that updates take less time to release). dev/ci-checks, which the
+# owner's Beelink runs on every pushed branch head, stays the full gate; the step commands live there alone.
 #
-#   ./dev/check [BASE]      what changed since BASE (default origin/main: the merge-base with it), committed or not
-#   ./dev/check --list      the plan (changed paths → crates → steps) and stop
-#   ./dev/check --all       every gate for every crate: the release check's gates, with the software renderer scoped
+#   ./dev/run ./dev/check [--base REV]   what changed since REV (default: the branch's upstream, else origin/main;
+#                                        the merge-base with it), committed or not, then those steps
+#   ./dev/run ./dev/check --list         the plan alone: changed paths → crates → steps, and why the rest is left out
+#   ./dev/run ./dev/check --paths -      plan (and run) for the paths on stdin instead of git's: `--list --paths -`
+#                                        shows what a change to them would run
+#   ./dev/check …                        the same from the host: it runs itself in the dev container, with the
+#                                        repository's git directory mounted read-only (a worktree's lives outside it)
 #
-# From `git diff --name-only BASE...HEAD` and the working tree's changes, dev/check-plan.mjs (in the dev container,
-# where cargo is) finds the crate each path belongs to (crates/<dir>; shaders/ is tonality-shaders; third_party/ is
-# tonality-libraw-sys; a file a crate embeds with include_str! or include_bytes! is that crate's; Cargo.toml and
-# Cargo.lock are every crate's), then every workspace crate that depends on one of those, transitively. Then, in the
-# dev container as the release check runs them:
-#   fmt                 `cargo fmt --all --check`, always: cheap, and the whole tree
-#   clippy-core, test-core   Clippy with warnings denied and the tests of the affected crates (`--package`), tonality-ml apart
-#   clippy-full, test-full   the same with the module features (`tonality/full`, `tonality-devtools/full`) for the
-#                       affected crates those features change, or that depend on one; left out when none does
-#   clippy-ml, test-ml  the affected tonality-ml crates, on their own as the release check runs them
-#   generated-ts        when tonality-color is affected: the generated TypeScript must not have drifted
-#   software-renderer   the affected crates whose tests open a GPU (they depend on tonality-engine or on wgpu), on
-#                       lavapipe (TONALITY_GPU=none); the others cannot differ there
-#   web-check, web-test when web/ changed, or shaders/ (its WGSL) or tonality-color (its wasm and types) is affected
-#   licenses            when Cargo.toml, Cargo.lock or deny.toml changed and the dev image has cargo-deny
-# Changes under docs/, dev/ or .github/ alone run fmt and say so. Clippy on the newest stable Rust runs with --all and in
-# the release check only. One line per step (pass or FAIL, seconds); the logs and results.tsv land in
-# testdata/check/<time>/; exit 0 only if nothing failed; the last line says what was skipped and why.
+# The plan is dev/check-plan.mjs's (its header says how paths map to crates). It runs `./dev/ci-checks <steps>` with
+# CI_PACKAGES, CI_FULL_PACKAGES and CI_FULL_FEATURES set to the affected crates; when it can't tell (the toolchain, the
+# workspace's Cargo.toml or Cargo.lock, dev/Dockerfile, .cargo/, deny.toml, dev/ci-checks itself, a path no rule
+# covers) it runs all of dev/ci-checks as the Beelink does, and says why. The last line is dev/ci-checks'.
 set -uo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
-. "$here/dev/worktree.sh"
-. "$here/dev/steps.sh"
 cd "$here" || exit 1
 
-base="origin/main"; list=0; all=0
+if [ ! -f /.dockerenv ]; then
+  extra=""
+  common="$(git rev-parse --path-format=absolute --git-common-dir)"
+  case "$common" in "$here"/*) ;; *) extra="-v $common:$common:ro" ;; esac
+  TONALITY_DEV_EXTRA="$extra ${TONALITY_DEV_EXTRA:-}" exec ./dev/run ./dev/check "$@"
+fi
+
+git() { command git -c safe.directory='*' "$@"; }
+base=""; list=0; paths_in=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --list) list=1; shift ;;
-    --all) all=1; shift ;;
+    --base) base="${2:?--base needs a revision}"; shift 2 ;;
+    --paths) paths_in="${2:?--paths needs - (stdin)}"; shift 2 ;;
     -h|--help) sed -n '4,/^set -uo/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
-    -*) echo "unknown argument: $1 (see --help)" >&2; exit 2 ;;
-    *) base="$1"; shift ;;
+    *) echo "unknown argument: $1 (see --help)" >&2; exit 2 ;;
   esac
 done
 
-# A worktree may reach testdata/cache through a link; the container then needs the target at the same path.
-extra=""
-if [ -L testdata/cache ]; then c="$(readlink -f testdata/cache)"; extra="-v $c:$c"; fi
-dev() { TONALITY_DEV_EXTRA="$extra ${DEV_EXTRA:-}" ./dev/run "$@"; }
-fullopt=(--features "tonality/full,tonality-devtools/full")
-skipped() { local IFS='|'; local s="${notes[*]:-nothing}"; echo "${s//|/; }"; }
-generated_ts() { # the release check's generated-ts step: export the bindings, then nothing under web/src/lib/generated may differ
-  dev bash -c 'TS_RS_EXPORT_DIR=/src/web/src/lib/generated cargo test -q -p tonality-color --features ts export_bindings && node web/scripts/attribute-generated.mjs' \
-    && git status --porcelain -- web/src/lib/generated | tee /dev/stderr | (! grep -q .)
-}
-
-# ---------- the plan
-core=(); fullset=(); ml=(); gpu=(); features=""; want_ts=0; want_web=0; want_licenses=0; notes=()
-if [ "$all" = 1 ]; then
-  say "every gate for every crate (--all) on $(git rev-parse --abbrev-ref HEAD) at $(git rev-parse --short HEAD)"
-  echo "  steps: fmt clippy-core test-core clippy-full test-full clippy-ml test-ml generated-ts software-renderer web-check web-test clippy-newest-rust licenses"
-  [ "$list" = 1 ] && exit 0
+if [ "$paths_in" = - ]; then
+  changed="$(cat)"
+  say_what="the paths given"
 else
+  if ! git rev-parse --git-dir > /dev/null 2>&1; then
+    echo "git can't see this checkout from inside the container (a worktree's git directory is outside it):" >&2
+    echo "run ./dev/check from the host; it mounts that directory read-only and runs itself here" >&2
+    exit 2
+  fi
+  [ -n "$base" ] || base="$(node dev/check-plan.mjs --default-base)"
   if ! git rev-parse --verify -q "$base" > /dev/null; then echo "no such revision: $base" >&2; exit 2; fi
   since="$(git merge-base "$base" HEAD)"
-  changed="$( { git diff --name-only "$since" HEAD; git status --porcelain --untracked-files=all | cut -c4- | sed 's/.* -> //'; } | sort -u )"
-  plan="$(printf '%s\n' "$changed" | dev node dev/check-plan.mjs)" || { echo "the planner failed (dev/check-plan.mjs)" >&2; exit 2; }
-  say "changes since $base ($(git rev-parse --short "$since")) and in the working tree, on $(git rev-parse --abbrev-ref HEAD) at $(git rev-parse --short HEAD):"
-  while IFS=$'\t' read -r kind a b; do
-    case "$kind" in
-      path) printf '  %-56s %s\n' "$a" "$b" ;;
-      crate) printf '  → %-28s %s\n' "$a" "$b" ;;
-      core) read -ra core <<< "$a" ;;
-      full) read -ra fullset <<< "$a" ;;
-      features) features="$a" ;;
-      ml) read -ra ml <<< "$a" ;;
-      gpu) read -ra gpu <<< "$a" ;;
-      generated-ts) want_ts="$a" ;;
-      web) want_web="$a" ;;
-      licenses) want_licenses="$a" ;;
-      note) notes+=("$a") ;;
-    esac
-  done <<< "$plan"
-  [ -n "$changed" ] || echo "  (nothing changed)"
-  echo "  steps: fmt${core[0]:+ clippy-core test-core}${fullset[0]:+ clippy-full test-full}${ml[0]:+ clippy-ml test-ml}$([ "$want_ts" = 1 ] && echo ' generated-ts')${gpu[0]:+ software-renderer}$([ "$want_web" = 1 ] && echo ' web-check web-test')$([ "$want_licenses" = 1 ] && echo ' licenses')"
-  [ ${#fullset[@]} = 0 ] || echo "  the full pass: --features $features"
-  [ ${#notes[@]} = 0 ] || echo "  skipped: $(skipped)"
-  [ "$list" = 1 ] && exit 0
+  changed="$( { git diff --name-only --no-renames "$since" HEAD; git status --porcelain --no-renames --untracked-files=all | cut -c4-; } | sort -u )"
+  say_what="changes since $base ($(git rev-parse --short "$since")) and in the working tree, on $(git rev-parse --abbrev-ref HEAD) at $(git rev-parse --short HEAD)"
 fi
 
-# ---------- the steps
-stamp="$(date +%Y%m%d-%H%M%S)"
-run="testdata/check/$stamp"
-mkdir -p "$run/logs"
-results="$run/results.tsv"; : > "$results"
+plan="$(printf '%s\n' "$changed" | node dev/check-plan.mjs)" || { echo "the planner failed (dev/check-plan.mjs)" >&2; exit 2; }
+steps=(); packages=""; full_packages=""; full_features=""; all=(); notes=()
+echo "$say_what:"
+[ -n "$changed" ] || echo "  (nothing changed)"
+while IFS=$'\t' read -r kind a b; do
+  case "$kind" in
+    path) printf '  %-56s %s\n' "$a" "$b" ;;
+    crate) printf '  → %-28s %s\n' "$a" "$b" ;;
+    steps) read -ra steps <<< "$a" ;;
+    packages) packages="$a" ;;
+    full-packages) full_packages="$a" ;;
+    full-features) full_features="$a" ;;
+    all) all+=("$a") ;;
+    note) notes+=("$a") ;;
+  esac
+done <<< "$plan"
 
-if [ "$all" = 1 ]; then
-  # The release check's gates (dev/release-check), kept in step with them.
-  step check fmt dev cargo fmt --all --check
-  step check clippy-core dev cargo clippy --workspace --exclude 'tonality-ml*' --all-targets -- -D warnings
-  step check test-core dev cargo test --workspace --exclude 'tonality-ml*'
-  step check clippy-full dev cargo clippy --workspace --exclude 'tonality-ml*' --all-targets "${fullopt[@]}" -- -D warnings
-  step check test-full dev cargo test --workspace --exclude 'tonality-ml*' "${fullopt[@]}"
-  step check clippy-ml dev cargo clippy -p 'tonality-ml*' --all-targets -- -D warnings
-  step check test-ml dev cargo test -p 'tonality-ml*'
-  step check generated-ts generated_ts
-  read -ra gpu <<< "$(dev node dev/check-plan.mjs --gpu-crates)"
-  step check software-renderer env TONALITY_GPU=none TONALITY_DEV_EXTRA="$extra" ./dev/run cargo test "${gpu[@]}"
-  step check web-check dev bash -c 'cd web && npm run check'
-  step check web-test dev bash -c 'cd web && npm test'
-  step check clippy-newest-rust dev bash -c 'rustup toolchain install stable --profile minimal -c clippy > /dev/null 2>&1; rustup run stable rustc --version && for f in "" "--features tonality/full,tonality-devtools/full"; do CARGO_TARGET_DIR="$TONALITY_TARGET_DIR-stable" rustup run stable cargo clippy -q --workspace --exclude "tonality-ml*" --all-targets $f -- -D warnings || exit 1; done'
-  want_licenses=1
+if [ ${#all[@]} -gt 0 ]; then
+  echo "  every step, for every crate (all of dev/ci-checks, as the Beelink runs it), because:"
+  printf '    %s\n' "${all[@]}"
+  run=(./dev/ci-checks)
 else
-  step check fmt dev cargo fmt --all --check
-  if [ ${#core[@]} -gt 0 ]; then
-    step check clippy-core dev cargo clippy "${core[@]/#/--package=}" --all-targets -- -D warnings
-    step check test-core dev cargo test "${core[@]/#/--package=}"
-  fi
-  if [ ${#fullset[@]} -gt 0 ]; then
-    step check clippy-full dev cargo clippy "${fullset[@]/#/--package=}" --all-targets --features "$features" -- -D warnings
-    step check test-full dev cargo test "${fullset[@]/#/--package=}" --features "$features"
-  fi
-  if [ ${#ml[@]} -gt 0 ]; then
-    step check clippy-ml dev cargo clippy "${ml[@]/#/--package=}" --all-targets -- -D warnings
-    step check test-ml dev cargo test "${ml[@]/#/--package=}"
-  fi
-  [ "$want_ts" = 1 ] && step check generated-ts generated_ts
-  if [ ${#gpu[@]} -gt 0 ]; then
-    step check software-renderer env TONALITY_GPU=none TONALITY_DEV_EXTRA="$extra" ./dev/run cargo test "${gpu[@]/#/--package=}"
-  fi
-  if [ "$want_web" = 1 ]; then
-    step check web-check dev bash -c 'cd web && npm run check'
-    step check web-test dev bash -c 'cd web && npm test'
-  fi
+  echo "  steps: ${steps[*]}"
+  [ -z "$packages" ] || echo "  core: $packages"
+  [ -z "$full_packages" ] || echo "  full: $full_packages --features $full_features"
+  [ ${#notes[@]} = 0 ] || printf '  left out: %s\n' "${notes[@]}"
+  run=(env CI_PACKAGES="$packages" CI_FULL_PACKAGES="$full_packages" CI_FULL_FEATURES="$full_features" ./dev/ci-checks "${steps[@]}")
 fi
-if [ "$want_licenses" = 1 ]; then
-  if dev cargo deny --version > /dev/null 2>&1; then
-    step check licenses dev cargo deny --all-features check licenses
-  else
-    record check licenses skipped 0 - "cargo-deny is not in the dev image (CI runs it)"
-  fi
-fi
-
-# ---------- the last word
-fails="$(awk -F'\t' '$3=="FAIL"' "$results" | wc -l)"
-passes="$(awk -F'\t' '$3=="pass"' "$results" | wc -l)"
-say "$([ "$fails" = 0 ] && echo PASSED || echo FAILED): $passes passed, $fails failed — logs in $run/logs/"
-if [ "$all" = 1 ]; then say "skipped: nothing (--all)"
-else say "skipped: $(skipped)"; fi
-[ "$fails" = 0 ]
+[ "$list" = 1 ] && exit 0
+exec "${run[@]}"

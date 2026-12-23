@@ -193,32 +193,35 @@ The global Saturation slider (PR #4: one commit for the core, one for the UI) is
   phone, through a tunnel to `./dev/serve`, since Safari's WebGPU needs HTTPS. The page posts its renders as a run
   under `<state>/parity/<run>/`. Then `tonality-dev parity compare web/static/parity testdata/parity-out <run dir>`
   checks them against this machine's native renders (run `parity native` first if the fixtures changed).
-- **Before pushing, run what CI runs:** `./dev/run ./dev/ci-checks` (docs/CI.md), every step or some (`--list`). The
-  owner's Beelink runs the same on every pushed branch head and posts `beelink/checks`; GitHub's own CI stays off (its
-  free minutes), so never start it. `check` and
-  `test` passing is *not* the gate; Clippy is, with warnings denied:
+- **Before pushing.** `./dev/run ./dev/check` is the fast, optional gate for what you touched. `./dev/run
+  ./dev/ci-checks` is the full gate (docs/CI.md): every step or some (`--list`), and the owner's Beelink runs it on
+  every pushed branch head and posts the result as the commit status `beelink/checks`. GitHub's own CI stays off (its
+  free minutes), so never start it. `check` and `test` passing is *not* the gate; Clippy is, with warnings denied.
 
   ```bash
-  ./dev/check            # what changed since origin/main (committed or not), the crates that hold it and depend on it
-  ./dev/check --list     # the plan alone: changed paths → crates → steps, and why the rest is skipped
-  ./dev/check --all      # every gate for every crate: the release check's gates
+  ./dev/run ./dev/check                # dev/ci-checks' steps for what changed since the upstream (committed or not)
+  ./dev/run ./dev/check --list         # the plan alone: changed paths → crates → steps, and what is left out and why
+  ./dev/run ./dev/check --base origin/main
+  printf 'contract/server/capabilities.json\n' | ./dev/run ./dev/check --list --paths -   # a plan for given paths
+  ./dev/check                          # the same from the host; in a worktree, the way that works (below)
+  ./dev/run ./dev/ci-checks            # the full gate, as the Beelink runs it
   ```
 
-  From `git diff --name-only` against the merge-base with `origin/main` (another BASE can be given) plus the working
-  tree's changes, `dev/check-plan.mjs` (run in the dev container, from `cargo metadata`) finds the crate each path
-  belongs to (`crates/<dir>`; `shaders/` is `tonality-shaders`; `third_party/` is `tonality-libraw-sys`; a file a
-  crate embeds with `include_str!` or `include_bytes!` is that crate's; `Cargo.toml` and `Cargo.lock` are every
-  crate's), then every workspace crate that depends on one of those. Then, in the dev container, as the release
-  check runs them: `cargo fmt --all --check` always; Clippy and the tests of the affected crates (`--package`); the
-  same with the module features (`tonality/full`, `tonality-devtools/full`) for the affected crates those features
-  change or that depend on one; the affected `tonality-ml*` crates on their own; the generated TypeScript's drift
-  check when `tonality-color` is affected; the affected GPU crates' tests on the software renderer; `npm run check`
-  and `npm test` when `web/`, `shaders/` or `tonality-color` changed; the licences when `Cargo.toml`, `Cargo.lock`
-  or `deny.toml` changed. A change under `docs/`, `dev/` or `.github/` alone runs fmt and says so. One line per step
-  with pass or FAIL and its seconds, the logs in `testdata/check/<time>/`, and a last line saying what was skipped
-  and why. A change to `crates/xmp` (the API, the worker and the server depend on it: six steps, 349 tests) ran in
-  2 min 29 s on a fresh worktree's first build and 1 min 08 s with the target directory warm; a change to
-  `tonality-color` reaches every crate and runs the whole list.
+  dev/check compares with the branch's upstream (what is already pushed; `origin/main` when there is none) and the
+  working tree. `dev/check-plan.mjs` (from `cargo metadata`) maps each path to crates: the crate whose directory holds
+  it (`shaders/` is `tonality-shaders`, `third_party/` `tonality-libraw-sys`), every crate that embeds it
+  (`include_str!`, `include_bytes!`, a build script's path), and then their dependants; and the crates whose tests
+  read it at run time (`Path::new(env!("CARGO_MANIFEST_DIR")).join("../../contract")`, `concat!(env!(…), …)`), for
+  their own tests only: so `contract/`, `shaders/uniforms/`, `web/src/lib/formats.ts` and `docs/MODULES.md` reach the
+  tests that read them. It then runs `./dev/ci-checks <steps>` with `CI_PACKAGES`, `CI_FULL_PACKAGES` and
+  `CI_FULL_FEATURES` set to those crates: fmt and web always (the attribution check covers every file), Clippy and
+  the tests core and full, the licences when a `Cargo.toml` changed, the generated TypeScript when `tonality-color` is
+  built from the change, `ml`, `install` and `parity` when what they build changed. The step commands live in
+  dev/ci-checks alone. What the planner can't tell (the workspace's `Cargo.toml` or `Cargo.lock`,
+  `rust-toolchain.toml`, `.cargo/`, `deny.toml`, `dev/Dockerfile`, `dev/ci-checks` itself, a path no rule covers) runs
+  all of dev/ci-checks, and the plan says why. In a worktree, git's own files are outside what the container mounts:
+  run `./dev/check` from the host, which starts the container itself with that directory mounted read-only. The
+  planner's tests are `dev/check-plan.test.mjs`, run by the web's `npm test`.
 
   CI's other job is parity. It builds the fixtures, renders them natively and in Chromium's WebGPU under
   SwiftShader, compares the two, and checks the browser's clip level (`levels-check.mjs`).

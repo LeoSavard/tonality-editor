@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
-# Sourced by dev/release-check and dev/check: one step at a time, each logged and recorded with its result and its
-# seconds. The caller sets $run (the folder of this run; logs go to $run/logs/) and $results (its results.tsv).
+# Sourced by dev/release-check: one step at a time, each logged and recorded with its result and its seconds.
+# The caller sets $run (the folder of this run; logs go to $run/logs/) and $results (its results.tsv).
 # shellcheck shell=bash disable=SC2154
 say() { printf '%s  %s\n' "$(date +%H:%M:%S)" "$*"; }
 record() { # stage name status seconds log [note]
