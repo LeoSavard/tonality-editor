@@ -451,6 +451,17 @@ was (a cylinder from 100°), and flat is a way to ask for, `straight` (`ways::Wa
   other four narrower than 90°, and this solve draws them flat by itself: the 17-frame one, asked for anyway
   through `tonality-dev pano-package --way straight`, is refused in 3 s with the sentence above.
 
+**Where the picture is whole (2026-12-23, branch `merge-crop`).** A panorama's frames rarely fill a rectangle,
+and `phone` and `larger` draw all of what the phone decided, black where no frame looked (26 % of the 44-frame
+capture's picture). The phone's merge cut nothing, and the owner chose that it stay so with a crop the editor can
+undo, here as well. The merge finds the largest rectangle every pixel of which a frame saw, as it draws
+(`stitch::whole`: for each row the height of seen pixels above each column, then the largest rectangle under those
+heights with a stack, the well-known method; a few bytes a column, one pass), and writes it as the DNG's
+`DefaultUserCrop`. Measured: 59 % of that picture (21,128 × 11,759 of 25,629 × 16,308) and 82 % of the 10-frame
+one, with no time added (21 s before and after). The largest rectangle, not the frames' bounding box cut at some
+share seen: any black inside the starting crop would be the first thing the eye lands on. The editor's part is in
+DESIGN.md, §15, "The crop a file asks for". This server's own merge cuts its picture itself and writes no tag.
+
 **The merged file** is written as the phone writes its own (`stitch::editor::write`): half floats (rounded to the
 nearest, as the phone's writer does) in linear Rec. 2020 (D65), `ColorMatrix1` Rec. 2020's and the neutral 1, 1, 1,
 `BaselineExposure` the editor's 1.15 stops and what the headroom takes, `UniqueCameraModel` "Tonalite merge", the

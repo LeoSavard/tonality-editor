@@ -739,13 +739,17 @@ export function createEditor(editKey: string, url: () => URL) {
 		return [[c.left, c.top], [c.right, c.top], [c.right, c.bottom], [c.left, c.bottom]].every((p) => insideQuad(quad, p as [number, number]));
 	}
 
-	/** Change the geometry, fitting the crop to it, and drop it altogether once it does nothing. */
+	/**
+	 * Change the geometry, fitting the crop to it, and drop it altogether once it does nothing. Not for a photo whose
+	 * file asks for a crop to start with (`info.userCrop`, a merged panorama's): with no geometry it would open
+	 * cropped again, so "all of the picture" is kept, said outright.
+	 */
 	function setGeometry(patch: Partial<Geometry>) {
 		const size = pictureSize();
 		if (!edit || !size) return;
 		const was: Geometry = $state.snapshot(edit.geometry) ?? NO_GEOMETRY;
 		const next = packer.fit({ ...was, ...patch }, was, size);
-		if (isNoGeometry(next) && !next.ratio) delete edit.geometry;
+		if (isNoGeometry(next) && !next.ratio && !meta?.info.userCrop) delete edit.geometry;
 		else edit.geometry = next;
 		changed();
 	}
@@ -870,9 +874,12 @@ export function createEditor(editKey: string, url: () => URL) {
 		return (edit?.geometry?.rotate ?? 0) % 2 ? size[1] / size[0] : size[0] / size[1];
 	}
 
+	/** All of the picture again, nothing turned or straightened: for a photo that opened cropped as its file asks
+	 * (`setGeometry`), said outright, which is a change the save keeps. */
 	function resetGeometry() {
 		if (!edit) return;
-		delete edit.geometry;
+		if (meta?.info.userCrop) edit.geometry = { ...NO_GEOMETRY, crop: { ...NO_GEOMETRY.crop } };
+		else delete edit.geometry;
 		changed();
 		committed();
 	}
@@ -2189,7 +2196,7 @@ export function createEditor(editKey: string, url: () => URL) {
 			defaults = packer.defaultEdit();
 			const asShot = packer.pack(defaults, meta!.info.color, meta!.info.sourceKind ?? 'raw', display);
 			asShotWb = { temperatureK: asShot.temperatureK, tint: asShot.tint };
-			await session.begin(state, meta!.info.lensProfile, meta!.info.exposureIntent);
+			await session.begin(state, meta!.info.lensProfile, meta!.info.exposureIntent, meta!.info.userCrop);
 			const prefs = await settings();
 			display = prefs.outputSpace;
 			displaySpace = display;

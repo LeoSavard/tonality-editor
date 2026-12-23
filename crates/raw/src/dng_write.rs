@@ -47,7 +47,14 @@ pub struct DngNotes<'a> {
     /// (`+HH:MM`) where it is known: TIFF's `DateTime`, and EXIF's `DateTimeOriginal` and `OffsetTimeOriginal`
     /// in a directory of their own, where a library looks for the day a photo was taken.
     pub taken: Option<(&'a str, Option<&'a str>)>,
+    /// Where the picture is whole, `[x0, y0, x1, y1]` in its pixels as stored (the far edges past its last ones):
+    /// DNG's `DefaultUserCrop`, the crop an editor starts with and a person can undo (`RawInfo::user_crop` reads
+    /// it back). `None`, or a rectangle not inside the picture: nothing is said, and all of the picture is meant.
+    pub default_user_crop: Option<[u32; 4]>,
 }
+
+/// DNG 1.4's `DefaultUserCrop`.
+pub const DEFAULT_USER_CROP: u16 = 51125;
 
 const TILE: usize = 256;
 
@@ -341,6 +348,23 @@ pub fn write_with(
     if let Some(text) = notes.description {
         entries.push(ascii(270, text));
     }
+    let (width, height) = (w as u32, h as u32);
+    if let Some([x0, y0, x1, y1]) = notes
+        .default_user_crop
+        .filter(|c| c[0] < c[2] && c[1] < c[3] && c[2] <= width && c[3] <= height)
+    {
+        // Top, left, bottom, right as shares of the picture, each its own pixels over its size: exact, where
+        // six decimals are not, and as Tonalité for iPhone writes its own.
+        entries.push(Entry {
+            tag: DEFAULT_USER_CROP,
+            kind: RATIONAL,
+            count: 4,
+            bytes: [y0, height, x0, width, y1, height, x1, width]
+                .iter()
+                .flat_map(|v| v.to_le_bytes())
+                .collect(),
+        });
+    }
     // EXIF's own directory (EXIF 2.32), after the first one's values: when the picture was taken.
     let mut exif: Vec<Entry> = vec![];
     if let Some((taken, offset)) = notes.taken {
@@ -552,6 +576,7 @@ mod tests {
             unique_camera_model: Some("Tonalité merge"),
             description: Some("panorama of 4 frames; method: Tonalité stitch 1; 594 × 450, flat"),
             taken: Some(("2026:11:03 10:00:00", Some("+02:00"))),
+            default_user_crop: Some([30, 13, 270, 247]),
         };
         write_with(&path, w, h, &rgb, &meta, &notes).unwrap();
         let bytes = std::fs::read(&path).unwrap();
@@ -578,13 +603,42 @@ mod tests {
         let offset = u32_at(entry(exif, 36881).expect("OffsetTimeOriginal") + 8);
         assert_eq!(&bytes[offset..offset + 7], b"+02:00\0");
         assert!(entry(8, 306).is_some() && entry(8, 270).is_some());
-        // And the picture reads as it did.
+        // Where the picture is whole, as DNG's DefaultUserCrop: top, left, bottom, right, each over its size.
+        let crop = entry(8, DEFAULT_USER_CROP as usize).expect("DefaultUserCrop");
+        assert_eq!((u16_at(crop + 2), u32_at(crop + 4)), (5, 4));
+        let at = u32_at(crop + 8);
+        assert_eq!(
+            (0..8).map(|k| u32_at(at + 4 * k)).collect::<Vec<_>>(),
+            [13, 260, 30, 300, 247, 260, 270, 300]
+        );
+        // And the picture reads as it did, all of it: the crop is said, nothing is cut.
         assert!(crate::linear_dng::is_supported(&path));
         let back = crate::linear_dng::decode(&path, 10_000).unwrap();
         assert_eq!((back.width, back.height), (w, h));
         assert!((back.rgba[4 * 1234 + 1] - rgb[3 * 1234 + 1]).abs() < 1e-3);
+        let info = crate::linear_dng::info(&path, &Default::default()).unwrap();
+        assert_eq!((info.width, info.height), (w, h));
+        assert_eq!(
+            info.user_crop,
+            Some(crate::UserCrop {
+                left: 0.1,
+                top: 0.05,
+                right: 0.9,
+                bottom: 0.95
+            })
+        );
         let raw = crate::RawFile::open(&path).expect("LibRaw opens it");
         assert_eq!((raw.info().width, raw.info().height), (w, h));
+        // A rectangle that is not inside the picture, or none: nothing is said.
+        for crop in [None, Some([0, 0, 301, 260]), Some([40, 10, 40, 20])] {
+            let notes = DngNotes {
+                default_user_crop: crop,
+                ..notes
+            };
+            write_with(&path, w, h, &rgb, &meta, &notes).unwrap();
+            let info = crate::linear_dng::info(&path, &Default::default()).unwrap();
+            assert_eq!(info.user_crop, None, "{crop:?}");
+        }
     }
 
     /// LibRaw, an independent DNG decoder, opens what this writes and reads the same picture: its linear output

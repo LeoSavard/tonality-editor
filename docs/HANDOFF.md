@@ -34,6 +34,10 @@ machine without a GPU encoder catches the contract's machine-dependent values (b
 2026-12-22).
 
 **Landed since 2026-12-21** (newest first; PEER.md has the details the phone needs):
+- **A merge's file says where its picture is whole** (branch `merge-crop`, stacked on `straight-lines-option`, not
+  merged; PEER S-52; "A merge's file says where its picture is whole", below): `phone` and `larger` cut nothing,
+  write the largest rectangle the frames fill as the DNG's `DefaultUserCrop`, and the editor opens a photo never
+  edited cropped to it, Reset in the crop tool giving the rest back.
 - **A panorama's fourth way, `straight`** (branch `straight-lines-option`, stacked on `denoise-zero-gain`, not
   merged; PEER S-51; "The server's own merge with its lines kept straight, a way to ask for", below): this
   server's own merge is a cylinder past 100°, as it was, and the same drawn flat can be asked for where that
@@ -141,6 +145,60 @@ phone's side is its branch of the same name (tonalite-ios, docs/PANORAMA.md, "Th
   offers more ("A choice after the first render", next).
 - **Waiting on the owner:** whether the software renderer's ingest of clipped highlights is looked at (the research
   section, "What is not known", 3).
+
+## A merge's file says where its picture is whole (2026-12-23), branch `merge-crop`
+
+Stacked on `straight-lines-option`; not merged, no pull request. The phone's merge, and this server's drawing of
+it (`phone`, `larger`), leave the picture's rim black where no frame looked (a quarter of the widest capture's
+picture). Asked whether the phone's merge should be cut to a rectangle, with a crop the editor can undo as the
+suggestion, the owner, 2026-12-23: "Go with your suggestion, also implement this on the server".
+
+- **Nothing is cut from the file.** While the picture is drawn, `stitch::whole` finds the largest rectangle every
+  pixel of which some frame saw (a row at a time: the largest rectangle under the heights of the seen columns,
+  the first met of two as large), `Rendered::whole`. `stitch::editor::write` says it in the DNG as
+  `DefaultUserCrop` (tag 51125: top, left, bottom, right as exact fractions of the picture's pixels;
+  `DngNotes::default_user_crop`), the DNG specification's tag for the crop a file asks an editor to start with.
+  No tag where frames saw all of the picture or none. `merge.json`, `Merge.method` and the routes are as they
+  were. The phone's `Stitch/Whole.swift` is the same loop: both tests give one checksum over the same 400
+  made-up pictures, and `contract/phone/panorama-merge.json` has each case's `whole`, which this merge meets
+  exactly (the test allows 2 pixels a side).
+- **Read back.** `linear_dng::info` reads the tag into `RawInfo::user_crop` (`UserCrop`: left, top, right, bottom
+  as shares of the upright picture, turned as the file's orientation says), the meta's `info.userCrop`, absent
+  where the file asks for none. Only this reader has it: a DNG LibRaw unpacks does not. `META_REVISION` is 7, so
+  cached metadata is read again once.
+- **The editor.** A photo never edited (its history at the original, no geometry, no draft brought back, not
+  read-only) whose file asks for a crop opens with that crop as its geometry (`edit-view.ts` `startingGeometry`,
+  `edit-session.svelte.ts` `begin` and `cropDefaulted`): shown, not saved, until the first change or an export,
+  as the file's lens correction and the camera's exposure are. The crop tool shows all of the picture with the
+  crop on it. For such a photo Reset, and a geometry brought back to nothing, leave **an identity geometry said
+  outright** (`editor.svelte.ts` `resetGeometry`, `setGeometry`) where any other photo is left with none: an edit
+  equal to the original is not kept as a version ("Nothing changed since the base"), and the photo would open
+  cropped again. Reset is offered while the geometry does anything (`CropSection.svelte`).
+- **The worker.** `Rendering::unedited` has the crop too (`Rendering::user_crop`), beside the lens correction and
+  the exposure.
+- **Measured** on the NVIDIA card, `tonality-dev pano-package --way`: the 44-frame capture drawn `larger`, 25,629
+  × 16,308, in 21 s with 8.7 GB held, as before the change (21 s); its file asks for 21,128 × 11,759, 59 % of
+  the picture. The 10-frame one drawn `phone`, 12,828 × 8,260 in 5 s: 12,221 × 7,094, 82 %. `server`'s file has
+  no tag: this server's own merge cuts its own picture, as it did.
+- **Checks run:** `tonality-raw`'s writer tests (the tag's bytes, read back, a file LibRaw opens at its full size
+  still, a rectangle outside the picture not written); `tonality-merge`'s (the rectangle against every rectangle
+  of 400 pictures, the contract's two panoramas, a merge drawn twice); the worker's
+  `a_file_that_says_where_it_is_whole_starts_cropped_to_it` (a file turned a quarter: the unedited export is that
+  part of the whole export to the value, and an identity geometry exports the whole); `./dev/ci-checks` whole on
+  the software renderer. In a browser, against a dev server of this branch on the NVIDIA card: a 10-frame
+  package sent from Send footage and merged, opened cropped with nothing saved; the crop tool showing the whole
+  picture; Reset saved as a version with the identity geometry; the page loaded again showing the whole picture.
+- **Not checked, and what it leaves:** (1) **a tile in the library, and the proxy a phone asks for, of a merge
+  never edited show all of the picture**, rim and all, until its first save: they render `EditParams::default()`,
+  as they do before the file's lens correction is saved. (2) History's *Original* is all of the picture; opened
+  and the page loaded again, the photo counts as never edited and opens cropped. (3) A look pasted with its crop
+  from a photo with none can bring the starting crop back the same way. (4) A still on a video timeline does not
+  apply geometry, so `unedited`'s crop does nothing there. (5) This server's own merge (`server`, `straight`) is
+  cut as it was, not tagged. It draws all of its picture before it cuts (`own::stitch`), so keeping it all would
+  cost a file a tenth larger and nothing else; whether it should, with (1) put right in the same change, is
+  asked of the owner (2026-12-23). (6) A browser with WebGPU on a real display, and the phone, whose app side is
+  not compiled.
+- **For the phone:** PEER S-52; its side is on its branch `merge-crop` (2ce9a0b, its P-53).
 
 ## The server's own merge with its lines kept straight, a way to ask for (2026-12-23), branch `straight-lines-option`
 

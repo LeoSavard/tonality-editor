@@ -429,6 +429,13 @@ pub fn info(path: &Path, exif: &crate::decoded::Exif) -> Result<RawInfo, LinearD
         source_space: None,
         crop: None,
         camera_tone_map: camera_tone_map(&l, w as usize, h as usize).is_some(),
+        // In the picture's own directory, as DNG says and both of Tonalité's writers do.
+        user_crop: l
+            .main
+            .get(&crate::dng_write::DEFAULT_USER_CROP)
+            .and_then(|f| {
+                crate::UserCrop::from_stored(&f.values, first(&l.ifd0, 274).unwrap_or(1.0) as i64)
+            }),
     })
 }
 

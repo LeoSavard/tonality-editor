@@ -125,8 +125,9 @@ pub const INGEST_GENERATION: u32 = 8;
 /// 4 the camera's exposure intent (Fujifilm's dynamic-range modes, `tonality_raw::intent`). 5 tells a RAW from a
 /// developed image by its content, not its name: a NEF first seen as `IMG_3888.jpeg` was cached as a developed
 /// image with no white balance, and every later name of the same bytes was developed green from it. 6 says whether
-/// the file carries its own tone map (`RawInfo::camera_tone_map`), which the editor offers to turn off.
-pub const META_REVISION: u32 = 6;
+/// the file carries its own tone map (`RawInfo::camera_tone_map`), which the editor offers to turn off. 7 the crop
+/// a linear DNG asks an editor to start with (`RawInfo::user_crop`: where a merged panorama's picture is whole).
+pub const META_REVISION: u32 = 7;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -6268,6 +6269,96 @@ mod tests {
                 "{detail}: {worst}, {mean}"
             );
         }
+    }
+
+    /// A file that says where its picture is whole (a merged panorama's, as DNG's `DefaultUserCrop`) is read with
+    /// that crop turned upright, the edit a photo never edited opens with crops to it, and the export of that edit
+    /// is that part of the whole picture's export, pixel for pixel: nothing was cut from the file, and the crop
+    /// lies where the stored pixels are once the picture is turned.
+    #[tokio::test]
+    async fn a_file_that_says_where_it_is_whole_starts_cropped_to_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let _turn = GPU_TURN.lock().await;
+        let w = Worker::new(tmp.path().join("cache")).unwrap();
+        let Some(kit) = w.gpu.clone() else {
+            return eprintln!("skipping: no GPU");
+        };
+        let edge = kit.gpu.device.limits().max_texture_dimension_2d;
+        // Stored 600 × 400 and shown a quarter turn clockwise; whole but for its stored left tenth and top tenth.
+        let (sw, sh) = (600u32, 400u32);
+        let rgb: Vec<f32> = (0..sw * sh)
+            .flat_map(|i| {
+                let (x, y) = ((i % sw) as f32, (i / sw) as f32);
+                let light = 0.05 + 0.6 * (x / sw as f32) + 0.1 * (0.5 + 0.5 * (y * 0.2).sin());
+                [light, light * (0.5 + 0.5 * y / sh as f32), light * 0.8]
+            })
+            .collect();
+        let color = tonality_color::camera::SourceSpace::Srgb.camera_color();
+        let photo = tmp.path().join("whole.dng");
+        tonality_raw::dng_write::write_with(
+            &photo,
+            sw,
+            sh,
+            &rgb,
+            &tonality_raw::dng_write::DngMeta {
+                make: "Test",
+                model: "Whole",
+                software: "test",
+                color: &color,
+                orientation: 6,
+                noise: None,
+                linear_response_limit: Some(1.0),
+            },
+            &tonality_raw::dng_write::DngNotes {
+                default_user_crop: Some([60, 40, 600, 400]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let info = tonality_raw::linear_dng::info(&photo, &Default::default()).unwrap();
+        assert_eq!((info.width, info.height), (400, 600));
+        // Upright, the stored left is the top and the stored top the right.
+        let crop = info.user_crop.expect("the file's crop is read");
+        assert_eq!(
+            crop,
+            tonality_raw::UserCrop {
+                left: 0.0,
+                top: 0.1,
+                right: 0.9,
+                bottom: 1.0
+            }
+        );
+        let unedited = export::Rendering::of(&info).unedited();
+        let g = unedited.geometry.as_ref().expect("it starts cropped");
+        assert_eq!(
+            (g.crop.left, g.crop.top, g.crop.right, g.crop.bottom),
+            (0.0, 0.1, 0.9, 1.0)
+        );
+        assert!(g.rotate == 0 && !g.flip && g.angle == 0.0);
+        let dir = tmp.path().join("out");
+        let plain = tonality_color::EditParams::default();
+        let (ww, wh, whole) = tiff_export(&kit, &dir, &photo, &plain, None, (edge, export::TILE));
+        assert_eq!((ww, wh), (400, 600));
+        let (cw, ch, cropped) =
+            tiff_export(&kit, &dir, &photo, &unedited, None, (edge, export::TILE));
+        assert_eq!((cw, ch), (360, 540));
+        let part: Vec<u16> = (60..600usize)
+            .flat_map(|y| {
+                let row = &whole[y * 400 * 3..(y + 1) * 400 * 3];
+                row[..360 * 3].to_vec()
+            })
+            .collect();
+        let (worst, mean) = apart(&part, &cropped);
+        eprintln!(
+            "the crop against that part of the whole: {worst:.5} at most, {mean:.6} on average"
+        );
+        assert!(worst < 2e-3, "{worst}, {mean}");
+        // And all of the picture, said outright, is the whole picture: what the crop tool's Reset saves.
+        let mut reset = unedited.clone();
+        reset.geometry = Some(Default::default());
+        let (rw, rh, all) = tiff_export(&kit, &dir, &photo, &reset, None, (edge, export::TILE));
+        assert_eq!((rw, rh), (400, 600));
+        assert_eq!(apart(&whole, &all).0, 0.0);
     }
 
     /// A spot too large for a texture to hold what it reads at the picture's own size is taken from the picture

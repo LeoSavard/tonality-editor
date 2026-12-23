@@ -317,6 +317,12 @@ owner's call, and until then neither side changes to match the other.
   then *The same picture, larger* (the owner's order, 2026-12-23) each say in a sentence what they are and the
   memory they take, with *Make it*; made, each has its size and *Open*. Each is a photo of its own: nothing
   replaces the first. The phone offers the same by the same names (PEER.md, S-45, S-51).
+- **A merge opens cropped to where it is whole** (the owner, 2026-12-23: a crop that can be undone, "also
+  implement this on the server"). A merged panorama's file keeps all of its picture, black rim included, and says
+  which rectangle its frames fill. On both, a merge never edited opens cropped to it; *Crop and straighten* shows
+  all of the picture with the crop on it; its *Reset* gives the rest back and stays so. Nothing new on screen and
+  no new words. The web keeps the starting crop unsaved until a change or an export; the phone makes it the first
+  version of a file it holds itself (PEER.md, S-52).
 
 ### Merging photos (the phone first, 2026-12-17; the web when it offers merges, ROADMAP item 9)
 

@@ -48,7 +48,7 @@ grant, behind the token as everything under the prefix.
 | POST | `/api/device/library/folders/{root}/open` `{ path }` | `/api/folders/{root}/open`: `{ key }`, and the photo joins Recent |
 | GET | `/api/device/library/folders/{root}/thumb?path=&longEdge=` | `/api/folders/{root}/thumb`: a photo found by browsing as a tile (at most 256), without opening it |
 | GET | `/api/device/library/recent` | `/api/recent` |
-| GET | `/api/device/library/assets/{key}/meta` | `/api/assets/{key}/meta`, with `render`: the route below |
+| GET | `/api/device/library/assets/{key}/meta` | `/api/assets/{key}/meta`, with `render`: the route below. `info.userCrop` (`{ left, top, right, bottom }`, shares of the upright picture) where the file asks for a crop to start with (a merged panorama's: where its picture is whole; PEER.md S-52), absent otherwise: a photo never edited opens cropped to it |
 | GET | `/api/device/library/assets/{key}/render` | none (the browser works it out itself): what the edit takes to render beyond the proxy, below |
 | GET | `/api/device/library/assets/{key}/camera-profile` | none: the camera profile the photo's file carries, below; `404` where it carries none |
 | GET | `/api/device/library/assets/{key}/original` | none: the photo's file as it is on disk, with ranges (below) |

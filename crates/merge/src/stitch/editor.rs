@@ -61,8 +61,9 @@ pub fn colour(baseline: f32) -> tonality_color::camera::CameraColor {
 }
 
 /// A merge of the package in `folder`, written at `out` as the phone writes its own: half floats in linear
-/// Rec. 2020, named a merge, with what was done as its description (the method's name the last of it) and the
-/// date its first frame was taken by the phone's clock. `software` is whoever writes it.
+/// Rec. 2020, named a merge, with what was done as its description (the method's name the last of it), the
+/// date its first frame was taken by the phone's clock, and where the picture is whole as the crop an editor
+/// starts with (`Rendered::whole`). `software` is whoever writes it.
 pub fn write(out: &Path, folder: &Path, merged: &Merged, software: &str) -> std::io::Result<()> {
     use tonality_raw::dng_write::{DngMeta, DngNotes, write_with};
     let name = folder
@@ -94,6 +95,8 @@ pub fn write(out: &Path, folder: &Path, merged: &Merged, software: &str) -> std:
             taken: taken
                 .as_ref()
                 .map(|(date, offset)| (date.as_str(), Some(offset.as_str()))),
+            // Nothing is cut: the picture keeps all it drew, and says where it is whole.
+            default_user_crop: p.whole.map(|r| r.corners()),
         },
     )
 }

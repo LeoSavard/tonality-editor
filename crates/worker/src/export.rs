@@ -157,6 +157,9 @@ pub struct Rendering {
     pub lens_flip: i32,
     /// How much the camera brightened its own picture, in stops, where the file says (`RawInfo::exposure_intent`).
     pub exposure_intent: Option<f64>,
+    /// The crop the file asks an editor to start with (`RawInfo::user_crop`: where a merged panorama's picture is
+    /// whole).
+    pub user_crop: Option<tonality_raw::UserCrop>,
 }
 
 impl Rendering {
@@ -170,6 +173,7 @@ impl Rendering {
             sensor_aspect: if h > 0 { w as f64 / h as f64 } else { 1.5 },
             lens_flip: info.orientation_flip,
             exposure_intent: info.exposure_intent,
+            user_crop: info.user_crop,
         }
     }
 
@@ -182,12 +186,14 @@ impl Rendering {
             sensor_aspect: 1.5,
             lens_flip: 0,
             exposure_intent: None,
+            user_crop: None,
         }
     }
 
     /// The edit a photo never edited opens with in the editor (`edit-session.svelte.ts`, `begin`): the defaults,
-    /// with the lens correction this rendering's file (or lensfun) provides at full strength, and the exposure the
-    /// camera intended (Fujifilm's DR200 and DR400), to the hundredth of a stop as the editor shows it.
+    /// with the lens correction this rendering's file (or lensfun) provides at full strength, the exposure the
+    /// camera intended (Fujifilm's DR200 and DR400), to the hundredth of a stop as the editor shows it, and the
+    /// crop the file asks for (a merged panorama's, to where its picture is whole).
     pub fn unedited(&self) -> EditParams {
         let mut edit = EditParams::default();
         if let Some(profile) = &self.lens {
@@ -198,6 +204,17 @@ impl Rendering {
         }
         if let Some(ev) = self.exposure_intent.filter(|ev| *ev != 0.0) {
             edit.exposure.ev = (ev * 100.0).round() / 100.0;
+        }
+        if let Some(c) = self.user_crop {
+            edit.geometry = Some(tonality_color::geometry::Geometry {
+                crop: tonality_color::geometry::Crop {
+                    left: c.left,
+                    top: c.top,
+                    right: c.right,
+                    bottom: c.bottom,
+                },
+                ..Default::default()
+            });
         }
         edit
     }

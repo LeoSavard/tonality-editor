@@ -1563,6 +1563,16 @@ lensfun database, matched on the lens ExifTool identifies. The models are reimpl
 and the database (CC BY-SA 3.0) is downloaded on first use, not shipped (§12). An absent `sc:Lens` means off, so photos
 edited before lens correction existed render unchanged; new edits default to on.
 
+**The crop a file asks for.** A DNG may say the crop its maker wants an editor to start with (`DefaultUserCrop`:
+top, left, bottom, right as shares of the picture). Tonalité's own panorama merges say there where their picture is
+whole, the largest rectangle their frames fill, and cut nothing (docs/research/multi-frame-and-denoise.md, "Where
+the picture is whole"). `tonality_raw::linear_dng` reads it into `RawInfo::user_crop`, turned upright, and a photo
+never edited opens with it as its `sc:Geometry`'s crop, shown in the editor and saved with the first change or
+before an export, as the file's lens correction is. It is a crop like any other from there: the crop tool shows
+the rest of the picture and its Reset gives it back. For such a photo Reset stores an identity `sc:Geometry`
+rather than none: an edit equal to the original is not a version, and with none the photo would count as never
+edited and open cropped again. An absent `sc:Geometry` still means none wherever a stored edit is rendered.
+
 **Defringe.** Lateral CA is the lens profile's job; what it leaves is longitudinal CA — the lens focusing blue-violet and green at a different distance from the rest, so a high-contrast edge in front of or behind the focal plane carries a purple or green rim. No profile models it, because it depends on the focus distance and the edge's own defocus. Defringe (`EditParams.defringe`, Lens → Defringe) takes the colour out of such rims and only such rims:
 
 - A pixel is a candidate when its OKLab hue falls in the band's range (purple 280°–345°, green 120°–165° by default, each editable; 10° soft edges) — hue in a perceptual space, so the band matches what the eye calls purple at every lightness.
