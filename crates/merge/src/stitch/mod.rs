@@ -40,6 +40,7 @@ pub mod picture;
 pub mod render;
 pub mod rotation;
 pub mod seams;
+pub mod steady;
 
 use crate::{burst, package};
 use frame::Frame;
@@ -451,7 +452,7 @@ pub fn develop(
         let picture = match (pictures, &dng) {
             (Pictures::Developed(develop), Some(dng)) => {
                 let first = *reference.get_or_insert(dng.baseline_exposure);
-                mosaic::develop(dng, 2.0f32.powf(dng.baseline_exposure - first), develop)
+                mosaic::develop(dng, steady::exp2f(dng.baseline_exposure - first), develop)
             }
             (Pictures::Given(given), _) => given(&f.file),
             (Pictures::Developed(_), None) => unreachable!("a frame developed here was read"),
@@ -683,9 +684,9 @@ fn shape(frames: &[Frame]) -> (Projection, Rotation) {
         let d = v.forward();
         f = [f[0] + d[0], f[1] + d[1], f[2] + d[2]];
     }
-    let yaw = f[1].atan2(f[0]);
+    let yaw = steady::atan2(f[1], f[0]);
     let n = (f[0] * f[0] + f[1] * f[1] + f[2] * f[2]).sqrt();
-    let pitch = (f[2] / n.max(1e-9)).min(1.0).max(-1.0).asin();
+    let pitch = steady::asin((f[2] / n.max(1e-9)).min(1.0).max(-1.0));
     let mut flat = Rotation::camera(yaw, pitch, 0.0);
     let level = Rotation::camera(yaw, 0.0, 0.0);
     // A view steeply down or up has no heading to speak of: at the pole the mean direction's yaw turns with the
@@ -746,10 +747,12 @@ fn shape(frames: &[Frame]) -> (Projection, Rotation) {
         })
         .collect();
     // Flat if every corner is within 55° of the middle, across and up, seen from the middle itself.
-    let limit = 55.0 * std::f64::consts::PI / 180.0;
+    let limit = 55.0 * steady::PI / 180.0;
     let flat_fits = corners.iter().all(|c| {
         let d = flat.apply(*c);
-        d[2] > 0.0 && d[0].atan2(d[2]).abs() < limit && d[1].atan2(d[2]).abs() < limit
+        d[2] > 0.0
+            && steady::atan2(d[0], d[2]).abs() < limit
+            && steady::atan2(d[1], d[2]).abs() < limit
     });
     if flat_fits {
         return (Projection::Flat, flat);
@@ -759,9 +762,9 @@ fn shape(frames: &[Frame]) -> (Projection, Rotation) {
     for c in &corners {
         let d = level.apply(*c);
         let length = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
-        up = up.max((d[1] / length.max(1e-9)).min(1.0).max(-1.0).asin().abs());
+        up = up.max(steady::asin((d[1] / length.max(1e-9)).min(1.0).max(-1.0)).abs());
     }
-    let projection = if up < 60.0 * std::f64::consts::PI / 180.0 {
+    let projection = if up < 60.0 * steady::PI / 180.0 {
         Projection::Cylinder
     } else {
         Projection::Sphere

@@ -46,8 +46,16 @@ phone's side is its branch of the same name (tonalite-ios, docs/PANORAMA.md, "Th
   engine run on Linux: the same picture to every value from the same developed frames, deciding or drawing as
   decided; the same size and at most 0.010 % of values differing when this server develops and draws as the phone
   decided (the table in the research section).
-- **Not checked:** the phone's GPU develop against this one, and a Mac's arithmetic against Linux's (the research
-  section, "What is not known"); `cargo deny` (no crate was added: `half` was in the workspace, and is now this
+- **The same on every machine (2026-12-23):** the contract's second case failed on the home server (a processor
+  without AVX2) and on a Mac: glibc's routines for a processor with fused multiply-add, its others and Apple's differ
+  in the last bit of a few sines and logarithms, and the solve amplifies it. `stitch::steady` (the phone's
+  `Steady.swift` written again, held to `contract/phone/steady.json` to the bit) now gives the stitch its own, from
+  + − × ÷ and √ alone; nothing in `stitch` calls the library's. Checked with glibc's other routines forced
+  (`GLIBC_TUNABLES=glibc.cpu.hwcaps=-AVX2,-FMA,-FMA4,-AVX512F,-AVX`): the old code failed with the home server's very
+  numbers, this one passes either way, every number 0.0 apart; the merge takes as long as before. A new
+  transcendental in `stitch` goes through `steady`, here and on the phone, or the contract fails on some machine.
+- **Not checked:** the phone's GPU develop against this one, and a Mac's or a phone's run of the contract with
+  `Steady` in (the research section, "What is not known"); `cargo deny` (no crate was added: `half` was in the workspace, and is now this
   crate's too, for its tests).
 - **For whoever builds the job** (branch `video-prores-raw`, `crates/worker/src/panorama.rs`): the body of
   `merge_package` there is one call to `stitch::editor::merge_package`, with `tonality-merge`'s feature `editor`

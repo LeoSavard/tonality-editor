@@ -251,6 +251,22 @@ picture's size, so in the merged file's description. The solve of the section ab
 package's numbers are read to the last digit (`serde_json`'s `float_roundtrip`, in this crate's manifest): without it
 a rotation's sixteenth digit came out one off.
 
+**One arithmetic (2026-12-23).** The contract below, written on one Linux machine, failed in its second case on the
+home server and on a Mac. A machine's maths library is not the next one's: glibc answers with one routine on a
+processor that has fused multiply-add and with another on one that hasn't (the home server's has no AVX2), Apple's
+is a third, and a few of their sines and logarithms differ in the last bit. The solve made of that a focal length of
+458.0695 for 458.0686, a lens term differing in the fifth figure, and 72 to 167 other cells in three frames' seams.
+So nothing in `stitch` asks the library: `stitch::steady` has its own sin, cos, tan, atan, atan2, asin, acos, exp,
+exp2, ln and log2, from + − × ÷ and √ alone, which every IEEE machine rounds alike, in one fixed order (Cody and
+Waite's reduction, then each function's series; within a few units in the last place of the true value). It is the
+phone's `Steady.swift` written again, step for step, and `contract/phone/steady.json` holds 533 values of them to
+the bit, which this crate's test reproduces (a third writing, in Python, did too). A rotation's angle is read from
+its sine and its cosine both, as the phone's now is: the cosine alone cannot tell a small turn from none. Checked
+with glibc's other routines forced on this machine (`GLIBC_TUNABLES=glibc.cpu.hwcaps=-AVX2,-FMA,-FMA4,-AVX512F,-AVX`):
+the code before failed with the home server's very numbers, and this one passes either way, every number 0.0 apart;
+the phone's test writes the same contract either way. A 44-frame package takes as long as before (18.4 s deciding,
+13.5 s drawing as decided, on the card).
+
 **A contract.** `contract/phone/panorama-merge.json`, made by the phone's tests, holds what its merge decides of two
 made-up panoramas (each frame's rotation, focal length, lens, stand, warp, gain and tones, the fall-off, the plan,
 the seams, the headroom, and the picture at 48 places). Their pictures are drawn with additions, multiplications,
@@ -318,9 +334,9 @@ what was compared.
 
 **What is not known.** (1) The phone's own GPU develop (Metal) against this server's: the phone's engine was run
 here with its develop on the processor, which is the same kernels. It should differ as little; no phone has run
-this. (2) A Mac's arithmetic against Linux's: a sine's last digit differs, the contract is compared within what
-that leaves, and the phone's tests on a Mac say whether a decision turns on it. Drawing as decided does not depend
-on either. (3) On the software renderer (lavapipe), the ingest gave blue 0 at about thirty clipped pixels of one
+this. (2) A Mac's or a phone's run of the contract since the stitch has its own sines and logarithms ("One
+arithmetic", above): nothing in the merge asks their library any more; their run says whether anything else of
+theirs differs. (3) On the software renderer (lavapipe), the ingest gave blue 0 at about thirty clipped pixels of one
 frame of the 17-frame package (102 of the frame's 38 million codes far from the phone's; on the card, none): the software renderer's ingest of a
 clipped highlight is worth a look by whoever next works on it. (4) `--bursts` (the sensor's own frames merged here
 against the phone's merge of them) is `--own`'s: the phone's method merges a kept burst only where the phone has

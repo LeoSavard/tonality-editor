@@ -12,6 +12,7 @@
 use super::align::overlap;
 use super::frame::Frame;
 use super::picture::{LUMA, Luminance, Picture};
+use super::steady;
 use rayon::prelude::*;
 
 /// One thing seen by two frames: where, in each one's full picture (pixels), and how surely.
@@ -73,23 +74,23 @@ fn layer(f: &Frame, angle: f64) -> Layer<'_> {
         level: Some(&f.levels[0]),
         picture: &f.picture,
     };
-    let mut apart = (best.scale * pixel / angle).ln().abs();
-    if f.levels[0].scale > 1.0 && (pixel / angle).ln().abs() < apart {
+    let mut apart = steady::ln(best.scale * pixel / angle).abs();
+    if f.levels[0].scale > 1.0 && steady::ln(pixel / angle).abs() < apart {
         best = Layer {
             scale: 1.0,
             level: None,
             picture: &f.picture,
         };
-        apart = (pixel / angle).ln().abs();
+        apart = steady::ln(pixel / angle).abs();
     }
     for l in f.levels.iter().skip(1) {
-        if (l.scale * pixel / angle).ln().abs() < apart {
+        if steady::ln(l.scale * pixel / angle).abs() < apart {
             best = Layer {
                 scale: l.scale,
                 level: Some(l),
                 picture: &f.picture,
             };
-            apart = (l.scale * pixel / angle).ln().abs();
+            apart = steady::ln(l.scale * pixel / angle).abs();
         }
     }
     best
@@ -534,19 +535,20 @@ fn pair(
 /// The pairs of frames that may see the same things: their views closer than their half diagonals together.
 fn pairs(frames: &[Frame]) -> Vec<(usize, usize)> {
     let half_diagonal = |f: &Frame| -> f64 {
-        (((f.picture.width * f.picture.width + f.picture.height * f.picture.height) as f64).sqrt()
-            / 2.0
-            / f.camera.focal)
-            .atan()
+        steady::atan(
+            ((f.picture.width * f.picture.width + f.picture.height * f.picture.height) as f64)
+                .sqrt()
+                / 2.0
+                / f.camera.focal,
+        )
     };
     let forwards: Vec<[f64; 3]> = frames.iter().map(Frame::forward).collect();
     let near: Vec<(usize, usize)> = (0..frames.len())
         .flat_map(|i| ((i + 1)..frames.len()).map(move |j| (i, j)))
         .filter(|&(i, j)| {
             let (fi, fj) = (forwards[i], forwards[j]);
-            let apart = (fi[0] * fj[0] + fi[1] * fj[1] + fi[2] * fj[2])
-                .clamp(-1.0, 1.0)
-                .acos();
+            let apart =
+                steady::acos((fi[0] * fj[0] + fi[1] * fj[1] + fi[2] * fj[2]).clamp(-1.0, 1.0));
             apart < half_diagonal(&frames[i]) + half_diagonal(&frames[j])
         })
         .collect();

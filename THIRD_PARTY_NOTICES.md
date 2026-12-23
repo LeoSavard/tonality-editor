@@ -301,7 +301,9 @@ object detection in 2D and 3D scenes" (IEEE PAMI, 1998), for a plane plus parall
 image stitching" (CVPR 2014), for the idea of a frame warped a little; Boykov and Kolmogorov, "An experimental
 comparison of min-cut/max-flow algorithms for energy minimization in vision" (IEEE PAMI, 2004), and Kwatra, Schödl,
 Essa, Turk and Bobick, "Graphcut textures" (SIGGRAPH 2003), for the seams; Catmull and Rom (1974) and Keys (IEEE
-TASSP, 1981) for the cubic resampling; Huber, Levenberg and Marquardt as above.
+TASSP, 1981) for the cubic resampling; Huber, Levenberg and Marquardt as above. Its sines, arctangents, exponentials
+and logarithms are its own (`stitch::steady`), the same on every machine: the argument reductions after W. J. Cody
+and W. Waite, *Software Manual for the Elementary Functions* (Prentice-Hall, 1980), and each function's power series.
 Implemented from the publications; no code was copied.
 
 ## ExifTool — Perl licence (Artistic or GPL)

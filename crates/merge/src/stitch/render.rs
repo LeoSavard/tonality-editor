@@ -10,6 +10,7 @@ use super::frame::{EDGE, Frame};
 use super::photometric::Photometric;
 use super::rotation::{Rotation, V3};
 use super::seams::Seams;
+use super::steady;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -39,12 +40,16 @@ impl Projection {
     pub fn direction(&self, u: f64, v: f64) -> Option<V3> {
         match self {
             Projection::Flat => Some([u, v, 1.0]),
-            Projection::Cylinder => Some([u.sin(), v, u.cos()]),
+            Projection::Cylinder => Some([steady::sin(u), v, steady::cos(u)]),
             Projection::Sphere => {
-                if !(v.abs() <= std::f64::consts::PI / 2.0) {
+                if !(v.abs() <= steady::PI / 2.0) {
                     return None;
                 }
-                Some([v.cos() * u.sin(), v.sin(), v.cos() * u.cos()])
+                Some([
+                    steady::cos(v) * steady::sin(u),
+                    steady::sin(v),
+                    steady::cos(v) * steady::cos(u),
+                ])
             }
         }
     }
@@ -56,11 +61,14 @@ impl Projection {
             Projection::Flat => (d[2] > 1e-3).then(|| (d[0] / d[2], d[1] / d[2])),
             Projection::Cylinder => {
                 let r = (d[0] * d[0] + d[2] * d[2]).sqrt();
-                (r > 1e-6).then(|| (d[0].atan2(d[2]), d[1] / r))
+                (r > 1e-6).then(|| (steady::atan2(d[0], d[2]), d[1] / r))
             }
             Projection::Sphere => {
                 let n = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
-                Some((d[0].atan2(d[2]), (d[1] / n).min(1.0).max(-1.0).asin()))
+                Some((
+                    steady::atan2(d[0], d[2]),
+                    steady::asin((d[1] / n).min(1.0).max(-1.0)),
+                ))
             }
         }
     }
@@ -308,7 +316,7 @@ pub fn render(
         height,
         rgb,
         projection: plan.projection,
-        baseline_exposure: baseline_exposure + headroom.log2(),
+        baseline_exposure: baseline_exposure + steady::log2f(headroom),
         empty: empty as f64 / (width * height) as f64,
         headroom,
     })
