@@ -821,10 +821,14 @@ here. Nothing about how a photo renders changed.
 - **The phone:** runs `dev/sync-kernels <this checkout>` to get `develop.metal` and `DevelopUniforms.swift`, fills
   `DevelopParams` from its `DevelopParameters`, and compares against its hand-written `Develop.metal` per its plan
   (S-68). Its script moves the Swift file into a target of its own, `Packages/TonaliteKit/Sources/DevelopUniforms/`
-  (P-52: `Develop` and `Render` import it; the kernels folder is a resource SwiftPM copies as it is), and
+  (P-78: `Develop` and `Render` import it; the kernels folder is a resource SwiftPM copies as it is), and
   `committed_msl_is_current` looks for it there as well as beside the kernels (`committed_paths`); against the
   phone's `develop-kernel` branch (synced at c2da8b9) all 58 kernels, `kernels.json` and the Swift file are byte for
-  byte what this checkout writes. No phone pixel moves until the owner decides (its step 5).
+  byte what this checkout writes. Since the rebase onto main (2026-12-25) that copy is stale: main's Channels step
+  added `sites` to `DevelopParams` (688 bytes, 608 before) and three ingest kernels to the camera's table, so against
+  it `committed_msl_is_current` fails on the three missing kernels, then on `develop.metal`, `kernels.json` and
+  `DevelopUniforms.swift`, while its 57 camera kernels are byte for byte what this checkout writes; the phone
+  re-syncs at this head. No phone pixel moves until the owner decides (its step 5).
 - **Not done:** no HDR variant of the kernel (`HDR` is false; the web's HDR pipeline is a video's); the binary still
   writes everything into one folder, as the phone's script expects; the phone's steps 3 to 5 (the harness, the hot
   run, the A/B) are the phone's.

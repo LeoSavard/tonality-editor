@@ -550,7 +550,7 @@ pub fn outputs() -> Result<Vec<(String, String)>> {
 /// Where the phone keeps a file `tonality-capture-msl` wrote, given its kernels folder
 /// (`Packages/TonaliteKit/Sources/MetalKernels/Kernels`): the paths to look at, in order. A `.metal` and
 /// `kernels.json` are in that folder. A `.swift` is there, or else in `Sources/DevelopUniforms/` beside
-/// `MetalKernels/`, where the phone's `dev/sync-kernels` moves `DevelopUniforms.swift` (P-52): SwiftPM copies the
+/// `MetalKernels/`, where the phone's `dev/sync-kernels` moves `DevelopUniforms.swift` (P-78): SwiftPM copies the
 /// kernels folder as a resource, so the plain Swift that `Develop` and `Render` import has a target of its own.
 pub fn committed_paths(kernels: &Path, name: &str) -> Vec<PathBuf> {
     let mut paths = vec![kernels.join(name)];
