@@ -736,6 +736,28 @@ through a series of checks to match them"; the method and what is left of the pl
   echoes, a narrow band and AAC at 48 kb/s: found to 3 ms, sure); `scripts/cut.test.mjs` for the rule. No smoke of
   the page in a browser yet.
 
+**Whole frames** (the review of 2026-12-23, its first finding; the owner: "yes"). The storyline is laid in whole
+frames everywhere: an item takes its length at the timeline's rate to the nearest frame, one at least
+(`Timeline::frames_of`, the web's `framesOf` in `storyline.ts`, the phone's `Project.frames(of:)`), and starts on
+the frame the items before it end at. The tracks, the web's viewer, the phone's composition and the export all
+read that one rule. Before, the tracks and the phone added up seconds where the viewer and the export counted
+frames: with clips whose lengths are no whole number of frames (23.976 footage on a 24 fps timeline) the tracks
+ran a frame late every few clips, and a sound separated or synced was laid where the tracks said.
+
+- A length that ends **half way through a frame** takes the frame before (`FRAME_HAIR`, a millionth of a frame under
+  the half, the same on the three). Rounded up, a clip of such a length cut in two lost a frame (its second half
+  falls a hair under the half by the arithmetic) and everything after it moved; the phone's timeline fuzz found
+  it. An exported timeline with such an item is a frame shorter than it was before 2026-12-23.
+- **A cut is on a whole frame**: the frame of the timeline nearest the playhead (`split`, the phone's
+  `Project.split`), refused within a frame of the item's ends. The two halves take the frames the item took, so
+  nothing after the cut moves.
+- `length(it)` (the phone's `Item.duration`) is still the cut's own seconds, for fades and for what a trim may
+  take; `shown(t, it)` (the phone's `Project.shown`) is its length on the storyline.
+- Sounds and lane pieces lie where their `at_s` says, in seconds, as before: the export rounds each to its frame.
+- Tests: `an_item_takes_whole_frames_and_keeps_them_when_cut`, `cut.test.mjs`'s "the storyline is laid in whole
+  frames", the phone's `WholeFramesTests`: the same timelines, the same answers. `contract/server/timelines.json`
+  and `timeline-history.json` were written again (their example's clip ends on a half frame: 6.733 s, was 6.767).
+
 **Lane clips at their speed** (the owner, 2026-12-17: "any clip moves onto a lane", keeping its speed and its sound
 apart; the phone's `Overlay.swift`, `itemToLane`, `laneToStoryline`, `setOverlaySpeed`):
 - **The format.** A video overlay's own `speed` (0.1 to 16, 1 where left out or not a number) and `sound_apart` (true

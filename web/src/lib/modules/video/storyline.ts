@@ -93,8 +93,19 @@ export function faded(t: number, length: number, fadeIn = 0, fadeOut = 0): numbe
 /** A lane clip's length on the timeline: its cut at its speed (a video's only; pictures and titles at 1). */
 export const overlayLength = (o: { kind?: string; in_s?: number; out_s: number; speed?: number }) =>
 	Math.max(0, o.out_s - (o.in_s ?? 0)) / ((o.kind ?? 'video') === 'video' ? speedOf(o) : 1);
-/** The storyline's length: its items one after another. */
-export const storyline = (t: Timeline) => t.items.reduce((s, it) => s + length(it), 0);
+/** The frames an item takes on the storyline: its length at the timeline's rate, to the nearest frame, one at least
+ *  (the server's `Timeline::frames_of`, the phone's `Project.frames(of:)`). The storyline is laid in whole frames
+ *  everywhere, the tracks as the viewer and the export: laid in seconds, the tracks drifted from the picture by a
+ *  frame every few clips where a clip's length was no whole number of frames (23.976 footage on a 24 fps timeline),
+ *  and a sound separated or synced was laid where the tracks said (the review of 2026-12-23; the owner: "yes"). */
+export const framesOf = (t: Timeline, it: Item) => Math.max(1, Math.round(length(it) * fps(t) - FRAME_HAIR));
+/** How far under a half frame a length still rounds down, in frames (the server's `FRAME_HAIR`): a length that ends
+ *  half way through a frame takes the frame before, so a clip cut in two keeps its frames whatever the arithmetic. */
+export const FRAME_HAIR = 1e-6;
+/** An item's length on the storyline, in seconds: its whole frames (`framesOf`). `length` is its cut's own. */
+export const shown = (t: Timeline, it: Item) => framesOf(t, it) / fps(t);
+/** The storyline's length: its items one after another, each its whole frames. */
+export const storyline = (t: Timeline) => t.items.reduce((n, it) => n + framesOf(t, it), 0) / fps(t);
 /** The timeline's length, from its first frame to its last, whatever holds it (the owner, 2026-12-17): the storyline,
  *  an overlay or a separated sound going on past it, over black. */
 export function duration(t: Timeline): number {
@@ -104,23 +115,26 @@ export function duration(t: Timeline): number {
 	return Math.max(...ends);
 }
 
-/** Where each item starts on the storyline, seconds. */
+/** Where each item starts on the storyline, seconds: on the frame the items before it end at (`framesOf`). */
 export function starts(t: Timeline): number[] {
+	const rate = fps(t);
 	let at = 0;
 	return t.items.map((it) => {
-		const s = at;
-		at += length(it);
+		const s = at / rate;
+		at += framesOf(t, it);
 		return s;
 	});
 }
 
 /** The item at `time` on the storyline, and how far into it (from its in point); the last item's end is its own. */
 export function locate(t: Timeline, time: number): { index: number; offset: number } | null {
-	let at = 0;
+	const rate = fps(t);
+	let frames = 0;
 	for (let i = 0; i < t.items.length; i++) {
-		const d = length(t.items[i]);
-		if (time < at + d || i === t.items.length - 1) return { index: i, offset: Math.min(Math.max(0, time - at), d) };
-		at += d;
+		const [at, n] = [frames / rate, framesOf(t, t.items[i])];
+		// How far into it, by the timeline's clock; no further than its cut is long.
+		if (time < (frames + n) / rate || i === t.items.length - 1) return { index: i, offset: Math.min(Math.max(0, time - at), n / rate, length(t.items[i])) };
+		frames += n;
 	}
 	return null;
 }
@@ -166,17 +180,18 @@ export function trim(t: Timeline, index: number, cut: { in_s?: number; out_s?: n
 	return { ...t, items };
 }
 
-/** The item at `time` cut in two there: the first half keeps the item's id, the second is a new item with its own;
- *  `null` within a frame of a cut. */
+/** The item at `time` cut in two, on the whole frame of the timeline nearest it (so the two halves take the frames
+ *  the item took, and nothing after it moves: `framesOf`): the first half keeps the item's id, the second is a new
+ *  item with its own; `null` within a frame of a cut. */
 export function split(t: Timeline, time: number): Timeline | null {
 	const at = locate(t, time);
 	if (!at) return null;
-	const f = frame(t);
 	const it = t.items[at.index];
-	if (at.offset < f || length(it) - at.offset < f) return null;
+	const k = Math.round(at.offset * fps(t));
+	if (k < 1 || k > framesOf(t, it) - 1) return null;
 	const items = [...t.items];
 	// The playhead is in the timeline's seconds; the clip's run `speed` to one of them.
-	const cut = it.in_s + at.offset * speedOf(it);
+	const cut = it.in_s + (k / fps(t)) * speedOf(it);
 	items.splice(at.index, 1, { ...it, out_s: cut }, { ...it, id: newId(), in_s: cut });
 	return { ...t, items };
 }

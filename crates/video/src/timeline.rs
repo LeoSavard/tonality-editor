@@ -346,6 +346,10 @@ pub fn is_id(s: &str) -> bool {
 /// The frames a timeline offers: 4K and HD, either way up.
 pub const FRAMES: &[[u32; 2]] = &[[3840, 2160], [1920, 1080], [2160, 3840], [1080, 1920]];
 
+/// How far under a half frame a length still rounds down, in frames (`Timeline::frames_of`): far more than the
+/// arithmetic's error, far less than anything seen.
+pub const FRAME_HAIR: f64 = 1e-6;
+
 impl Timeline {
     /// A new timeline, named as the prototype names one: trimmed, at most 80 characters, "Untitled" if empty; its id
     /// from the time, `p` and the milliseconds, as the phone makes one.
@@ -374,9 +378,14 @@ impl Timeline {
         f64::from(self.fps_num) / f64::from(self.fps_den.max(1))
     }
 
-    /// The frames an item takes on the storyline: its length at the timeline's rate, one at least.
+    /// The frames an item takes on the storyline: its length at the timeline's rate, to the nearest frame, one at
+    /// least. A length that ends half way through a frame takes the frame before (`FRAME_HAIR`): rounded up, a
+    /// clip of such a length cut in two lost a frame, its second half falling a hair under the half by the
+    /// arithmetic, and all that followed moved (the phone's timeline fuzz, 2026-12-23). The web's `framesOf` and
+    /// the phone's `Project.frames(of:)` are this, digit for digit: the tracks, the viewers and the export lay the
+    /// storyline on the same frames.
     pub fn frames_of(&self, item: &Item) -> u64 {
-        ((item.duration() * self.fps()).round() as u64).max(1)
+        ((item.duration() * self.fps() - FRAME_HAIR).round() as u64).max(1)
     }
 
     /// The storyline's length, in frames.
@@ -2019,6 +2028,31 @@ mod tests {
         let mut b = a.clone();
         b.items[0].other.insert("gain_db".into(), (-6).into());
         assert_eq!(summary(&a, &b), "Level");
+    }
+
+    /// The web's "the storyline is laid in whole frames" and the phone's `WholeFramesTests`, with the same answers:
+    /// each item its nearest whole frames; a length that ends half way through a frame takes the frame before, so
+    /// a clip cut in two on a frame keeps its frames and nothing after it moves.
+    #[test]
+    fn an_item_takes_whole_frames_and_keeps_them_when_cut() {
+        let cut = 10.0 * 1001.0 / 24000.0;
+        let mut t = walk(&[]);
+        t.fps_num = 24;
+        for _ in 0..100 {
+            add(&mut t, "k", cut);
+        }
+        assert_eq!(t.frames_of(&t.items[0]), 10);
+        assert_eq!((t.frames(), t.starts()[99]), (1000, 990.0 / 24.0));
+        // 813.55 s at 30 a second is frame 24406 and a half: the frame before.
+        let tie = walk(&[("a", 813.55), ("b", 1.0)]);
+        assert_eq!(tie.frames_of(&tie.items[0]), 24406);
+        for k in [2419u32, 2, 12000, 24405] {
+            let mut halves = tie.clone();
+            split(&mut halves, f64::from(k) / 30.0);
+            assert_eq!(halves.items.len(), 3, "cut at frame {k}");
+            assert_eq!(halves.frames_of(&halves.items[0]), u64::from(k));
+            assert_eq!(halves.frames(), tie.frames(), "cut at frame {k}");
+        }
     }
 
     /// The phone's `aClipsSpeedSetsItsLengthAndCutsStayInItsOwnSeconds`: a clip's length on the timeline is its cut

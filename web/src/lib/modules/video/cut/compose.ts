@@ -6,7 +6,7 @@
  * low to high; each layer at its own time, speed, fades and opacity. Plain functions for the web's viewer
  * (`Viewer.svelte`, `player.svelte.ts`), tested by `npm test` (scripts/viewer.test.mjs).
  */
-import { speedOf } from '../storyline.ts';
+import { framesOf, speedOf } from '../storyline.ts';
 import { pieceLevel, type Level } from './gain.ts';
 import type { Timeline, Title, Transform } from '../storyline';
 
@@ -44,8 +44,7 @@ export function shows(t: number, length: number, fadeIn = 0, fadeOut = 0): numbe
 /** The frames each item takes on the storyline: its length at its speed at the timeline's rate, one at least (the
  *  server's `Timeline::frames_of`). */
 export function itemFrames(t: Timeline): number[] {
-	const fps = rate(t);
-	return t.items.map((it) => Math.max(1, Math.round((Math.max(0, it.out_s - it.in_s) / speedOf(it)) * fps)));
+	return t.items.map((it) => framesOf(t, it));
 }
 
 /** The timeline's length in frames, as an export has it (`Timeline::length_frames`): the storyline's frames, or to

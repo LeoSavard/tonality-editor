@@ -8,7 +8,7 @@
  * (scripts/tracks.test.mjs); `Tracks.svelte` draws with them.
  */
 import { speedWords } from '../model.ts';
-import { duration, frame, length as itemLength, overlayLength, speedOf, starts, type Timeline } from '../../storyline.ts';
+import { duration, frame, overlayLength, shown, speedOf, starts, storyline, type Timeline } from '../../storyline.ts';
 
 /** A lane's height, the sound drawn under a storyline clip's picture, the space between rows, the ruler's height and
  *  a bracket's width: the phone's, in CSS pixels. */
@@ -193,7 +193,7 @@ export type Block = { sel: Sel; start: number; length: number; top: number; heig
 export function blocks(t: Timeline, r: Rows): Block[] {
 	const out: Block[] = [];
 	const at = starts(t);
-	t.items.forEach((it, index) => out.push({ sel: { kind: 'item', index }, start: at[index], length: itemLength(it), top: r.storylineTop, height: r.storyline }));
+	t.items.forEach((it, index) => out.push({ sel: { kind: 'item', index }, start: at[index], length: shown(t, it), top: r.storylineTop, height: r.storyline }));
 	(t.overlays ?? []).forEach((o, index) => {
 		const top = r.lanes.get(lane(o));
 		if (top !== undefined) out.push({ sel: { kind: 'overlay', index }, start: o.at_s ?? 0, length: overlayLength(o), top, height: LANE });
@@ -253,7 +253,7 @@ export function edgeTime(t: Timeline, s: Sel, edge: 'start' | 'end'): number {
 	if (s.kind !== 'item') return edgeValue(t, s, edge) ?? 0;
 	const it = t.items[s.index];
 	if (!it) return 0;
-	return starts(t)[s.index] + (edge === 'start' ? 0 : itemLength(it));
+	return starts(t)[s.index] + (edge === 'start' ? 0 : shown(t, it));
 }
 
 /** The time the picture shows while an edge is trimmed: the block's first frame for its start, its last for its end. */
@@ -283,7 +283,7 @@ export type Seen = { width: number; height: number; view: number; pps: number; s
 /** How many of the storyline's clips have their middle before `time`: the place among them of what is put there. */
 export function placeAt(t: Timeline, time: number, but = -1): number {
 	const at = starts(t);
-	return t.items.reduce((n, it, i) => (i !== but && at[i] + itemLength(it) / 2 < time ? n + 1 : n), 0);
+	return t.items.reduce((n, it, i) => (i !== but && at[i] + shown(t, it) / 2 < time ? n + 1 : n), 0);
 }
 
 /** Where what is let go at `p` would go (the phone's `spot`): into the storyline among its clips, or on a lane from
@@ -309,7 +309,7 @@ export type Mark = { line: true; at: number; top: number; height: number } | { l
 
 export function markOf(t: Timeline, r: Rows, place: Place, seconds: number): Mark {
 	if ('storyline' in place) {
-		const at = place.storyline < t.items.length ? starts(t)[place.storyline] : t.items.reduce((s, it) => s + itemLength(it), 0);
+		const at = place.storyline < t.items.length ? starts(t)[place.storyline] : storyline(t);
 		return { line: true, at, top: r.storylineTop - 4, height: r.storyline + 8 };
 	}
 	const l = place.lane;
@@ -338,7 +338,7 @@ export function landing(t: Timeline, r: Rows, seen: Seen, s: Sel, dx: number, dy
 		const at = starts(t)[s.index];
 		const where = p && spot(t, r, seen, p, it.kind ?? 'video');
 		if (where && 'lane' in where) return { lane: where.lane, at_s: Math.max(0, at + dt) };
-		const place = placeAt(t, at + itemLength(it) / 2 + dt, s.index);
+		const place = placeAt(t, at + shown(t, it) / 2 + dt, s.index);
 		return place === s.index ? null : { storyline: place };
 	}
 	if (s.kind === 'sound') {

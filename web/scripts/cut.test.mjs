@@ -6,9 +6,9 @@
 // `npm test`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { add, duration, length, locate, move, removeAt, split, starts, storyline, trim } from '../src/lib/modules/video/storyline.ts';
+import { add, duration, framesOf, length, locate, move, removeAt, shown, split, starts, storyline, trim } from '../src/lib/modules/video/storyline.ts';
 import { LEVEL_DB, OFF, heard, moved, pieceLevel } from '../src/lib/modules/video/cut/gain.ts';
-import { sounds } from '../src/lib/modules/video/cut/compose.ts';
+import { itemFrames, layers, sounds, totalSeconds } from '../src/lib/modules/video/cut/compose.ts';
 import { before, blocks, layout, wires } from '../src/lib/modules/video/cut/tracks/layout.ts';
 import {
 	addOverlay,
@@ -626,6 +626,45 @@ test('a clip of sound alone is laid whole as a sound, and synced like any other'
 	// Synced to cam1 as a separated sound is.
 	const synced = syncSound(r.timeline, { kind: 'item', index: 0 }, { kind: 'sound', index: 0 }, found(100), 600).timeline;
 	assert.deepEqual([synced.audio[0].at_s, synced.items[0].wire], [-102, s.id]);
+});
+
+// ---------- the storyline in whole frames (docs/VIDEO.md, "Whole frames"; the phone's WholeFramesTests)
+
+test('the storyline is laid in whole frames, the tracks as the viewer and the export', () => {
+	// A hundred cuts of ten frames of 23.976 footage (10 × 1001/24000 s) on a 24 fps timeline: each is ten frames
+	// there, where its seconds added up would run a whole frame late by the hundredth.
+	const cut = (10 * 1001) / 24000;
+	const t = { id: 't', name: 'n', width: 1920, height: 1080, fps_num: 24, fps_den: 1, updated: 0, items: Array.from({ length: 100 }, (_, i) => ({ id: `i${i}`, key: 'k', in_s: 0, out_s: cut })) };
+	assert.equal(framesOf(t, t.items[0]), 10);
+	assert.equal(shown(t, t.items[0]), 10 / 24);
+	const at = starts(t);
+	assert.equal(at[99], 990 / 24);
+	assert.ok(99 * cut - at[99] > 0.04, 'a frame earlier than the seconds added up');
+	assert.equal(storyline(t), 1000 / 24);
+	assert.equal(duration(t), totalSeconds(t));
+	// Where the tracks draw each clip is where the viewer shows it and the export has it.
+	assert.deepEqual(at, layers(t).map((l) => l.start));
+	assert.deepEqual(itemFrames(t), t.items.map((it) => framesOf(t, it)));
+	// The playhead on a cut is in the clip that starts there, at its first moment.
+	assert.deepEqual(locate(t, at[50]), { index: 50, offset: 0 });
+	assert.equal(locate(t, at[50] - 0.001).index, 49);
+	// A sound separated there is laid on the frame its clip starts on.
+	assert.equal(separateSound(t, 50).timeline.audio[0].at_s, 500 / 24);
+	// Cut in two, a clip keeps its frames, and nothing after it moves: the cut is on a whole frame, and a length that
+	// ends half way through a frame (813.55 s at 30: frame 24406 and a half) takes the frame before, cut or not.
+	const tie = { ...t, fps_num: 30, items: [{ id: 'a', key: 'k', in_s: 0, out_s: 813.55 }, { id: 'b', key: 'k', in_s: 0, out_s: 1 }] };
+	assert.equal(framesOf(tie, tie.items[0]), 24406);
+	for (const at of [80.63333333333333, 0.05, 400.0166, 813.5]) {
+		const halves = split(tie, at);
+		assert.equal(halves.items.length, 3);
+		assert.equal(storyline(halves), storyline(tie), `cut at ${at}`);
+		assert.equal(starts(halves)[2], starts(tie)[1]);
+		assert.equal(Math.round(starts(halves)[1] * 30), Math.round(at * 30), 'on the frame nearest the playhead');
+	}
+	assert.equal(split(tie, 0.01), null, 'within a frame of a cut');
+	// A cut shorter than a frame still takes one, as in an export.
+	const short = { ...t, items: [{ id: 'a', key: 'k', in_s: 0, out_s: 0.001 }, { id: 'b', key: 'k', in_s: 0, out_s: 1 }] };
+	assert.deepEqual(starts(short), [0, 1 / 24]);
 });
 
 // ---------- the wire (docs/VIDEO.md, "The wire"; the phone's WireTests)

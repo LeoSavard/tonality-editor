@@ -9,7 +9,7 @@
  * `removeAt`) are `storyline.ts`'s. Tested by `npm test` (scripts/cut.test.mjs, the phone's CutTests).
  */
 import { pieceLevel, withLevel, type Level } from './gain.ts';
-import { add, frame, length, newId, overlayLength, removeAt, speedOf, starts, storyline, withIds, type Item, type Overlay, type SeparatedSound, type Synced, type Timeline, type Title, type Transform } from '../storyline.ts';
+import { add, frame, length, newId, overlayLength, removeAt, shown, speedOf, starts, storyline, withIds, type Item, type Overlay, type SeparatedSound, type Synced, type Timeline, type Title, type Transform } from '../storyline.ts';
 
 /** What is chosen on the timeline: a storyline item, a sound apart or an overlay, by its index in its list (the phone's
  *  `VideoModel.Selection`). */
@@ -65,7 +65,7 @@ export function span(t: Timeline, s: Sel): { start: number; end: number } | null
 		const it = t.items[s.index];
 		if (!it) return null;
 		const start = starts(t)[s.index];
-		return { start, end: start + length(it) };
+		return { start, end: start + shown(t, it) };
 	}
 	if (s.kind === 'sound') {
 		const x = soundsOf(t)[s.index];
@@ -817,7 +817,7 @@ export function placeOver(t: Timeline, piece: Piece, at: number, lane: number): 
 /** Where the playhead at `at` puts a piece in the storyline: before the item under it, or after it past its middle. */
 export function storylinePlace(t: Timeline, at: number): number {
 	const s = starts(t);
-	for (let i = 0; i < t.items.length; i++) if (at < s[i] + length(t.items[i])) return at - s[i] > length(t.items[i]) / 2 ? i + 1 : i;
+	for (let i = 0; i < t.items.length; i++) if (at < s[i] + shown(t, t.items[i])) return at - s[i] > shown(t, t.items[i]) / 2 ? i + 1 : i;
 	return t.items.length;
 }
 

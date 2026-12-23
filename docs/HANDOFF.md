@@ -72,10 +72,9 @@ button runs the two files through a series of checks to match them". The server 
 id, several chosen too); a clip's peaks read badly by ffmpeg were answered as no sound and kept a day (now `500`).
 
 **Found and left, most useful first** (each read in the code by a review pass, 1 and 8 read again here; none measured or run):
-1. The page lays the storyline out in unrounded seconds (`storyline.ts`'s `starts`) where the viewer and the export
-   give each item a whole number of frames (`timeline::frames_of`): on a 24 fps timeline of 23.976 clips the tracks
-   drift from the picture by a frame every few clips, and a sound separated is laid where the tracks say. One
-   frame-quantised `starts` for both, and the phone's (`Project.starts`, which rounds to 1/600 s) with it.
+1. **Fixed 2026-12-23** (VIDEO.md, "Whole frames"; S-46, P-49): the page laid the storyline out in unrounded
+   seconds where the viewer and the export give each item a whole number of frames. One rule now (`frames_of`,
+   `framesOf`, `Project.frames(of:)`), ties to the frame before, and a cut on a whole frame.
 2. A trim re-derives the whole page on every pointer move (`Tracks.svelte` to `Viewer.svelte`'s layers, O(n²) in
    `veils`): one a frame would do. `posterUrl` hashes the whole edit for every tile each time.
 3. Peaks are asked for every clip as the page opens, each a whole-file ffmpeg read with no limit and no disk cache.
