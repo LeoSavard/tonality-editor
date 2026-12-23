@@ -15,6 +15,7 @@ use super::frame::Frame;
 use super::lens::{Distortion, Stand, Surface, Warp};
 use super::matches::{self, Match};
 use super::rotation::{Intrinsics, Rotation, V3};
+use super::steady;
 use rayon::prelude::*;
 use std::collections::BTreeMap;
 
@@ -309,7 +310,7 @@ impl Problem {
     #[inline(always)]
     fn optics_with(&self, i: usize, l: [f64; 3]) -> Optics {
         Optics {
-            focal: self.base[i].focal * l[0].exp(),
+            focal: self.base[i].focal * steady::exp(l[0]),
             cx: self.base[i].cx,
             cy: self.base[i].cy,
             lens: Distortion::new(l[1], l[2]),
@@ -1159,7 +1160,7 @@ pub fn run(
             report.lenses.insert(
                 name.clone(),
                 Lens {
-                    focal: v[0].exp(),
+                    focal: steady::exp(v[0]),
                     k1: v[1],
                     k2: v[2],
                 },

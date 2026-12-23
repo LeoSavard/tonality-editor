@@ -5,6 +5,8 @@
 //! camera has x along the sensor's rows, y down its columns, z out of the lens. A rotation takes a world direction
 //! to the camera's.
 
+use super::steady;
+
 pub type V3 = [f64; 3];
 
 /// Row-major.
@@ -59,12 +61,12 @@ impl Rotation {
     pub fn camera(yaw: f64, pitch: f64, roll: f64) -> Rotation {
         let base = Rotation([0.0, -1.0, 0.0, 0.0, 0.0, -1.0, 1.0, 0.0, 0.0]);
         let (cy, sy, cp, sp, cr, sr) = (
-            yaw.cos(),
-            yaw.sin(),
-            pitch.cos(),
-            pitch.sin(),
-            roll.cos(),
-            roll.sin(),
+            steady::cos(yaw),
+            steady::sin(yaw),
+            steady::cos(pitch),
+            steady::sin(pitch),
+            steady::cos(roll),
+            steady::sin(roll),
         );
         let yaw_w = Rotation([cy, -sy, 0.0, sy, cy, 0.0, 0.0, 0.0, 1.0]);
         let pitch_c = Rotation([1.0, 0.0, 0.0, 0.0, cp, sp, 0.0, -sp, cp]);
@@ -77,10 +79,15 @@ impl Rotation {
         [self.0[6], self.0[7], self.0[8]]
     }
 
-    /// The angle of the rotation, radians.
+    /// The angle of the rotation, radians: from its sine and its cosine both. The cosine alone (the trace) cannot
+    /// tell a small turn from none: one step of rounding in a trace of 3 reads as 2e-8 radians.
     pub fn angle(&self) -> f64 {
         let m = &self.0;
-        ((m[0] + m[4] + m[8] - 1.0) / 2.0).clamp(-1.0, 1.0).acos()
+        let v = [m[7] - m[5], m[2] - m[6], m[3] - m[1]];
+        steady::atan2(
+            (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt() / 2.0,
+            (m[0] + m[4] + m[8] - 1.0) / 2.0,
+        )
     }
 
     /// A turn about an axis (the vector's direction) by an angle (its length, radians), exactly (Rodrigues).
@@ -91,7 +98,7 @@ impl Rotation {
             return Rotation::IDENTITY;
         }
         let (x, y, z) = (a[0] / t, a[1] / t, a[2] / t);
-        let (c, s) = (t.cos(), t.sin());
+        let (c, s) = (steady::cos(t), steady::sin(t));
         let k = 1.0 - c;
         Rotation([
             c + x * x * k,
@@ -172,7 +179,7 @@ impl Intrinsics {
 
     /// From the long side's field of view (degrees) of a `width` × `height` frame, centred.
     pub fn from_field_of_view(degrees: f64, width: usize, height: usize) -> Intrinsics {
-        let f = width.max(height) as f64 / 2.0 / (degrees * std::f64::consts::PI / 360.0).tan();
+        let f = width.max(height) as f64 / 2.0 / steady::tan(degrees * steady::PI / 360.0);
         Intrinsics {
             focal: f,
             cx: width as f64 / 2.0,

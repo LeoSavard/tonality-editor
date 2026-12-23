@@ -10,6 +10,7 @@
 //! them are the phone's sums.
 
 use super::frame::Frame;
+use super::steady;
 use rayon::prelude::*;
 use std::collections::BTreeMap;
 
@@ -62,7 +63,7 @@ impl Curve {
             let lower = tones[i + g] + (tones[i + g + 1] - tones[i + g]) * fu;
             log += (upper + (lower - upper) * fv) as f64;
         }
-        log.exp() as f32
+        steady::exp(log) as f32
     }
 }
 
@@ -161,7 +162,7 @@ impl Photometric {
             }
             log += t as f64;
         }
-        log.exp() as f32
+        steady::exp(log) as f32
     }
 
     /// Every frame's `Curve`, and the tone grids they read, one after the other.
@@ -199,8 +200,8 @@ impl Photometric {
                 let (a, b) = (&frames[i], &frames[j]);
                 let mut rows: Vec<Row<f32>> = vec![];
                 seen_by_both(a, b, 2500.0, |p, q, va, vb| {
-                    let d = (va / self.factor(i, a, p.0, p.1)).ln()
-                        - (vb / self.factor(j, b, q.0, q.1)).ln();
+                    let d = steady::lnf(va / self.factor(i, a, p.0, p.1))
+                        - steady::lnf(vb / self.factor(j, b, q.0, q.1));
                     // A difference this large is something that moved, not a tone.
                     if !(d.abs() < 0.5) {
                         return;
@@ -351,7 +352,7 @@ impl Photometric {
                         coef.push((n_gains + 2 * lj + 1, -rb * rb));
                         far_b = far_b.max(rb);
                     }
-                    rows.push((coef, (va as f64).ln() - (vb as f64).ln()));
+                    rows.push((coef, steady::ln(va as f64) - steady::ln(vb as f64)));
                 });
                 (rows, far_a, far_b)
             })

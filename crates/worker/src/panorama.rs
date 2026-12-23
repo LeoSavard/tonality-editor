@@ -41,7 +41,7 @@ pub fn merge_package(
     out_dng: &FsPath,
     progress: &(dyn Fn(&str, f64) -> bool + Sync),
 ) -> Result<(), String> {
-    // The phone's own method, written again in Rust (`tonality_merge::stitch`, PEER S-42), with its defaults: a
+    // The phone's own method, written again in Rust (`tonality_merge::stitch`, PEER S-44), with its defaults: a
     // package the phone merged (its `merge.json`) is drawn as the phone decided; one it hasn't, by the same method.
     tonality_merge::stitch::editor::merge_package(
         &kit.gpu,

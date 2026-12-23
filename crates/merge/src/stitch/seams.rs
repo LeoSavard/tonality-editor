@@ -12,6 +12,7 @@ use super::frame::{EDGE, Frame};
 use super::maxflow::MaxFlow;
 use super::photometric::Photometric;
 use super::render::Plan;
+use super::steady;
 use rayon::prelude::*;
 
 /// The softened frames kept a cell.
@@ -486,7 +487,7 @@ fn look(
     let (lum, fine) = (&v.levels[level], &v.levels[0]);
     let mut raw = vec![-1.0f32; lw * lh];
     let half = 0.5 * w.min(h);
-    let lg = |j: usize| -> f32 { fine.values[j].max(1e-4).ln() };
+    let lg = |j: usize| -> f32 { steady::lnf(fine.values[j].max(1e-4)) };
     for cy in y0..=y1 {
         for cx in x0..=x1 {
             let (px, py) = (cx * cell + cell / 2, cy * cell + cell / 2);
@@ -507,7 +508,7 @@ fn look(
                 continue;
             };
             let k = (cy - y0) * lw + (cx - x0);
-            look.value[k] = (l.max(1e-4) / photometric.factor(i, v, p.0, p.1)).ln();
+            look.value[k] = steady::lnf(l.max(1e-4) / photometric.factor(i, v, p.0, p.1));
             look.inner[k] = (edge / half).min(1.0) as f32;
             // The detail: the Laplacian at the finest level, at points a pixel or more apart across the cell.
             let (fx, fy) = (
@@ -562,7 +563,8 @@ fn look(
                     count += 1.0;
                 }
             }
-            look.detail[v * lw + u] = (0.01 + if count > 0.0 { sum / count } else { 0.0 }).ln();
+            look.detail[v * lw + u] =
+                steady::lnf(0.01 + if count > 0.0 { sum / count } else { 0.0 });
         }
     }
     look
