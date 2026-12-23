@@ -266,7 +266,10 @@ fn slot_of(w: &Worker) -> &Semaphore {
 }
 
 /// `POST /v1/panorama/merge { dir, out }`.
-pub async fn start_handler(extract::State(w): extract::State<Arc<Worker>>, Json(r): Json<MergeRequest>) -> Response {
+pub async fn start_handler(
+    extract::State(w): extract::State<Arc<Worker>>,
+    Json(r): Json<MergeRequest>,
+) -> Response {
     let Some(kit) = w.gpu.clone() else {
         return (
             StatusCode::SERVICE_UNAVAILABLE,
@@ -274,7 +277,8 @@ pub async fn start_handler(extract::State(w): extract::State<Arc<Worker>>, Json(
         )
             .into_response();
     };
-    let merge: MergeFn = Arc::new(move |dir, out, progress| merge_package(&kit, dir, out, progress));
+    let merge: MergeFn =
+        Arc::new(move |dir, out, progress| merge_package(&kit, dir, out, progress));
     match w.panoramas.start(w.clone(), slot_of, merge, r) {
         Ok(id) => (
             StatusCode::ACCEPTED,
@@ -286,7 +290,10 @@ pub async fn start_handler(extract::State(w): extract::State<Arc<Worker>>, Json(
 }
 
 /// `GET /v1/panorama/merge/{id}`.
-pub async fn status_handler(extract::State(w): extract::State<Arc<Worker>>, Path(id): Path<String>) -> Response {
+pub async fn status_handler(
+    extract::State(w): extract::State<Arc<Worker>>,
+    Path(id): Path<String>,
+) -> Response {
     match w.panoramas.standing(&id) {
         Some(s) => Json(s).into_response(),
         None => (StatusCode::NOT_FOUND, "No such merge.").into_response(),
@@ -294,7 +301,10 @@ pub async fn status_handler(extract::State(w): extract::State<Arc<Worker>>, Path
 }
 
 /// `DELETE /v1/panorama/merge/{id}`.
-pub async fn cancel_handler(extract::State(w): extract::State<Arc<Worker>>, Path(id): Path<String>) -> Response {
+pub async fn cancel_handler(
+    extract::State(w): extract::State<Arc<Worker>>,
+    Path(id): Path<String>,
+) -> Response {
     if w.panoramas.cancel(&id) {
         StatusCode::NO_CONTENT.into_response()
     } else {

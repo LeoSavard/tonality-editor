@@ -8,9 +8,11 @@ import { api, HttpError } from '$lib/api';
 /** One file chosen: the file, and its path inside what was chosen (the chosen folder's own name first). */
 export type Chosen = { file: File; path: string };
 
-export type Kind = 'photo' | 'video' | 'picture' | 'export' | 'take' | 'sidecar' | 'unknown' | 'skipped';
+export type Kind = 'photo' | 'video' | 'picture' | 'export' | 'take' | 'panorama' | 'sidecar' | 'unknown' | 'skipped';
 export type Standing = 'send' | 'here' | 'refused' | 'unreadable' | 'skipped';
-export type To = 'photos' | 'videos' | 'immich';
+export type To = 'photos' | 'videos' | 'immich' | 'panoramas';
+/** When a panorama's package is merged into one DNG here (`tonality_api::panoramas::Merge`). */
+export type Merge = 'arrival' | 'later';
 
 /** One file of the plan (`tonality_api::push::Planned`). */
 export type Planned = {
@@ -25,6 +27,9 @@ export type Planned = {
 	to?: To;
 	dest?: string;
 	take?: string;
+	/** A panorama's file: its package (`pano-…`), and when it is merged. */
+	package?: string;
+	merge?: Merge;
 	within?: string;
 	of?: string;
 	imported: boolean;
@@ -43,6 +48,7 @@ export type Plan = {
 		pictures: number;
 		exports: number;
 		takes: number;
+		panoramas: number;
 		sidecars: number;
 		here: number;
 		refused: number;
@@ -103,12 +109,13 @@ export class PlanGone extends Error {}
 
 /**
  * Send one file of `planId` in pieces of `piece` bytes, from where the server has it; `onprogress` told the bytes
- * there. `signal` pauses it: what arrived stays, and the next call resumes from there.
+ * there. `signal` pauses it: what arrived stays, and the next call resumes from there. `panoramaMerge`: for a
+ * panorama's file, when its package is merged.
  */
-export async function send(planId: string, c: Chosen, piece: number, onprogress: (bytes: number) => void, signal: AbortSignal): Promise<Sent> {
+export async function send(planId: string, c: Chosen, piece: number, onprogress: (bytes: number) => void, signal: AbortSignal, panoramaMerge?: Merge): Promise<Sent> {
 	let r: Response;
 	try {
-		r = await api('/api/push/uploads', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ plan: planId, path: c.path }), signal });
+		r = await api('/api/push/uploads', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ plan: planId, path: c.path, panoramaMerge }), signal });
 	} catch (e) {
 		if (e instanceof HttpError && e.status === 404 && /plan/.test(e.message)) throw new PlanGone(e.message);
 		throw e;

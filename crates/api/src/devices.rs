@@ -837,6 +837,9 @@ pub async fn capabilities(
         // Library mode's routes beyond the browser's (`originals`), under the `library` grant: a photo's own file
         // (`…/assets/{key}/original`) and what LibRaw unpacked of it (`…/assets/{key}/mosaic`, docs/DEVICES.md).
         "library": { "originals": true, "mosaic": true },
+        // The phone's panoramas (modules `video` with this one, `panoramas`): `receive` a package sent through
+        // `/api/device/push`, `merge` whether this server merges it; absent without them.
+        "panoramas": panoramas_capabilities(&app).await,
     }))
     .into_response()
 }
@@ -848,6 +851,16 @@ fn video_capabilities(app: &App) -> serde_json::Value {
 
 #[cfg(not(feature = "video"))]
 fn video_capabilities(_app: &App) -> serde_json::Value {
+    serde_json::Value::Null
+}
+
+#[cfg(feature = "video")]
+async fn panoramas_capabilities(app: &App) -> serde_json::Value {
+    crate::panoramas::capabilities(app).await
+}
+
+#[cfg(not(feature = "video"))]
+async fn panoramas_capabilities(_app: &App) -> serde_json::Value {
     serde_json::Value::Null
 }
 

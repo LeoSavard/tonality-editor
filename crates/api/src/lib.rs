@@ -48,6 +48,8 @@ pub mod luts;
 mod masks;
 #[cfg(feature = "devices")]
 pub mod originals;
+#[cfg(all(feature = "devices", feature = "video"))]
+pub mod panoramas;
 pub mod person;
 #[cfg(feature = "immich")]
 mod picks;
@@ -1699,7 +1701,31 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
                 .patch(push::append)
                 .delete(push::cancel)
                 .layer(axum::extract::DefaultBodyLimit::disable()),
-        );
+        )
+        // The same for a paired device (the phone sends its panoramas' packages through them), by its token.
+        .route(
+            "/api/device/push/plan",
+            axum::routing::post(push::plan).layer(axum::extract::DefaultBodyLimit::max(32 << 20)),
+        )
+        .route("/api/device/push/uploads", axum::routing::post(push::start))
+        .route(
+            "/api/device/push/uploads/{id}",
+            get(push::status)
+                .patch(push::append)
+                .delete(push::cancel)
+                .layer(axum::extract::DefaultBodyLimit::disable()),
+        )
+        // The phone's panoramas sent here, each a package kept whole and merged into one DNG (`panoramas`).
+        .route("/api/panoramas", get(panoramas::list))
+        .route(
+            "/api/panoramas/{id}",
+            get(panoramas::one).put(panoramas::set),
+        )
+        .route(
+            "/api/panoramas/{id}/merge",
+            axum::routing::post(panoramas::start).delete(panoramas::cancel),
+        )
+        .route("/api/panoramas/{id}/files/{*name}", get(panoramas::file));
     // Steadying (module `video-steady`).
     #[cfg(feature = "video-steady")]
     let api = api.route(
@@ -1980,6 +2006,22 @@ fn device_library() -> Router<Arc<App>> {
         .route(
             &format!("{AT}/video/clips/{{key}}/proxy.mp4"),
             get(video::proxy_file),
+        );
+    // The phone's panoramas sent here (modules `devices` and `video`, `panoramas`): as `/api/panoramas` gives them.
+    #[cfg(feature = "video")]
+    let r = r
+        .route(&format!("{AT}/panoramas"), get(panoramas::list))
+        .route(
+            &format!("{AT}/panoramas/{{id}}"),
+            get(panoramas::one).put(panoramas::set),
+        )
+        .route(
+            &format!("{AT}/panoramas/{{id}}/merge"),
+            post(panoramas::start).delete(panoramas::cancel),
+        )
+        .route(
+            &format!("{AT}/panoramas/{{id}}/files/{{*name}}"),
+            get(panoramas::file),
         );
     // A photo's model masks (module `masks`), made by the server's models for the phone in place of its own:
     // `masks::list` (`{ available, names, faces, airlight, madeBy, refined, refinable }`), each mask a greyscale PNG

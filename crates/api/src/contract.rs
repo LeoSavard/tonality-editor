@@ -388,6 +388,8 @@ const VOLATILE: &[&str] = &[
     "parents",
     "plan",
     "jobId",
+    // Who sent a panorama: the device's id.
+    "owner",
     "created",
     "updated",
     "pairedAt",
@@ -572,7 +574,78 @@ async fn the_servers_answers_are_its_examples() {
         .await;
     assert_eq!(status, StatusCode::CREATED, "{imported}");
     example("import", &imported, &tmp, &mut out);
+    let (sent, panorama) = s.send_panorama().await;
+    example("push-plan-panorama", &sent, &tmp, &mut out);
+    example("panorama", &panorama, &tmp, &mut out);
     assert!(out.is_empty(), "{}", out.join("\n"));
+}
+
+impl Server {
+    /// The phone's package (`contract/phone/panorama.json`, every file it names made up beside it) sent through the
+    /// device's Send footage routes to be merged later: the plan's answer, and the package as library mode gives it.
+    async fn send_panorama(&self) -> (Value, Value) {
+        let record = std::fs::read(contract_dir().join("phone/panorama.json")).unwrap();
+        let package =
+            tonality_merge::package::Package::parse(std::str::from_utf8(&record).unwrap()).unwrap();
+        let pano = "pano-20261220-101010";
+        let files: Vec<(String, Vec<u8>)> = package
+            .files()
+            .into_iter()
+            .map(|f| {
+                let bytes = if f == tonality_merge::package::FILE {
+                    record.clone()
+                } else {
+                    f.as_bytes().to_vec()
+                };
+                (format!("Tonalité/Shots/{pano}/{f}"), bytes)
+            })
+            .collect();
+        let listed: Vec<Value> = files
+            .iter()
+            .map(|(p, b)| json!({ "path": p, "size": b.len(), "modified": 1_796_000_000_000i64, "day": "2026-12-20" }))
+            .collect();
+        let (status, plan) = self
+            .call(
+                "POST",
+                "/api/device/push/plan",
+                Some(json!({ "files": listed, "panoramaMerge": "later" })),
+                true,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        for (path, bytes) in &files {
+            let (status, up) = self
+                .call(
+                    "POST",
+                    "/api/device/push/uploads",
+                    Some(json!({ "plan": plan["plan"], "path": path })),
+                    true,
+                )
+                .await;
+            assert_eq!(status, StatusCode::CREATED, "{path}: {up}");
+            let (status, done) = self
+                .send(
+                    "PATCH",
+                    &format!("/api/device/push/uploads/{}", up["id"].as_str().unwrap()),
+                    Some(("application/octet-stream", bytes.clone())),
+                    &[(crate::footage::OFFSET, "0")],
+                    true,
+                )
+                .await;
+            assert_eq!(status, StatusCode::OK, "{path}: {done}");
+        }
+        let (status, got) = self
+            .call(
+                "GET",
+                &format!("/api/device/library/panoramas/{pano}"),
+                None,
+                true,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{got}");
+        assert_eq!(got["state"], "ready", "{got}");
+        (plan, got)
+    }
 }
 
 // ---------- what an edit needs to render (docs/DEVICES.md, "What an edit needs to render")
