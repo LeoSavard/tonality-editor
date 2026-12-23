@@ -15,3 +15,4 @@ pub mod linalg;
 pub mod package;
 pub mod pano;
 pub mod places;
+pub mod stitch;

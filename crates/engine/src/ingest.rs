@@ -295,6 +295,18 @@ impl Ingest {
         full_xtrans: bool,
     ) -> Result<wgpu::Texture> {
         let _ = full_xtrans;
+        self.demosaic_at(gpu, m, wb, clip_level(m))
+    }
+
+    /// `demosaic` at the clip level `clip` (`IngestParams::clip`) and not the one this photo's samples give:
+    /// frames merged into one picture share a level (a panorama's, `tonality_merge::stitch`), as a video's do.
+    pub fn demosaic_at(
+        &self,
+        gpu: &Gpu,
+        m: &MosaicInput,
+        wb: [f32; 3],
+        clip: f32,
+    ) -> Result<wgpu::Texture> {
         let (ox, oy, w, h, sensor) = phase(m.width, m.height, &m.pattern, m.period)?;
         let p = m.period as usize;
         let pattern = std::array::from_fn(|y| {
@@ -334,7 +346,7 @@ impl Ingest {
             pattern,
             period: m.period,
         };
-        let rgb = self.demosaic_texture(gpu, &mosaic, wb, clip_level(m))?;
+        let rgb = self.demosaic_texture(gpu, &mosaic, wb, clip)?;
         // The crop, now that every pixel in it was demosaiced with its neighbours.
         let scale = if sensor == 1 { 3 } else { 1 };
         Ok(
