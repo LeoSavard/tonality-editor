@@ -1731,9 +1731,9 @@ opened averaged down by a whole factor and shown and exported at that size. It i
   (textures held to 1,024 pixels, tiles of a few hundred), and its loupe drawn both ways (the worker's tests
   `a_picture_larger_than_a_texture_is_exported_as_it_would_be_whole`,
   `the_loupe_of_a_picture_larger_than_a_texture_shows_its_own_pixels`,
-  `a_spot_too_large_for_a_texture_is_made_from_the_overview`): the same samples unedited and with noise reduction and
-  sharpening; within 0.2 % of the full scale at most, 0.003 % on average, with the maps and spots, cropped,
-  straightened and to a long edge.
+  `a_spot_too_large_for_a_texture_is_made_from_the_overview`): the same samples unedited, with noise reduction and
+  sharpening and through gradient masks; within 0.25 % of the full scale at most, 0.04 % on average, with the maps
+  and spots, cropped, straightened, to a long edge, and with all of an edit at once.
 - **Not this:** a JPEG, HEIC or TIFF longer than a texture (only linear DNGs are read by parts); the editor's own
   canvas, which shows the proxy as for any photo (the loupe is where the true pixels are); a photo laid in a video
   timeline, which takes the overview.

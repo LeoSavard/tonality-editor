@@ -6055,10 +6055,11 @@ mod tests {
     /// cropped and straightened (with tiles whose part of the picture is larger than a texture and made in
     /// halves, too), and to a long edge.
     ///
-    /// Noise reduction or sharpening together with Texture, Clarity or Dehaze is held to the loupe's picture instead
-    /// (the same rectangles' develop over the picture held whole): the whole export makes those maps from the
-    /// picture after noise reduction and sharpening, the loupe and the tiles from the picture before them, as the
-    /// browser's are (docs/HANDOFF.md).
+    /// Noise reduction or sharpening together with Texture, Clarity or Dehaze is held to the loupe's picture
+    /// (the same rectangles' develop over the picture held whole) as closely as the rest, and to the whole export
+    /// less closely: the whole export makes those maps from the picture after noise reduction and sharpening, the
+    /// loupe and the tiles from the picture before them (docs/HANDOFF.md), which moves a sample by 0.2 % of the
+    /// full scale at most here.
     #[tokio::test]
     async fn a_picture_larger_than_a_texture_is_exported_as_it_would_be_whole() {
         let tmp = tempfile::tempdir().unwrap();
@@ -6157,6 +6158,23 @@ mod tests {
         // then with them.
         let mut spotless = reaching_edit(true);
         spotless.spots.clear();
+        // Everything at once, the whole export against the tiles: the maps are the only part not made alike (above).
+        {
+            let edit = reaching_edit(true);
+            let dir = tmp.path().join("whole");
+            let (_, _, whole) =
+                tiff_export(&kit, &dir, &photo, &edit, None, (whole_edge, export::TILE));
+            let dir = tmp.path().join("tiles");
+            let (_, _, tiles) = tiff_export(&kit, &dir, &photo, &edit, None, (1024, 500));
+            let (worst, mean) = apart(&whole, &tiles);
+            eprintln!(
+                "with everything, the whole export against the tiles: {worst:.5} apart at most, {mean:.7} on average"
+            );
+            assert!(
+                worst <= 6e-3 && mean <= 1e-3,
+                "{worst} apart at most, {mean} on average"
+            );
+        }
         let held = Held::open(&kit, &photo, true, whole_edge).unwrap();
         for (name, edit, within, far) in [
             ("with its detail", &spotless, (4e-3, 1e-4), 0.0),

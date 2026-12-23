@@ -163,8 +163,8 @@ needs is PEER S-47.
   held at the most. The second: opened in 2.0 s, exports in 10 to 17 s, 2.2 GB.
 - **Checks run:** the worker's three tests of it and `export`'s two on the software renderer (a picture exported
   whole and in tiles, its loupe both ways: the same samples unedited, with noise reduction and sharpening, and
-  through two gradient masks; 0.25 % of the full scale apart at most, 0.004 % on average, with the maps, the spots,
-  a crop and a straightening); `tonality-raw`'s (a rectangle read is that part of the whole decode, value for
+  through two gradient masks; 0.25 % of the full scale apart at most, 0.04 % on average, with the maps, the spots,
+  a crop, a straightening, and all of an edit at once); `tonality-raw`'s (a rectangle read is that part of the whole decode, value for
   value); `tonality-merge`'s 48. On the real file, the loupe's tiles against the same places of the exports (0.2 to
   0.5 of 255 apart on average, through the JPEG's own loss), and a crop across the meeting of four tiles looked
   at: no seam. `./dev/ci-checks` whole, on the software renderer: its 11 steps pass.
@@ -172,10 +172,10 @@ needs is PEER S-47.
   tonality-worker --all-features --lib -- --ignored a_large_picture --nocapture` writes the loupe's tiles and the
   exports there and says how long each took.
 - **Found on the way:** the whole export makes the whole-frame maps from the picture after noise reduction and
-  sharpening, the loupe from the picture before them (DESIGN.md §7 says so of the loupe: "that doesn't show"). On a
-  synthetic picture of 2,200 pixels with strong fine patterns the two are far apart with Dehaze and noise reduction
-  together (10 % of the full scale on average); on a real picture a map's texel averages many more pixels and it
-  was not measured. The tiles follow the loupe.
+  sharpening, the loupe from the picture before them (DESIGN.md §7 says so of the loupe: "that doesn't show"). The
+  tiles follow the loupe. On the tests' picture of 2,200 pixels the two exports are 0.2 % of the full scale apart
+  at most, 0.04 % on average, with Texture, Clarity, Dehaze, noise reduction and sharpening together. (An earlier
+  note here said 10 % on average: that was measured on a picture the fault below had blacked out.)
 - **A fault found on the way, not fixed (it is the engine's, and was there before):** noise reduction makes a
   picture black, or nearly, when its measured noise does not grow with the light (`NoiseModel` with `gain` 0 and
   `read` above 0, which `noise::fit` gives when the fitted slope is negative). The generalized Anscombe transform
