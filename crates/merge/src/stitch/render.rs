@@ -101,13 +101,15 @@ impl Plan {
     }
 
     /// The plan that holds every frame: `middle` the view's middle and up, `focal` the pixels per radian wanted,
-    /// at most `max_pixels` (the focal smaller if more).
+    /// at most `max_pixels` (the focal smaller if more). `max_edge`: the longest side it may have, 0 for any; the
+    /// phone has no such limit, the editor here has one (`super::Limits`).
     pub fn covering(
         frames: &[Frame],
         projection: Projection,
         middle: Rotation,
         focal: f64,
         max_pixels: usize,
+        max_edge: usize,
     ) -> Plan {
         let limit = 3.0f64;
         let (mut lo, mut hi) = (
@@ -150,6 +152,10 @@ impl Plan {
         let area = (hi.0 - lo.0) * (hi.1 - lo.1) * f * f;
         if area > max_pixels as f64 {
             f *= (max_pixels as f64 / area).sqrt();
+        }
+        let long = (hi.0 - lo.0).max(hi.1 - lo.1) * f;
+        if max_edge > 0 && long > max_edge as f64 {
+            f *= max_edge as f64 / long;
         }
         let width = ((((hi.0 - lo.0) * f).round() as usize) / 2 * 2).max(2);
         let height = ((((hi.1 - lo.1) * f).round() as usize) / 2 * 2).max(2);

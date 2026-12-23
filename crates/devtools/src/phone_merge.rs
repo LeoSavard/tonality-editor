@@ -23,6 +23,11 @@ pub struct Options {
     pub solution: Option<PathBuf>,
     /// What a merge decided already, to draw the picture from in place of the folder's own `merge.json`.
     pub decided: Option<PathBuf>,
+    /// What was decided drawn larger: at the frames' own scale, or as near it as `edge` allows
+    /// (`stitch::drawn_larger`).
+    pub larger: bool,
+    /// The longest side a picture drawn larger may have (`--max-edge`); the editor's own limit when not given.
+    pub edge: Option<usize>,
     pub png: Option<PathBuf>,
 }
 
@@ -43,6 +48,12 @@ impl Options {
                 (self.merge.max_pixels, self.merge.decide) = (value()?.parse()?, true)
             }
             "--decided" => self.decided = Some(value()?.into()),
+            "--larger" => self.larger = true,
+            // The longest side: of a picture drawn larger, and of one decided here.
+            "--max-edge" => {
+                let edge = value()?.parse()?;
+                (self.edge, self.merge.max_edge) = (Some(edge), edge)
+            }
             "--pictures" => self.pictures = Some(value()?.into()),
             "--keep-pictures" => self.keep_pictures = Some(value()?.into()),
             "--solution" => self.solution = Some(value()?.into()),
@@ -92,6 +103,77 @@ fn write_picture(path: &Path, p: &Picture) -> Result<()> {
     bytes.extend((p.height as u32).to_le_bytes());
     bytes.extend(p.pixels().iter().flat_map(|v| v.to_le_bytes()));
     Ok(std::fs::write(path, bytes)?)
+}
+
+/// `pano-package <out.dng> <folder> --way phone|larger|server`: the package merged one of the three ways a server
+/// offers (`tonality_merge::ways`), exactly as the worker's job merges it: within the editor's limits, refused
+/// where this machine's free memory is under what the way needs. What each way would make is printed first.
+pub fn pano_way(out: &Path, folder: &Path, way: &str) -> Result<()> {
+    use tonality_merge::ways::{self, Way};
+    let Some(way) = Way::parse(way) else {
+        bail!("--way is phone, larger or server; what is {way}?")
+    };
+    let t0 = std::time::Instant::now();
+    let (limits, memory) = (ways::Limits::EDITOR, ways::free_memory());
+    for o in ways::offers(folder, &limits).map_err(anyhow::Error::msg)? {
+        println!(
+            "  {}: {}{}, needs about {:.1} GB",
+            o.way.name(),
+            match (o.width, o.height) {
+                (Some(w), Some(h)) => format!("{w} × {h}"),
+                _ => "a size its merge finds".into(),
+            },
+            o.times
+                .map_or(String::new(), |t| format!(" ({t:.3} times the phone's)")),
+            o.needs as f64 / 1e9
+        );
+    }
+    if let Some(free) = memory {
+        println!("  {:.1} GB of memory is free", free as f64 / 1e9);
+    }
+    let gpu = tonality_engine::Gpu::new_headless()?;
+    let ingest = tonality_engine::Ingest::new(&gpu)?;
+    let step = std::sync::Mutex::new(String::new());
+    let progress = |name: &str, _: f64| {
+        let mut step = step.lock().unwrap();
+        if *step != name {
+            println!("  {name} ({:.0} s)", t0.elapsed().as_secs_f64());
+            *step = name.to_string();
+        }
+        true
+    };
+    let made = ways::merge_package(
+        &gpu,
+        &ingest,
+        folder,
+        out,
+        "Tonality (tonality-dev pano-package)",
+        way,
+        &limits,
+        memory,
+        &|line| println!("{line}"),
+        &progress,
+    )
+    .map_err(anyhow::Error::msg)?;
+    for note in &made.notes {
+        println!("{note}");
+    }
+    println!(
+        "{} × {}{}{} → {} ({:.0} MB) in {:.0} s",
+        made.width,
+        made.height,
+        if made.as_decided {
+            ", as the phone decided"
+        } else {
+            ""
+        },
+        made.times
+            .map_or(String::new(), |t| format!(", {t:.3} times the phone's")),
+        out.display(),
+        std::fs::metadata(out)?.len() as f64 / 1e6,
+        t0.elapsed().as_secs_f64()
+    );
+    Ok(())
 }
 
 /// `pano-package <out.dng> <folder>`: the package merged by the phone's own method, written again here.
@@ -150,10 +232,22 @@ pub fn pano_package(out: &Path, folder: &Path, o: &Options) -> Result<()> {
         },
     };
     let mut merged = match &decided {
+        Some((decided, from)) if o.larger => {
+            println!("  drawn as {from} says a merge decided, larger: nothing is searched or fitted here");
+            let limits = stitch::Limits {
+                max_edge: o.edge.unwrap_or(stitch::Limits::EDITOR.max_edge),
+                ..stitch::Limits::EDITOR
+            };
+            stitch::drawn_larger(developed.frames, decided, &limits, &progress)
+        }
         Some((decided, from)) => {
             println!("  drawn as {from} says a merge decided: nothing is searched or fitted here");
             stitch::drawn(developed.frames, decided, &progress)
         }
+        None if o.larger => bail!(
+            "--larger draws what a merge decided, larger: this folder has no {} that fits (nor --decided)",
+            stitch::DECIDED_NAME
+        ),
         None => stitch::panorama(developed.frames, developed.notes, &o.merge, &progress),
     }
     .map_err(anyhow::Error::msg)?;

@@ -27,17 +27,23 @@
 //! `tonality-dev pano <out.dng> <raw>… [--projection rectilinear|cylindrical|spherical] [--scale s]
 //!                  [--no-crop] [--lensfun <dir>] [--png <out.png>]`  frames stitched into one linear DNG
 //! `tonality-dev pano-package <out.dng> <folder> [--solve] [--decided <merge.json>] [--no-tones] [--no-seams]
-//!                  [--no-adjust] [--max-pixels n] [--solution <out.json>] [--pictures <dir>]
-//!                  [--keep-pictures <dir>] [--png <out.png>]`
+//!                  [--no-adjust] [--max-pixels n] [--max-edge n] [--larger] [--solution <out.json>]
+//!                  [--pictures <dir>] [--keep-pictures <dir>] [--png <out.png>]`
 //!                                        a panorama packaged by Tonalité for iPhone, into one linear DNG: drawn
 //!                                        as the phone's merge decided where its folder says (`merge.json`, or
 //!                                        the file `--decided` names), else merged here as the phone itself
 //!                                        merges it (`--solve`: here whatever the folder says); `--solution`
 //!                                        writes what was decided, `--pictures` merges frames the phone
-//!                                        developed and `--keep-pictures` keeps those developed here
+//!                                        developed and `--keep-pictures` keeps those developed here;
+//!                                        `--larger` draws what was decided at the frames' own scale, or as
+//!                                        near it as `--max-edge` allows (the editor's 16384 when not given)
 //!                                        (docs/research/multi-frame-and-denoise.md, "The phone's own merge, here")
+//! `tonality-dev pano-package <out.dng> <folder> --way phone|larger|server`  the same package as a server's
+//!                                        job merges it, one of its three ways (`tonality_merge::ways`): the
+//!                                        phone's picture, the same larger, or the server's own solve; says
+//!                                        first what each would make and need
 //! `tonality-dev pano-package <out.dng> <folder> --own [--bursts] [--no-motion] [--projection …] [--scale s]
-//!                  [--no-crop] [--png <out.png>]`  the same package by the server's own solve: its frames
+//!                  [--max-edge n] [--no-crop] [--png <out.png>]`  the same package by the server's own solve: its frames
 //!                                        (with `--bursts`, the sensor's own, merged here), placed with the
 //!                                        phone's motion, stitched as `pano` does
 //! `tonality-dev same <a.dng> <b.dng>`    how far two linear DNGs' pictures are from each other

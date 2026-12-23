@@ -75,6 +75,9 @@ pub struct Options {
     pub adjust: bool,
     /// The most pixels the picture may have: more, and it is written smaller.
     pub max_pixels: usize,
+    /// The longest side the picture may have, 0 for any: the phone has no such limit; the editor here opens a
+    /// picture longer than its graphics card's textures at a whole fraction of its size (`Limits`).
+    pub max_edge: usize,
     /// Decide here, whatever the package's folder says a merge of it decided already (`Decided`).
     pub decide: bool,
 }
@@ -86,6 +89,7 @@ impl Default for Options {
             cut_seams: true,
             adjust: true,
             max_pixels: 150_000_000,
+            max_edge: 0,
             decide: false,
         }
     }
@@ -179,6 +183,111 @@ impl Decided {
     pub fn fits(&self, frames: &[Frame]) -> Result<(), String> {
         fits(self, frames)
     }
+
+    /// The same decisions for a larger picture, and how many times larger: every frame where it was found to
+    /// look, with its lens, its exposure and its share of the picture, the picture's own scale alone changed. The
+    /// phone writes a picture at 150 million pixels at most, for its memory, so a large panorama's is smaller than
+    /// its frames (docs/research/multi-frame-and-denoise.md, "Against the server's own solve"); this is that
+    /// picture at the frames' own scale, or as near it as `limits` allow. The seams are the same ones on a grid
+    /// whose cells are as much larger, to the nearest pixel: each new cell is given the frame of the cell that
+    /// was at its middle. `None` when the picture would be no larger, or by under a fiftieth.
+    pub fn larger(&self, limits: &Limits) -> Option<(Decided, f64)> {
+        let s = &self.solution;
+        let (w, h) = (s.width as f64, s.height as f64);
+        // A pixel of the first frame a pixel of the picture: what the merge plans when nothing limits it.
+        let mut by = s.frames.first()?.focal / s.plan_focal;
+        if limits.max_edge > 0 {
+            by = by.min(limits.max_edge as f64 / w.max(h));
+        }
+        if limits.max_pixels > 0 {
+            by = by.min((limits.max_pixels as f64 / (w * h)).sqrt());
+        }
+        if !(by >= 1.02) {
+            return None;
+        }
+        let (width, height) = ((w * by).round() as usize, (h * by).round() as usize);
+        let seams = match &s.seams {
+            Some(cut) => {
+                let was = Seams::labels(cut.runs.as_ref()?, cut.width * cut.height)?;
+                let cell = ((cut.cell as f64 * by).round() as usize).max(1);
+                let (gw, gh) = (width.div_ceil(cell), height.div_ceil(cell));
+                // The cell of the grid as it was under the middle of cell `i` of the new one.
+                let under = |i: usize, most: usize| {
+                    ((((i as f64 + 0.5) * cell as f64 / by) / cut.cell as f64) as usize)
+                        .min(most - 1)
+                };
+                let columns: Vec<usize> = (0..gw).map(|x| under(x, cut.width)).collect();
+                let mut cells = vec![0usize; cut.cells.len()];
+                let mut runs: Vec<i64> = vec![];
+                for y in 0..gh {
+                    let row = under(y, cut.height) * cut.width;
+                    for &x in &columns {
+                        let label = was[row + x] as i64;
+                        if let Some(n) = cells.get_mut(label as usize).filter(|_| label >= 0) {
+                            *n += 1;
+                        }
+                        match runs.as_mut_slice() {
+                            [.., last, n] if *last == label => *n += 1,
+                            _ => runs.extend([label, 1]),
+                        }
+                    }
+                }
+                Some(Cut {
+                    cell,
+                    width: gw,
+                    height: gh,
+                    cells,
+                    runs: Some(runs),
+                })
+            }
+            None => None,
+        };
+        let mut notes = self.notes.clone();
+        // Before the method's name, which stays the last of the notes before the picture's size.
+        notes.insert(
+            notes.len().saturating_sub(2),
+            format!(
+                "drawn {by:.3} times larger than the {} × {} it was decided at",
+                s.width, s.height
+            ),
+        );
+        Some((
+            Decided {
+                version: self.version,
+                method: self.method.clone(),
+                notes,
+                solution: Solution {
+                    plan_focal: s.plan_focal * by,
+                    origin: s.origin.iter().map(|o| o * by).collect(),
+                    width,
+                    height,
+                    seams,
+                    ..s.clone()
+                },
+            },
+            by,
+        ))
+    }
+}
+
+/// How large a picture this machine may be asked for: the phone's own limit is its memory (`Options::max_pixels`,
+/// 150 million); a server's are its editor's. Tonalité's editor opens a picture whose longer side is over its
+/// graphics card's textures (16,384 pixels) averaged down by a whole factor, so a picture of 16,385 pixels is
+/// shown at 8,193: longer than that is worse, not better, until the editor draws in tiles.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Limits {
+    /// The most pixels, 0 for any.
+    pub max_pixels: usize,
+    /// The longest side, 0 for any.
+    pub max_edge: usize,
+}
+
+impl Limits {
+    /// The editor's: its textures' side, and as many pixels as that allows.
+    pub const EDITOR: Limits = Limits {
+        max_pixels: 0,
+        max_edge: 16_384,
+    };
 }
 
 /// A merge: its picture, what was done and what was decided.
@@ -195,6 +304,8 @@ pub struct Merged {
     pub taken: Option<String>,
     /// The picture was drawn as a merge had decided already (the phone's), nothing searched or fitted here.
     pub as_decided: bool,
+    /// How many times larger than it was decided at, where it was drawn larger (`drawn_larger`).
+    pub larger: Option<f64>,
 }
 
 impl Merged {
@@ -274,9 +385,35 @@ fn fits(decided: &Decided, frames: &[Frame]) -> Result<(), String> {
 /// searched or fitted, each frame is put where it was found to look, with its lens, its exposure and its share of
 /// the picture, and the picture drawn. Of the same frames it is the picture that merge made, but for what the two
 /// develops round differently. An error when what was decided is another method's or of other frames.
-pub fn drawn(
+pub fn drawn(frames: Vec<Frame>, decided: &Decided, progress: &Progress) -> Result<Merged, String> {
+    let headroom = decided.solution.headroom;
+    let mut merged = drawn_as(frames, decided, Some(headroom), progress)?;
+    merged.solution.baseline_exposure = decided.solution.baseline_exposure;
+    Ok(merged)
+}
+
+/// `drawn`, at the frames' own scale or as near it as `limits` allow (`Decided::larger`): the same picture,
+/// larger. What the values are divided by to fit under the file's white is found again, since a frame drawn
+/// larger keeps brighter points; the picture opens as bright. An error when it would be no larger.
+pub fn drawn_larger(
+    frames: Vec<Frame>,
+    decided: &Decided,
+    limits: &Limits,
+    progress: &Progress,
+) -> Result<Merged, String> {
+    fits(decided, &frames)?;
+    let (larger, by) = decided
+        .larger(limits)
+        .ok_or("the picture is as large as its frames, or as this editor opens whole, already")?;
+    let mut merged = drawn_as(frames, &larger, None, progress)?;
+    merged.larger = Some(by);
+    Ok(merged)
+}
+
+fn drawn_as(
     mut frames: Vec<Frame>,
     decided: &Decided,
+    headroom: Option<f32>,
     progress: &Progress,
 ) -> Result<Merged, String> {
     fits(decided, &frames)?;
@@ -378,10 +515,9 @@ pub fn drawn(
         lines,
         s.root,
         EDITOR_EXPOSURE,
-        Some(s.headroom),
+        headroom,
         progress,
     )?;
-    merged.solution.baseline_exposure = s.baseline_exposure;
     merged.as_decided = true;
     Ok(merged)
 }
@@ -646,7 +782,7 @@ pub fn panorama(
         return Err("a panorama needs two frames".into());
     }
     let motion: Vec<Rotation> = frames.iter().map(|f| f.rotation).collect();
-    let max_pixels = options.max_pixels;
+    let (max_pixels, max_edge) = (options.max_pixels, options.max_edge);
     // The search about where the motion said is half a degree wide, no more: what the motion leaves, the matches
     // find, which look much farther on their own and are weighed by how surely each is known.
     finish(
@@ -660,6 +796,7 @@ pub fn panorama(
                 middle,
                 frames[0].camera.focal,
                 max_pixels,
+                max_edge,
             )
         },
         None,
@@ -990,6 +1127,7 @@ fn draw(
         orientation: plan.orientation,
         taken: None,
         as_decided: false,
+        larger: None,
     })
 }
 

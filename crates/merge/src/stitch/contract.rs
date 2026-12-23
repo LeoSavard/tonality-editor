@@ -12,7 +12,7 @@
 use super::frame::Frame;
 use super::picture::{Picture, code};
 use super::rotation::{Intrinsics, Rotation};
-use super::{Decided, Merged, Options, Solution, drawn, panorama};
+use super::{Decided, Limits, Merged, Options, Solution, drawn, drawn_larger, panorama};
 use serde::Deserialize;
 
 /// A number from 0 to 1 for a point of a lattice.
@@ -626,4 +626,198 @@ fn what_was_decided_elsewhere_must_fit() {
         .unwrap()
         .truncate(10);
     assert!(refused(&short));
+}
+
+/// A picture's values as the frames gave them (times what they were divided by to fit the file), averaged over
+/// squares of `by` pixels: a large picture brought to a small one's size. `None` where a square holds a pixel no
+/// frame saw.
+fn averaged(merged: &Merged, by: usize) -> Vec<Option<[f32; 3]>> {
+    let p = &merged.picture;
+    let (w, h) = (p.width / by, p.height / by);
+    (0..w * h)
+        .map(|k| {
+            let (x, y) = (k % w, k / w);
+            let mut sum = [0.0f32; 3];
+            for v in y * by..(y + 1) * by {
+                for u in x * by..(x + 1) * by {
+                    let i = (v * p.width + u) * 3;
+                    if p.rgb[i] + p.rgb[i + 1] + p.rgb[i + 2] <= 0.0 {
+                        return None;
+                    }
+                    for c in 0..3 {
+                        sum[c] += p.rgb[i + c] * p.headroom;
+                    }
+                }
+            }
+            Some(sum.map(|s| s / (by * by) as f32))
+        })
+        .collect()
+}
+
+/// What a phone short of memory decided of a picture a quarter the size of its frames', drawn larger
+/// (`drawn_larger`): every frame where it was decided, the seams' grid kept, each cell twice the pixels, and the
+/// picture, averaged back down two by two, the small one.
+#[test]
+fn what_was_decided_is_drawn_larger() {
+    for (name, scene) in [("turned", turned()), ("moved", moved())] {
+        let notes = vec!["panorama, main, exposure held".to_string()];
+        let whole = panorama(
+            frames(&scene),
+            notes.clone(),
+            &Options::default(),
+            &|_, _| true,
+        )
+        .unwrap();
+        // Nothing to gain on a picture already at its frames' scale.
+        assert!(whole.decided().larger(&Limits::EDITOR).is_none(), "{name}");
+        let options = Options {
+            max_pixels: whole.picture.width * whole.picture.height * 10 / 41,
+            ..Default::default()
+        };
+        let small = panorama(frames(&scene), notes, &options, &|_, _| true).unwrap();
+        let decided = small.decided();
+        let cut = decided.solution.seams.clone().expect("seams were cut");
+        // Its frames would allow a little over twice; twice exactly, by its longer side.
+        let limits = Limits {
+            max_pixels: 0,
+            max_edge: 2 * small.picture.width.max(small.picture.height),
+        };
+        let large =
+            drawn_larger(frames(&scene), &decided, &limits, &|_, _| true).expect("drawn larger");
+        let (s, l) = (&small.picture, &large.picture);
+        println!(
+            "{name}: {} × {} at {} px a cell, drawn {} × {} at {}",
+            s.width,
+            s.height,
+            cut.cell,
+            l.width,
+            l.height,
+            large.solution.seams.as_ref().unwrap().cell
+        );
+        assert_eq!(large.larger, Some(2.0), "{name}");
+        assert!(large.as_decided, "{name}");
+        assert_eq!((l.width, l.height), (2 * s.width, 2 * s.height), "{name}");
+        // Nothing of what was decided moved but the picture's own scale.
+        let (was, now) = (&decided.solution, &large.solution);
+        assert_eq!(now.frames, was.frames, "{name}: the frames");
+        assert_eq!(now.plan_focal, 2.0 * was.plan_focal, "{name}");
+        assert_eq!(now.origin, [2.0 * was.origin[0], 2.0 * was.origin[1]]);
+        assert_eq!((&now.middle, now.projection), (&was.middle, was.projection));
+        // Each cell twice the pixels: the same grid, the same frame to each cell.
+        let grid = now.seams.as_ref().unwrap();
+        assert_eq!(
+            (grid.cell, grid.width, grid.height, &grid.runs, &grid.cells),
+            (2 * cut.cell, cut.width, cut.height, &cut.runs, &cut.cells),
+            "{name}: the seams"
+        );
+        let said = &large.notes[large.notes.len() - 3..];
+        assert!(
+            said[0].starts_with("drawn 2.000 times larger than the ")
+                && said[1].starts_with("method: ")
+                && said[2].starts_with(&format!("{} × {}", l.width, l.height)),
+            "{name}: {said:?}"
+        );
+        // The same picture: averaged down two by two it is the small one, far nearer than the small one is to
+        // itself a pixel aside.
+        let (down, own) = (averaged(&large, 2), averaged(&small, 1));
+        let (mut apart, mut aside, mut level, mut count) = (0.0f64, 0.0f64, 0.0f64, 0usize);
+        for y in 0..s.height {
+            for x in 0..s.width - 1 {
+                let k = y * s.width + x;
+                let (Some(a), Some(b), Some(c)) = (down[k], own[k], own[k + 1]) else {
+                    continue;
+                };
+                for i in 0..3 {
+                    apart += (a[i] - b[i]).abs() as f64;
+                    aside += (c[i] - b[i]).abs() as f64;
+                    level += b[i] as f64;
+                }
+                count += 1;
+            }
+        }
+        println!(
+            "  averaged down, {:.4} of its level from the small picture; the small picture a pixel aside, {:.4}; {} of {} pixels seen by both",
+            apart / level,
+            aside / level,
+            count,
+            s.width * s.height
+        );
+        assert!(count > s.width * s.height / 2, "{name}: {count} compared");
+        assert!(
+            apart / level < 0.02 && apart < aside / 4.0,
+            "{name}: {apart} apart, {aside} a pixel aside, of {level}"
+        );
+    }
+}
+
+/// How much larger: the frames' own scale, under the longest side and the pixels allowed; the seams on a grid
+/// whose cells are as much larger, to the nearest pixel, each given the frame that was at its middle.
+#[test]
+fn larger_is_as_large_as_the_limits_allow() {
+    let scene = turned();
+    let notes = vec!["panorama, main, exposure held".to_string()];
+    let merged = panorama(frames(&scene), notes, &Options::default(), &|_, _| true).unwrap();
+    // As a phone's merge of a large panorama says it: cells of 8 pixels, the picture at 0.6 of its frames' scale,
+    // the left half the first frame's and the right the second's but for a row at the top that no frame saw.
+    let mut decided = merged.decided();
+    let s = &mut decided.solution;
+    (s.width, s.height) = (15354, 9770);
+    s.plan_focal = s.frames[0].focal * 0.6;
+    let (gw, gh) = (1920usize, 1222usize);
+    let mut runs = vec![-1, gw as i64];
+    for _ in 1..gh {
+        runs.extend([0, 960, 1, 960]);
+    }
+    s.seams = Some(super::Cut {
+        cell: 8,
+        width: gw,
+        height: gh,
+        cells: vec![960 * (gh - 1), 960 * (gh - 1), 0, 0],
+        runs: Some(runs),
+    });
+    let any = Limits {
+        max_pixels: 0,
+        max_edge: 0,
+    };
+    let (full, by) = decided.larger(&any).expect("larger");
+    assert!((by - 1.0 / 0.6).abs() < 1e-12);
+    let f = &full.solution;
+    assert_eq!((f.width, f.height), (25590, 16283));
+    // 8 pixels a cell × 1.667: 13, on a grid that covers the picture.
+    let cut = f.seams.as_ref().unwrap();
+    assert_eq!((cut.cell, cut.width, cut.height), (13, 1969, 1253));
+    // The same seams: a first row no frame saw, then the two halves, the line between them where it was (cell
+    // 960 of 1920 across; 984 or 985 of 1969).
+    let r = cut.runs.as_ref().unwrap();
+    assert_eq!(r[..2], [-1, 1969]);
+    assert!(r[2] == 0 && r[4] == 1 && (984..=985).contains(&r[3]) && r[3] + r[5] == 1969);
+    assert_eq!(r.len(), 2 + 4 * 1252);
+    assert_eq!(cut.cells[0] + cut.cells[1], 1969 * 1252);
+    assert!(super::Seams::labels(r, 1969 * 1253).is_some());
+    // The editor's textures: 16384 / 15354 = 1.067.
+    let (edge, by) = decided.larger(&Limits::EDITOR).unwrap();
+    assert!((by - 16384.0 / 15354.0).abs() < 1e-12);
+    assert_eq!((edge.solution.width, edge.solution.height), (16384, 10425));
+    assert_eq!(edge.solution.seams.as_ref().unwrap().cell, 9);
+    // As many pixels as 1.2 times each way.
+    let (pixels, by) = decided
+        .larger(&Limits {
+            max_pixels: (15354.0 * 9770.0 * 1.2 * 1.2) as usize,
+            max_edge: 0,
+        })
+        .unwrap();
+    assert!((by - 1.2).abs() < 1e-6);
+    assert_eq!(pixels.solution.seams.unwrap().cell, 10);
+    // Under a fiftieth larger: not worth a picture.
+    assert!(
+        decided
+            .larger(&Limits {
+                max_pixels: 0,
+                max_edge: 15600,
+            })
+            .is_none()
+    );
+    // Seams that do not say where they are cannot be drawn anywhere.
+    decided.solution.seams.as_mut().unwrap().runs = None;
+    assert!(decided.larger(&any).is_none());
 }
