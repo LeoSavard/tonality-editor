@@ -7,12 +7,18 @@ What the server and the phone send each other, as files both sides' tests read (
 - `phone/`: the phone's examples, copied from tonalite-ios by `dev/peer --contract`, with the commit they came from
   in `SOURCE`. The server's tests read them. Never edited here.
   - `timeline-everything.json`: a timeline with every field the phone writes, in the server's terms.
-  - `pipeline.json`, once the phone writes one: its own constants in `server/pipeline.json`'s shape, for what it
-    implements. The worker's test `contract::the_phones_pipeline_is_the_servers` holds every key of it to the
+  - `pipeline.json`: the phone's own constants in `server/pipeline.json`'s shape, for what it implements (held here
+    since 2026-12-23). The worker's test `contract::the_phones_pipeline_is_the_servers` holds every key of it to the
     server's value, and passes, saying so, while the file is absent.
   - `panorama.json`, `panorama-motion.csv`: a panorama's record with every field the phone writes (version 2) and
     the motion file that goes with it (docs/research/multi-frame-and-denoise.md, "A phone's panorama"). Read by
     `tonality-merge`'s tests (`package.rs`), which need no feature and no fixture.
+  - `panorama-merge.json`, `steady.json`: what the phone's merge decides of its test scenes, and its `Steady`'s
+    values to the bit, read by `tonality-merge`'s `stitch` tests. `panorama-merge.json` is held at the phone's
+    commit whose method is this crate's `stitch::METHOD` (`SOURCE` says which) until the phone's newer method is
+    written here.
+  - The other files (`push-plan-panorama.json`, `panorama-merge-way.json`) are the phone's own tests' examples,
+    copied with the folder; the server doesn't read them.
 - `server/`: the server's own examples, written by its tests from its code (`TONALITY_CONTRACT_WRITE=1` writes them
   again after a change that is meant). The phone copies them the same way and its `ContractTests` read them.
   - Written by `crates/api/src/contract.rs` (run with the api's features: `cargo test -p tonality-api --lib --features
