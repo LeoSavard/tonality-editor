@@ -124,8 +124,8 @@ phone's side is its branch of the same name (tonalite-ios, docs/PANORAMA.md, "Th
   (`GLIBC_TUNABLES=glibc.cpu.hwcaps=-AVX2,-FMA,-FMA4,-AVX512F,-AVX`): the old code failed with the home server's very
   numbers, this one passes either way, every number 0.0 apart; the merge takes as long as before. A new
   transcendental in `stitch` goes through `steady`, here and on the phone, or the contract fails on some machine.
-- **Not checked:** the phone's GPU develop against this one, and a Mac's or a phone's run of the contract with
-  `Steady` in (the research section, "What is not known"); `cargo deny` (no crate was added: `half` was in the workspace, and is now this
+- **Not checked:** the phone's GPU develop against this one, and a phone's run of the contract with `Steady` in
+  (a Mac's held, the phone's side reports, 2026-12-23: the research section, "What is not known"); `cargo deny` (no crate was added: `half` was in the workspace, and is now this
   crate's too, for its tests).
 - **For whoever builds the job** (branch `video-prores-raw`, `crates/worker/src/panorama.rs`): the body of
   `merge_package` there is one call to `stitch::editor::merge_package`, with `tonality-merge`'s feature `editor`

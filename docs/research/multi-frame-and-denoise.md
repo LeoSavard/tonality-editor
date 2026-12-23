@@ -423,9 +423,9 @@ what was compared.
 
 **What is not known.** (1) The phone's own GPU develop (Metal) against this server's: the phone's engine was run
 here with its develop on the processor, which is the same kernels. It should differ as little; no phone has run
-this. (2) A Mac's or a phone's run of the contract since the stitch has its own sines and logarithms ("One
-arithmetic", above): nothing in the merge asks their library any more; their run says whether anything else of
-theirs differs. (3) On the software renderer (lavapipe), the ingest gave blue 0 at about thirty clipped pixels of one
+this. (2) A phone's run of the contract since the stitch has its own sines and logarithms ("One arithmetic",
+above). A Mac's is known: the phone's side reports that both contracts held on an Intel Mac on 2026-12-23 (its
+docs/PANORAMA.md, "The same merge on the server"), so the file written on Linux is the Mac's too. (3) On the software renderer (lavapipe), the ingest gave blue 0 at about thirty clipped pixels of one
 frame of the 17-frame package (102 of the frame's 38 million codes far from the phone's; on the card, none): the software renderer's ingest of a
 clipped highlight is worth a look by whoever next works on it. (4) `--bursts` (the sensor's own frames merged here
 against the phone's merge of them) is `--own`'s: the phone's method merges a kept burst only where the phone has
