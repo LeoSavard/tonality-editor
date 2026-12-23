@@ -43,6 +43,15 @@ button runs the two files through a series of checks to match them". The server 
   as Final Cut Pro's, so they move together left and right and change lanes freely (not built: next)**; then a
   recorder's WAV into the library and the phone's clips; then the frame rounding (item 1 below); pull requests for
   the two branches once the phone's app code has compiled on the Mac.
+- Also decided, 2026-12-23: when the storyline closes up and shifts a wired clip, its sound and every clip wired to
+  that sound shift with it; and **a piece off the storyline may start before 0:00 and is not cut for it** ("the
+  clips don't get cut if they are moved over the 0.0 timecode by another clip's movement"). **Checked: nothing
+  allows that today.** A save with a sound or an overlay at a negative `at_s` is refused (`Timeline::validate`,
+  `Overlay`'s check), the web's and the phone's moves stop at 0 (`moveSound`, `moveOverlay`, `layout.ts`'s landing;
+  `Project.moveSound`, `moveOverlay`, `validate`), and `syncSound` leaves a sound's head out where it would begin
+  before 0. To build with the wire: a negative `at_s` kept as it is, and what lies before 0 neither shown nor heard
+  nor exported (the export's `sound_args` and overlay frames, the web's `compose.ts` and player, the phone's
+  composition, the tracks' drawing on both), the piece's in and out untouched.
 - By eye: the page in a browser. `npm run check` and the model's tests pass; no smoke script drives the tool yet.
 
 **Found in the review and fixed here:** what is chosen was let go by every save (`Editor.adopt` now finds it again by
