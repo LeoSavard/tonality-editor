@@ -345,6 +345,57 @@ fn refresh(dir: &FsPath, r: &mut Record) {
 }
 
 /// Whether `package` may take files from `owner`, `person`: it is new, or theirs.
+/// What a plan said each package is about to receive (`push::plan`): kept as `.announced` in its folder, every file
+/// of it the plan has to send or found here, `merge.json` among them when the phone merged it. Merge on arrival waits
+/// for all of them, so a package's first merge is drawn as the phone decided rather than decided here because
+/// `panorama.json` came before `merge.json`. A merge asked for by hand needs only what `panorama.json` names.
+const ANNOUNCED: &str = ".announced";
+
+pub(crate) async fn announce(app: &App, plan: &[crate::push::Planned]) {
+    use std::collections::BTreeMap;
+    let mut by: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    for p in plan.iter().filter(|p| {
+        p.kind == crate::push::Kind::Panorama
+            && matches!(
+                p.state,
+                crate::push::Standing::Send | crate::push::Standing::Here
+            )
+    }) {
+        if let Some(pkg) = p.package.as_deref() {
+            let rel = if p.within.is_empty() {
+                p.name.clone()
+            } else {
+                format!("{}/{}", p.within, p.name)
+            };
+            by.entry(pkg).or_default().push(rel);
+        }
+    }
+    let _g = LOCK.lock().await;
+    for (pkg, files) in by {
+        let Some(dir) = dir_of(app, pkg) else {
+            continue;
+        };
+        if std::fs::create_dir_all(&dir).is_ok()
+            && let Ok(text) = serde_json::to_vec(&files)
+        {
+            let _ = std::fs::write(dir.join(ANNOUNCED), text);
+        }
+    }
+}
+
+/// Whether every file the last plan announced for the package in `dir` is here (true where no plan said).
+fn announced_here(dir: &FsPath) -> bool {
+    let Ok(text) = std::fs::read(dir.join(ANNOUNCED)) else {
+        return true;
+    };
+    let Ok(files) = serde_json::from_slice::<Vec<String>>(&text) else {
+        return true;
+    };
+    files
+        .iter()
+        .all(|f| f.split('/').all(plain) && dir.join(f).is_file())
+}
+
 pub(crate) async fn belongs(app: &App, package: &str, owner: &str, person: &str) -> bool {
     match dir_of(app, package).and_then(|d| load(&d)) {
         None => true,
@@ -496,7 +547,7 @@ pub(crate) async fn arrived(app: &Arc<App>, package: &str, from: &Sender) -> Opt
         });
         refresh(&dir, &mut r);
         save(&dir, &r);
-        r.first.state == Standing::Ready && r.merge == Merge::Arrival
+        r.first.state == Standing::Ready && r.merge == Merge::Arrival && announced_here(&dir)
     };
     if start && let Err((_, why)) = begin(app, package, Way::Phone).await {
         tracing::info!("panoramas: {package} not merged on arrival: {why}");
@@ -972,7 +1023,7 @@ pub async fn set(
         };
         r.merge = c.merge;
         save(&dir, &r);
-        r.first.state == Standing::Ready && r.merge == Merge::Arrival
+        r.first.state == Standing::Ready && r.merge == Merge::Arrival && announced_here(&dir)
     };
     if start && let Err((_, why)) = begin(&app, &id, Way::Phone).await {
         tracing::info!("panoramas: {id} not merged: {why}");
@@ -1681,6 +1732,42 @@ pub(crate) mod tests {
             .unwrap();
         assert_eq!(e["state"], "refused");
         assert!(e["why"].as_str().unwrap().contains("never replaced"), "{e}");
+    }
+
+    /// Merge on arrival waits for every file the plan announced: with the phone's `merge.json` in the plan, the
+    /// package is `ready` once `panorama.json`'s files are here but isn't merged until `merge.json` has come too, so
+    /// its first merge is drawn as the phone decided whatever order the files arrive in.
+    #[tokio::test]
+    async fn arrival_waits_for_the_phones_decisions() {
+        let pano = "pano-20261221-111111";
+        let s = server().await;
+        let mut files = package(pano);
+        files.push((format!("Tonalité/Shots/{pano}/merge.json"), b"{}".to_vec()));
+        let plan = s.plan(&files, "arrival").await;
+        let mut last = Value::Null;
+        for (p, b) in &files[..files.len() - 1] {
+            last = s.send(&plan, p, b).await;
+        }
+        assert_eq!(last["panorama"]["state"], "ready", "{last}");
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        let (_, v) = s
+            .json("GET", &format!("/api/panoramas/{pano}"), Value::Null)
+            .await;
+        assert_eq!(v["state"], "ready", "not merged before merge.json: {v}");
+        let (p, b) = files.last().unwrap();
+        s.send(&plan, p, b).await;
+        let v = s.settled(pano).await;
+        assert_eq!(v["state"], "merged", "{v}");
+        // The announcement is the server's own: never served, never listed.
+        let (st, _, _) = s
+            .call(
+                "GET",
+                &format!("/api/panoramas/{pano}/files/.announced"),
+                Body::empty(),
+                &[],
+            )
+            .await;
+        assert_eq!(st, StatusCode::NOT_FOUND);
     }
 
     /// Merge later: the whole package waits `ready`; changing the choice to `arrival` merges it then. A merge that

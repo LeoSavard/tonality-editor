@@ -582,6 +582,9 @@ merge decided (`merge.json`, which the record does not name) is not one of them:
 arrive at a package already merging, by the phone's method deciding for itself instead of drawing what the phone
 decided. So whoever sends a package sends `panorama.json` after everything else in its folder (the browser's page
 does: `Send.svelte`, `isRecord`); until the record is here the package is `receiving`, `missing: ["panorama.json"]`.
+The server also waits on its own: the plan leaves what it announced for a package in its folder (`.announced`,
+never listed or served), and a merge on arrival starts only once every file of it is here, `merge.json` included,
+whatever the order they came in. A merge asked for by hand needs only what the record names.
 
 **Where it is.** `<[server] state_dir>/panoramas/<package>/`, the files under their own names, with `.tonality.json`,
 where it stands. Not in the photo folder nor the videos folder: Immich scans both. A file there of the same name and
