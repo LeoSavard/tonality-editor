@@ -6,7 +6,7 @@
 |---|---|---|
 | **GitHub Actions** | Off for ordinary pushes (`.github/workflows/ci.yml`: a release tag or by hand only). Don't start it: the free tier's minutes run out. | The workflow is kept as the record of what CI checks. |
 | **The owner's Beelink** (Linux, on the local network) | Every push to the owner's branches, within about five minutes | Everything `ci.yml` checks, as `dev/ci-checks`, in a rootless Podman container. The result goes back to GitHub as the commit status `beelink/checks`. |
-| **Your machine** | Before pushing | `./dev/run ./dev/ci-checks` (or some of its steps; `--list` names them), and `./dev/release-check` before a release. |
+| **Your machine** | Before pushing | `./dev/run ./dev/check` for what you touched (fast, optional); `./dev/run ./dev/ci-checks` (or some of its steps; `--list` names them) for everything; `./dev/release-check` before a release. |
 
 ## dev/ci-checks
 
@@ -25,6 +25,7 @@ The checks are one script, and the Beelink runs the commit's own copy:
 
 How it behaves:
 - Every step runs even after one fails. The last line names what failed, or says everything passed.
+- `CI_PACKAGES`, `CI_FULL_PACKAGES` and `CI_FULL_FEATURES` narrow the cargo steps to some crates. `./dev/check` sets them, the fast gate for what a change touched (docs/ARCHITECTURE.md, "Before pushing"). Unset, as the Beelink runs it, every step covers the whole workspace.
 - `fetch` downloads crates and npm packages without running any package's code. After it, nothing needs the network.
 
 In a worktree inside the dev container, the web's attribution check skips itself, because git can't see the checkout there. The Beelink runs from a plain checkout, so it catches what a worktree misses there. It also catches machine-dependent answers, because it has no NVIDIA encoder (both happened on 2026-12-22).

@@ -99,6 +99,29 @@ once it passes every check. The golden renders were blessed on 2026-12-22.
 (P-37) and plays the Level slider while it moves (P-38), on its branch `web-ui-port`. Answered in S-38: P-23,
 P-24, P-27, P-36, P-41. For the owner: P-25 (device routes to import and remove a colour stock) and P-42 (a panorama
 package, merged on the server and kept whole by Send footage).
+## The everyday gate, `./dev/check` (2026-12-22, reworked 2026-12-23), branch `helper/everyday-check`
+
+The owner asked to "streamline the test suite, CI runner, crawler, regression testing, so that it takes less time for
+updates to be released/deployed", then (2026-12-23): "rework #59 as a fast planner on top of the Beelink's
+dev/ci-checks".
+
+- **Built:** `./dev/run ./dev/check`, the fast, optional gate before a push (ARCHITECTURE.md, "Before pushing").
+  `dev/check-plan.mjs` maps the paths changed since the branch's upstream (else `origin/main`; `--base` overrides) and
+  in the working tree to crates: the crate that holds a path, the crates that embed it and their dependants, and the
+  crates whose tests read it at run time (`CARGO_MANIFEST_DIR` joined with a path, now scanned as `include_str!` was:
+  `contract/`, `shaders/`, `web/src/lib/formats.ts`, `deploy/`, `docs/MODULES.md`). dev/check then runs
+  `./dev/ci-checks <steps>` with `CI_PACKAGES`, `CI_FULL_PACKAGES` and `CI_FULL_FEATURES` set; dev/ci-checks reads
+  them in its four cargo steps and is unchanged when they are unset (the Beelink's run). The toolchain files, the
+  workspace's `Cargo.toml`/`Cargo.lock`, `dev/Dockerfile`, `.cargo/`, `deny.toml`, dev/ci-checks itself and a path no
+  rule covers run all of dev/ci-checks, and say why. The step commands are dev/ci-checks' alone: dev/check's own
+  copies and its `--all` are gone. In a worktree, `./dev/check` from the host (it mounts the git directory
+  read-only into the container). The planner's tests (`dev/check-plan.test.mjs`) run in the web's `npm test`.
+- **Kept from the first version:** dev/release-check's `software-renderer` step runs the GPU crates alone
+  (`dev/check-plan.mjs --gpu-crates`), and its `say`/`record`/`step` live in `dev/steps.sh`. Dropped: the workflow's
+  Playwright cache (Actions are off).
+- **Left out of dev/check on purpose:** the software-renderer pass the first version ran (dev/ci-checks has no such
+  step; the Beelink has no GPU, so its run is the software renderer's).
+
 ## The phone's merge and the server's are one (2026-12-22), branch `panorama-agree`
 
 The owner, that day: "get the server and phone to agree completely in how they merge images … the phone and server
