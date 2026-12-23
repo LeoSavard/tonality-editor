@@ -450,7 +450,8 @@ mod tests {
     }
 
     async fn until_over(m: &Merges, id: &str) -> Standing {
-        for _ in 0..500 {
+        // A minute: a loaded CI machine has taken more than the five seconds this once allowed.
+        for _ in 0..6000 {
             let s = m.standing(id).unwrap();
             if s.state.over() {
                 return s;

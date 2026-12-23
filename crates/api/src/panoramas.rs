@@ -1862,8 +1862,20 @@ pub(crate) mod tests {
         // The phone's way, said or not, is the first merge.
         let (st, _) = s.ask(pano, json!({ "way": "phone" })).await;
         assert_eq!(st, StatusCode::ACCEPTED);
-        let v = s.settled(pano).await;
+        let mut v = s.settled(pano).await;
         assert_eq!(v["state"], "merged", "{v}");
+        // The offers are asked of the worker on each answer, and an answer whose ask failed has none: ask again until
+        // they are there (on a loaded machine one ask can miss).
+        for _ in 0..2000 {
+            if !way(&v, "larger").is_null() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            v = s
+                .json("GET", &format!("/api/panoramas/{pano}"), Value::Null)
+                .await
+                .1;
+        }
         assert_eq!(v["made"]["width"], 4000);
         let first = v["result"].clone();
         assert_eq!(
