@@ -39,8 +39,8 @@ button runs the two files through a series of checks to match them". The server 
   that makes Sync serve an external recorder.
 - By ear: a long take's drift played out through the sound's `speed` (`atempo` at about 1.0001), against a resample.
 - Decided by the owner, 2026-12-23 (the questions doc, T1 to T5): a sound is never cut by Sync; a second storyline
-  clip matched to a sound already lined up goes onto a lane (built); **a wire between a synced clip and its sound,
-  as Final Cut Pro's, so they move together left and right and change lanes freely (not built: next)**; then a
+  clip matched to a sound already lined up goes onto a lane (built); a wire between a synced clip and its sound,
+  as Final Cut Pro's, so they move together left and right and change lanes freely (**built**, below); then a
   recorder's WAV into the library and the phone's clips; then the frame rounding (item 1 below); pull requests for
   the two branches once the phone's app code has compiled on the Mac.
 - Also decided, 2026-12-23: when the storyline closes up and shifts a wired clip, its sound and every clip wired to
@@ -55,10 +55,16 @@ button runs the two files through a series of checks to match them". The server 
   length counts only what is at or after 0:00, and the export leaves out a sound's part before 0:00 and a sound
   wholly before it (`sound_args`; `a_sound_laid_before_the_timelines_start_is_heard_from_its_start_on`). An
   overlay's frames before 0:00 are read as left out by the worker (`Layer::new` starts at frame 0 and opens the
-  clip at the time that frame falls on), which no test of the worker's shows yet. **Not built:** the web's and
-  the phone's moves still stop at 0:00, their tracks don't draw before it (they must: the part before 0:00 shown,
-  marked as not exported), their players and the phone's composition and validation don't take a negative start,
-  and `syncSound` still leaves a sound's head out. All of it goes with the wire.
+  clip at the time that frame falls on), which no test of the worker's shows yet. **Built since, on both pages** (VIDEO.md, "The wire" and "Before 0:00"; the
+  phone's P-47): the wire (`wire` on the item or the overlay), the moves that take the wire's other pieces along
+  and past 0:00, `follow` after each change of the storyline, the wire-off tool, the tracks' wire lines and their
+  veil over what lies before 0:00, the players and the phone's composition leaving that part out, and `syncSound`
+  no longer leaving a sound's head out. **Not verified:** the web's drawing and tool were never driven in a
+  browser (the model, the layout and the composer are tested: `cut.test.mjs`, "the wire"); the phone's app code is
+  not compiled; no worker test shows an overlay's frames before 0:00 left out. **Left as it is:** through a drag on
+  the phone, the wire's other pieces follow a storyline trim when the drag ends, not during it; a wired clip's
+  speed changed after the sync is not followed by its sound; the timeline can't be scrolled past half a screen
+  before 0:00, so a long stretch there is seen by zooming out.
 - By eye: the page in a browser. `npm run check` and the model's tests pass; no smoke script drives the tool yet.
 
 **Found in the review and fixed here:** what is chosen was let go by every save (`Editor.adopt` now finds it again by

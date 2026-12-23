@@ -11,9 +11,9 @@
       "owner" : "item-2"
     },
     {
-      "at_s" : 0,
+      "at_s" : -0.6251000000000001,
       "id" : "sound-2",
-      "in_s" : 1.2502000000000002,
+      "in_s" : 0,
       "key" : "cccccccccccccccccccccccccccccccccccccccc",
       "out_s" : 4,
       "speed" : 2,
@@ -152,7 +152,8 @@
         "scale" : 1.2,
         "x" : 0.1,
         "y" : -0.05
-      }
+      },
+      "wire" : "sound-2"
     },
     {
       "gain_db" : -6,

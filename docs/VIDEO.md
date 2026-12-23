@@ -689,22 +689,42 @@ through a series of checks to match them"; the method and what is left of the pl
 - **The rule** (`cut/model.ts`'s `syncSound`, the phone's `Project.syncSound`, with the same tests). **The sound is
   never cut** (the owner, 2026-12-23: "Don't cut the audio after it's been matched, that reduces the number of clicks
   for matching multiple clips to a sound"): it keeps its `in_s` and `out_s` and is moved, so that the moment of its
-  own clip at `offset_s + rate × in_s` (the piece's first) is heard where the piece starts, at the piece's speed; only
-  where it would begin before the timeline does is its head left out. A drift that would move it more than
+  own clip at `offset_s + rate × in_s` (the piece's first) is heard where the piece starts, at the piece's speed,
+  before the timeline's start where that is where it falls ("Before 0:00" below). A drift that would move it more than
   `DRIFT_PLAYED` (20 ms) over the piece is played out, the sound's `speed` multiplied by `rate`; a smaller one is
   split about the piece's middle. The piece's own sound is muted (its `muted`), kept under it. **A sound already
   lined up with another piece that is still on the timeline stays where it is**, being the one the others are
   matched to: the clip is moved to it, to where the sound holds its first moment, a video on a lane along its lane
   (or the nearest free one), a storyline clip onto a lane there, the storyline closing up behind it (the owner,
   2026-12-23: "The second clip simply goes into another lane"). Only a clip whose first moment the sound's cut
-  doesn't hold gets a second sound, whole too. **To come, the owner's the same day:** "a wire attaches the clip to
-  the sound like in Final Cut Pro, so they always move together left and right. They can change lanes by being moved
-  up and down": not built yet; a synced clip and its sound are still moved one at a time.
-  Refused where the recording has nothing of what the piece shows.
+  doesn't hold gets a second sound, whole too. A sound lined up again with the clip it was first matched to moves, and the lane videos wired to
+  it with it. Refused where the recording has nothing of what the piece shows.
+- **The wire** (the owner, 2026-12-23: "a wire attaches the clip to the sound like in final cut pro, so they always
+  move together left and right. They can change lanes by being moved up and down"). Sync wires the clip to its
+  sound: `wire` on the item or the overlay, the sound's id (a field the server keeps without reading; the phone
+  reads and writes it). From then on (`cut/model.ts`: `wiredTo`, `wireOf`, `shiftGroup`, `follow`, `unwire`; the
+  phone's `Cut/Wire.swift`, with the same tests):
+  - a wired sound moved left or right takes every lane video wired to it along, by as much, and a wired lane video
+    takes its sound and the others on the wire; up and down, a lane video moves alone;
+  - a sound a **storyline** clip is wired to is held by that clip: it can't be dragged from under it, nor the lane
+    videos on the same wire along their lanes (their lanes stay free). When the storyline moves that clip (a clip
+    before it trimmed, removed, moved or put in) or its start is trimmed, the sound and the lane videos on the wire
+    move by as much (`follow`, run by the page after each change and through a drag; not on undo or another
+    version). The first wired storyline clip decides;
+  - a wired clip taken from the storyline onto a lane keeps its wire and takes the rest along to where it lands;
+    put back into the storyline, the rest comes to where it is;
+  - cut in two, both halves are wired; the sound removed, the wires go with it; the **wire-off** tool (shown while
+    what is chosen is on a wire) takes a clip's wire off, or all of a sound's;
+  - a clip's speed changed after a sync is not followed by the sound: sync again.
+  The tracks draw each wire as a line from the clip to its sound (`tracks/layout.ts`'s `wires`, `video.wire`).
 - **Before 0:00** (the owner, 2026-12-23): a sound or an overlay may start before the timeline does (`at_s`
-  negative), as when the piece it is wired to moves; it is never cut for it. What lies before 0:00 is to show in
-  the editor, so that it is seen and dealt with, and is not exported. The server keeps and exports such a timeline
-  so; the pages don't make or draw one yet (HANDOFF.md).
+  negative), as when the piece it is wired to moves, or a sound is synced to a clip that begins well into it; it is
+  never cut for it ("the clips don't get cut if they are moved over the 0.0 timecode by another clip's movement").
+  What lies before 0:00 shows in the editor ("so the user knows it's there and to address it"): the tracks veil
+  that stretch and label it "Before 0:00 · not exported" (`video.before`), and it is neither played nor exported
+  (the server's `sound_args`, the web's `compose.ts`, the phone's `Project.fromStart`). A piece held and dragged
+  stops at 0:00, or, lying before it already, goes no further before it; only what moves with another goes past.
+  The storyline itself always starts at 0:00.
 - **The page.** A clip and a sound chosen (⇧-click, or the box), then the Sync tool; or one of them chosen, the tool
   pressed, and the other tapped (how a touch screen chooses two). Several clips and one sound: each is matched in
   turn. The sheet that follows lists each clip with its verdict and every check's sentence; an unsure match is laid
