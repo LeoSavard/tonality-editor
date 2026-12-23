@@ -172,14 +172,15 @@ cost of compute that not everyone can afford". The ways, the measurements and wh
   17-frame and the 44-frame packages sent from the Send footage page in a browser, merged on arrival as the phone
   decided, the larger and the server's own asked for from the page, the six photos filed and each opened in the
   editor (the table in the research section).
-  After the seams: `tonality-merge`'s tests (48, with and without `editor`), and `dev/ci-checks fmt clippy-core
-  test-core clippy-full test-full web` on the software renderer; the three packages merged with and without the cut
+  After the seams: `tonality-merge`'s tests (48, with and without `editor`), and `dev/ci-checks`, all eleven steps,
+  on the software renderer (on the seams' commit, and again with the home server's cd97963 merged in); the three
+  packages merged with and without the cut
   on the card and looked at where they differ, the 17-frame one also through `pano-package --way server`, the job's
   own path (the same picture, every value).
 - **Seen once, not found:** `dev/ci-checks` on 8d463b2 (before the seams), on the software renderer: ten steps of
   eleven passed, and `test-full` stopped with the worker's test binary crashing (SIGSEGV) while its video and
   render tests ran, the panorama's three already passed. The same binary then passed six times of six, the worker's
-  tests three times of three, and the step itself after the seams.
+  tests three times of three, and the step itself three times since.
 - **Not checked:** the page in a browser since the seams (one sentence of it changed, and a way's step can now read
   `Cutting seams`); the page's smoke test has no panorama in it (`push-smoke.mjs`); a merge refused for
   memory on a machine that is really short (the refusal is tested with a stand-in, and by its arithmetic); the
