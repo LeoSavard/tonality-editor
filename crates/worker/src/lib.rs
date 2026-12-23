@@ -5,6 +5,7 @@
 //! `POST /v1/ingest { path }`                 hash, read metadata, cache it, pre-build proxies
 //! `GET  /v1/assets/{key}/meta`               cached metadata
 //! `GET  /v1/assets/{key}/proxy?long_edge=N`  RGBA16F proxy bytes; `X-Width`, `X-Height` headers
+//! `POST /v1/panorama/merge { dir, out }`     a panorama's package merged into one DNG (`panorama`)
 
 pub mod camera;
 pub mod depth;
@@ -39,8 +40,10 @@ pub mod model_masks;
 pub mod models;
 pub mod needs;
 pub mod overlays;
+pub mod panorama;
 #[cfg(feature = "masks")]
 pub mod people;
+pub mod regions;
 pub mod sample;
 #[cfg(feature = "video-steady")]
 pub mod steady;
@@ -191,6 +194,8 @@ pub struct Worker {
     /// Clips' graded previews being made, by key and version (module `video`).
     #[cfg(feature = "video")]
     graded: video::Proxies,
+    /// Panoramas' packages being merged (`panorama`).
+    panoramas: Arc<panorama::Merges>,
 }
 
 /// What this worker provides beyond the core when it packs an edit (`tonality_color::params::Provided`).
@@ -364,6 +369,7 @@ impl Worker {
             proxies: Default::default(),
             #[cfg(feature = "video")]
             graded: Default::default(),
+            panoramas: Default::default(),
         }))
     }
 
@@ -864,7 +870,8 @@ pub struct Session {
 }
 
 /// What a session holds of its photo: the full-resolution source on the GPU, the orientation it still has to have
-/// applied, its noise, how it develops, and how it was decoded (which says how a proxy is made from it).
+/// applied, its noise, how it develops, and how it was decoded (which says how a proxy is made from it). A picture
+/// larger than one of the GPU's textures is held averaged down, with where its own pixels are read from (`full`).
 #[derive(Clone)]
 struct Held {
     source: Arc<wgpu::Texture>,
@@ -872,12 +879,42 @@ struct Held {
     noise: tonality_engine::detail::Noise,
     rendering: export::Rendering,
     decode: export::SourceDecode,
+    full: Option<Arc<regions::Full>>,
 }
 
 impl Held {
+    /// The photo at `path` decoded for textures of at most `edge` pixels a side (`export::full_source_within`),
+    /// and its noise measured.
+    fn open(kit: &export::Kit, path: &std::path::Path, tone_map: bool, edge: u32) -> Result<Self> {
+        let source = export::full_source_within(kit, path, tone_map, edge)?;
+        let noise = match &source.full {
+            Some(full) => full.noise(kit)?,
+            None => kit.detail.noise(&kit.gpu, &source.texture)?,
+        };
+        Ok(Self {
+            source: Arc::new(source.texture),
+            flip: source.flip,
+            noise,
+            rendering: source.rendering,
+            decode: source.decode,
+            full: source.full,
+        })
+    }
+
     /// The GPU memory its source takes.
     fn bytes(&self) -> u64 {
         self.source.width() as u64 * self.source.height() as u64 * 8
+    }
+
+    /// As a render takes it.
+    fn photo(&self) -> regions::Photo<'_> {
+        regions::Photo {
+            source: &self.source,
+            full: self.full.as_ref(),
+            flip: self.flip,
+            noise: self.noise,
+            rendering: &self.rendering,
+        }
     }
 }
 
@@ -912,22 +949,22 @@ impl Worker {
             return Ok(held);
         }
         let started = std::time::Instant::now();
-        let (tex, flip, rendering, decode) = export::full_source_kind(kit, path, tone_map)?;
-        let noise = kit.detail.noise(&kit.gpu, &tex)?;
-        let held = Held {
-            source: Arc::new(tex),
-            flip,
-            noise,
-            rendering,
-            decode,
-        };
+        let edge = kit.gpu.device.limits().max_texture_dimension_2d;
+        let held = Held::open(kit, path, tone_map, edge)?;
         tracing::info!(
-            "session for {}{} in {:.0} ms ({} MB on the GPU)",
+            "session for {}{}{} in {:.0} ms ({} MB on the GPU)",
             path.display(),
             if tone_map {
                 ""
             } else {
                 " without its tone map"
+            },
+            match &held.full {
+                Some(full) => format!(
+                    ", {} × {} read from its file by parts",
+                    full.size[0], full.size[1]
+                ),
+                None => String::new(),
             },
             started.elapsed().as_secs_f64() * 1e3,
             held.bytes() >> 20
@@ -1544,193 +1581,8 @@ fn loupe_png(
     masks: &[Option<tonality_engine::RgbaF32>],
     depth: Option<&depth::DepthMap>,
 ) -> Result<Vec<u8>> {
-    let tone_map = req.edit.camera_tone_map();
-    let Held {
-        source,
-        flip,
-        noise,
-        rendering,
-        ..
-    } = w.open_session(kit, &req.key, &req.path, tone_map)?;
-    // The spots on the whole frame, before any tile is cut: a heal takes from wherever its source is.
-    let source = match export::retouch(kit, &rendering, &req.edit, &source, flip) {
-        Some(t) => Arc::new(t),
-        None => source,
-    };
-    let (sw, sh) = (source.width(), source.height());
-    let (ow, oh) = if flip & 4 != 0 { (sh, sw) } else { (sw, sh) };
-    let settings = export::detail_settings(&req.edit);
-    let m = settings.margin();
-    let packed = rendering.pack(&req.edit, req.color_space);
-    // Masks cover the whole frame; each develop below says where its tile sits in it.
-    let mask_textures = rendering.mask_textures(kit, &req.edit, masks, flip, [sw, sh]);
-    let look = luts::for_edit(&req.edit, req.color_space)?;
-    let slide = stocks::slide_for_edit(&req.edit);
-    // The whole frame averaged down and lens-corrected at that size, as export corrects the whole: what the
-    // frame-wide maps below are made from.
-    let small_whole = || {
-        let small = kit.develop.map_source(&kit.gpu, &source);
-        let size = [small.width(), small.height()];
-        match rendering.lens_params(&req.edit, size, [0.0; 2], [0.0; 2]) {
-            Some(p) => kit.lens.apply(&kit.gpu, &small, &p, size),
-            None => small,
-        }
-    };
-    // Black and white's adjacency map covers the whole frame, as Texture and Clarity's and Dehaze's do.
-    let density = match tonality_engine::needs_density_map(&packed.uniform) {
-        true => Some(kit.develop.density_map(
-            &kit.gpu,
-            &small_whole(),
-            [sw, sh],
-            &packed.uniform,
-            &packed.lut,
-            &export::masks_for(&packed, &mask_textures, [0.0; 4], None, None),
-        )?),
-        false => None,
-    };
-    let local = tonality_engine::needs_local_map(&packed.uniform)
-        .then(|| kit.develop.local_map(&kit.gpu, &small_whole(), [sw, sh]));
-    let haze = tonality_engine::needs_haze_map(&packed.uniform).then(|| {
-        kit.develop
-            .haze_map(&kit.gpu, &small_whole(), [sw, sh], &packed.uniform)
-    });
-    let masks_at = |x: u32, y: u32| tonality_engine::Masks {
-        density: density.as_ref(),
-        local: local.as_ref(),
-        haze: haze.as_ref().map(|(m, a)| (m, a)),
-        ..export::masks_for(
-            &packed,
-            &mask_textures,
-            [x as f32, y as f32, sw as f32, sh as f32],
-            look.as_ref(),
-            slide.as_ref(),
-        )
-    };
-    // The depth map across the whole frame's source, before any tile is cut from it.
-    let depth = depth::in_frame(kit, &rendering, &req.edit, depth, &source, flip);
-    // The detail pass's mask layers, for a region of the source starting at `(x, y)`.
-    let layer_masks = |x: u32, y: u32| tonality_engine::detail::DetailMasks {
-        textures: mask_textures.iter().map(Option::as_ref).collect(),
-        frame: [x as f32, y as f32, sw as f32, sh as f32],
-    };
-    // A rectangle of the sensor's pixels, developed as export develops it: denoised, sharpened, lens-corrected,
-    // hazed and blurred by distance where the edit does, through the masks.
-    let develop_rect = |ux: u32, uy: u32, uw: u32, uh: u32| -> Result<Vec<f32>> {
-        let tile =
-            match rendering.lens_params(&req.edit, [sw, sh], [ux as f64, uy as f64], [0.0; 2]) {
-                // The tile reads a region of the source the lens decides: find it, cut it with the detail filters'
-                // margin and the bicubic read's reach around it, denoise and sharpen that, then correct it into the
-                // tile — the order export uses, on less of the image.
-                Some(frame) => {
-                    let (x0, y0, x1, y1) =
-                        tonality_color::lens::source_bounds(&frame, (ux, uy, uw, uh));
-                    let reach = m as f64 + 3.0;
-                    let cx = (x0.floor() - reach).clamp(0.0, (sw - 1) as f64) as u32;
-                    let cy = (y0.floor() - reach).clamp(0.0, (sh - 1) as f64) as u32;
-                    let cw = ((x1.ceil() + reach).clamp(1.0, sw as f64) as u32).max(cx + 1) - cx;
-                    let ch = ((y1.ceil() + reach).clamp(1.0, sh as f64) as u32).max(cy + 1) - cy;
-                    let region = kit.detail.crop(&kit.gpu, &source, cx, cy, cw, ch);
-                    let region = kit.detail.apply(
-                        &kit.gpu,
-                        region,
-                        &noise,
-                        &settings,
-                        Some(&layer_masks(cx, cy)),
-                    );
-                    let params = rendering
-                        .lens_params(
-                            &req.edit,
-                            [sw, sh],
-                            [ux as f64, uy as f64],
-                            [cx as f64, cy as f64],
-                        )
-                        .unwrap_or(frame);
-                    kit.lens.apply(&kit.gpu, &region, &params, [uw, uh])
-                }
-                // Denoised and sharpened with the filters' margin, which is then cut.
-                None => {
-                    let (cx, cy) = (ux.saturating_sub(m), uy.saturating_sub(m));
-                    let (cw, ch) = ((ux + uw + m).min(sw) - cx, (uy + uh + m).min(sh) - cy);
-                    let tile = kit.detail.crop(&kit.gpu, &source, cx, cy, cw, ch);
-                    let tile = kit.detail.apply(
-                        &kit.gpu,
-                        tile,
-                        &noise,
-                        &settings,
-                        Some(&layer_masks(cx, cy)),
-                    );
-                    kit.detail.crop(&kit.gpu, &tile, ux - cx, uy - cy, uw, uh)
-                }
-            };
-        let tile = depth::effects(kit, &req.edit, depth.as_ref(), tile, [sw, sh], [ux, uy]);
-        let developed = kit.develop.render(
-            &kit.gpu,
-            &tile,
-            &packed.uniform,
-            &packed.lut,
-            &masks_at(ux, uy),
-        )?;
-        Ok(tonality_engine::read_rgba16(&kit.gpu, &developed)?.data)
-    };
-    // A rectangle of the picture (oriented pixels), developed.
-    let region = |ox: u32, oy: u32, tw: u32, th: u32| -> Result<tonality_engine::RgbaF32> {
-        // Same rectangle in sensor (unoriented) pixels.
-        let (ux, uy, uw, uh) = tonality_engine::source_rect(flip, sw, sh, (ox, oy, tw, th));
-        let data = depth::with_reach(
-            &req.edit,
-            depth.as_ref(),
-            [sw, sh],
-            (ux, uy, uw, uh),
-            develop_rect,
-        )?;
-        Ok(tonality_engine::RgbaF32 {
-            width: uw,
-            height: uh,
-            data,
-        }
-        .oriented(flip))
-    };
-    // A tile `size` big about `center` (0…1) in an image `frame` pixels big, kept inside it.
-    let tile_at = |frame: [u32; 2]| {
-        let (tw, th) = (
-            req.size[0].clamp(64, 1024).min(frame[0]),
-            req.size[1].clamp(64, 1024).min(frame[1]),
-        );
-        let x = ((req.center[0].clamp(0.0, 1.0) * frame[0] as f32) as i64 - tw as i64 / 2)
-            .clamp(0, (frame[0] - tw) as i64) as u32;
-        let y = ((req.center[1].clamp(0.0, 1.0) * frame[1] as f32) as i64 - th as i64 / 2)
-            .clamp(0, (frame[1] - th) as i64) as u32;
-        (x, y, tw, th)
-    };
-    let img = match req.edit.geometry.as_ref().filter(|g| !g.is_identity()) {
-        // The centre is in the output, as the editor shows it: develop the part of the picture the tile reads,
-        // then warp it into the tile as export warps the whole.
-        Some(g) => {
-            let frame_out = tonality_color::geometry::output_size(g, [ow, oh]);
-            let tile = tile_at(frame_out);
-            let (x0, y0, x1, y1) =
-                tonality_color::geometry::warp_bounds(g, [ow, oh], 0, frame_out, tile);
-            let rx = (x0.floor() - 2.0).clamp(0.0, (ow - 1) as f64) as u32;
-            let ry = (y0.floor() - 2.0).clamp(0.0, (oh - 1) as f64) as u32;
-            let rw = ((x1.ceil() + 2.0).clamp(1.0, ow as f64) as u32).max(rx + 1) - rx;
-            let rh = ((y1.ceil() + 2.0).clamp(1.0, oh as f64) as u32).max(ry + 1) - ry;
-            let picture = tonality_engine::upload_rgba16(&kit.gpu, &region(rx, ry, rw, rh)?);
-            let params = tonality_color::geometry::warp_params(
-                g,
-                [ow, oh],
-                0,
-                frame_out,
-                [tile.0 as f64, tile.1 as f64],
-                [tile.2, tile.3],
-                [rx as f64, ry as f64],
-            );
-            tonality_engine::read_rgba16(&kit.gpu, &kit.warp.apply(&kit.gpu, &picture, &params))?
-        }
-        None => {
-            let (ox, oy, tw, th) = tile_at([ow, oh]);
-            region(ox, oy, tw, th)?
-        }
-    };
+    let held = w.open_session(kit, &req.key, &req.path, req.edit.camera_tone_map())?;
+    let img = loupe_tile(kit, &held, req, masks, depth)?;
     let rgb: Vec<u8> = img
         .data
         .as_chunks::<4>()
@@ -1751,6 +1603,32 @@ fn loupe_png(
             .write_image_data(&rgb)?;
     }
     Ok(out)
+}
+
+/// The loupe's tile of a photo held in a session: `req.size` of the output's own pixels about `req.center`,
+/// developed as export develops them (`regions`). The output's own pixels are the file's, also for a picture
+/// larger than a texture, whose session holds it averaged down.
+fn loupe_tile(
+    kit: &export::Kit,
+    held: &Held,
+    req: &LoupeRequest,
+    masks: &[Option<tonality_engine::RgbaF32>],
+    depth: Option<&depth::DepthMap>,
+) -> Result<tonality_engine::RgbaF32> {
+    let regions =
+        regions::Regions::new(kit, held.photo(), &req.edit, masks, depth, req.color_space)?;
+    // A tile `size` big about `center` (0…1) in the output — cropped and turned, when the edit has geometry, as
+    // the editor shows it — kept inside it.
+    let frame = regions.output_size();
+    let (tw, th) = (
+        req.size[0].clamp(64, 1024).min(frame[0]),
+        req.size[1].clamp(64, 1024).min(frame[1]),
+    );
+    let x = ((req.center[0].clamp(0.0, 1.0) * frame[0] as f32) as i64 - tw as i64 / 2)
+        .clamp(0, (frame[0] - tw) as i64) as u32;
+    let y = ((req.center[1].clamp(0.0, 1.0) * frame[1] as f32) as i64 - th as i64 / 2)
+        .clamp(0, (frame[1] - th) as i64) as u32;
+    regions.output(x, y, tw, th)
 }
 
 async fn loupe(State(w): State<Arc<Worker>>, Json(req): Json<LoupeRequest>) -> Response {
@@ -1922,7 +1800,13 @@ pub fn router(worker: Arc<Worker>) -> Router {
         .route("/v1/assets/{key}/camera", get(camera_handler))
         .route("/v1/lensfun", get(lensfun_status))
         .route("/v1/lensfun/done", post(lensfun_done))
-        .route("/v1/lensfun/{name}", axum::routing::put(lensfun_put));
+        .route("/v1/lensfun/{name}", axum::routing::put(lensfun_put))
+        .route("/v1/panorama/merge", post(panorama::start_handler))
+        .route("/v1/panorama/ways", post(panorama::ways_handler))
+        .route(
+            "/v1/panorama/merge/{id}",
+            get(panorama::status_handler).delete(panorama::cancel_handler),
+        );
     #[cfg(feature = "masks")]
     let routes = routes
         .route("/v1/models", get(models_status))
@@ -2048,6 +1932,13 @@ async fn capabilities(State(w): State<Arc<Worker>>) -> Response {
     #[allow(unused_mut)]
     let mut caps =
         serde_json::json!({ "gpu": w.gpu.is_some(), "adapter": adapter, "models": models });
+    // `panoramaMerge`: a panorama's package can be merged here (`panorama::merge_package` built, and a GPU).
+    caps["panoramaMerge"] = serde_json::json!(panorama::BUILT && w.gpu.is_some());
+    // `panoramaWays`: the ways it can be merged (`tonality_merge::ways::Way`): the phone's picture, the same larger,
+    // this server's own; `/v1/panorama/ways` says what each would make of one package and whether its memory is free.
+    if panorama::BUILT && w.gpu.is_some() {
+        caps["panoramaWays"] = serde_json::json!(panorama::way_names());
+    }
     // `maskNames`: the masks the models can make, in the editor's order, offered as buttons before any is made
     // (a photo's own set, once made, leaves out what isn't in it).
     #[cfg(feature = "masks")]
@@ -6038,6 +5929,509 @@ mod tests {
             "the least recently used goes"
         );
         assert_eq!(w.sessions.lock().unwrap().len(), SESSION_LIMIT);
+    }
+
+    /// A linear DNG `w × h` (before `orientation`) of what a seam, a filter's margin or a map out of place would
+    /// show in: smooth light, a fine wave, hard edges and a little noise.
+    fn textured_dng(dir: &std::path::Path, w: u32, h: u32, orientation: u16) -> PathBuf {
+        let rgb: Vec<f32> = (0..w * h)
+            .flat_map(|i| {
+                let (x, y) = ((i % w) as f32, (i / w) as f32);
+                let (u, v) = (x / w as f32, y / h as f32);
+                let wave = 0.5 + 0.5 * (x * 0.37).sin() * (y * 0.23).cos();
+                let bars = if ((x / 97.0) as u32 + (y / 131.0) as u32).is_multiple_of(2) {
+                    1.0
+                } else {
+                    0.55
+                };
+                // Noise that grows with the light, as a sensor's does: one whose noise is the same at every level
+                // measures as having no gain, which the noise reduction's transform does not survive
+                // (docs/HANDOFF.md).
+                let noise = ((i.wrapping_mul(2_654_435_761) >> 12) % 1000) as f32 / 1000.0 - 0.5;
+                let clean = (0.04 + 0.5 * u * u + 0.2 * v) * bars * (0.8 + 0.25 * wave);
+                let light = clean + 0.04 * noise * clean.sqrt();
+                [light, light * (0.7 + 0.3 * v), light * (1.1 - 0.4 * u)]
+            })
+            .collect();
+        let color = tonality_color::camera::SourceSpace::Srgb.camera_color();
+        let path = dir.join(format!("textured-{w}x{h}-{orientation}.dng"));
+        tonality_raw::dng_write::write(
+            &path,
+            w,
+            h,
+            &rgb,
+            &tonality_raw::dng_write::DngMeta {
+                make: "Test",
+                model: "Textured",
+                software: "test",
+                color: &color,
+                orientation,
+                noise: None,
+                linear_response_limit: Some(1.0),
+            },
+        )
+        .unwrap();
+        path
+    }
+
+    /// A photo's 16-bit TIFF export under `edit`, for textures of at most `edge` a side and tiles of `tile`: its
+    /// width, height and samples.
+    fn tiff_export(
+        kit: &export::Kit,
+        dir: &std::path::Path,
+        photo: &std::path::Path,
+        edit: &tonality_color::EditParams,
+        long_edge: Option<u32>,
+        (edge, tile): (u32, u32),
+    ) -> (u32, u32, Vec<u16>) {
+        let req = export::RenderRequest {
+            job_id: "0123456789abcdef0123456789abcdef".into(),
+            path: photo.to_path_buf(),
+            file_name: "out.tif".into(),
+            edit: edit.clone(),
+            format: export::Format::Tiff,
+            color_space: tonality_color::DisplaySpace::Srgb,
+            quality: 95,
+            long_edge,
+            sidecar: serde_json::json!({}),
+            key: String::new(),
+        };
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let export::Progress::Done { width, height, .. } =
+            export::render_within(kit, &req, &[], None, dir, &tx, edge, tile).unwrap()
+        else {
+            panic!("not exported");
+        };
+        let file = std::fs::File::open(dir.join(&req.job_id).join("out.tif")).unwrap();
+        let mut decoder = tiff::decoder::Decoder::new(std::io::BufReader::new(file)).unwrap();
+        let tiff::decoder::DecodingResult::U16(samples) = decoder.read_image().unwrap() else {
+            panic!("not 16 bits");
+        };
+        assert_eq!(samples.len(), (width * height * 3) as usize);
+        (width, height, samples)
+    }
+
+    /// How far two pictures of 16-bit samples are from each other, as shares of the full scale: at most, and on
+    /// average.
+    fn apart(a: &[u16], b: &[u16]) -> (f64, f64) {
+        let (mut worst, mut sum) = (0f64, 0f64);
+        for (x, y) in a.iter().zip(b) {
+            let d = (*x as f64 - *y as f64).abs() / 65535.0;
+            worst = worst.max(d);
+            sum += d;
+        }
+        (worst, sum / a.len().max(1) as f64)
+    }
+
+    /// An edit of what reads beyond its own pixel: Texture, Clarity and Dehaze (maps of the whole frame), and three
+    /// spots, the second over the first (applied in order, from elsewhere in the picture) and the third over the
+    /// picture's corner. With `detail`, noise reduction and sharpening too (a margin about each tile).
+    fn reaching_edit(detail: bool) -> tonality_color::EditParams {
+        let mut edit: tonality_color::EditParams = serde_json::from_value(serde_json::json!({
+            "exposure": { "ev": 0.3 },
+            "presence": { "texture": 30, "clarity": 40, "dehaze": 20 },
+            "spots": [
+                { "kind": "heal", "at": [0.3, 0.4], "from": [0.5, 0.45], "radius": 0.02, "feather": 30, "opacity": 100 },
+                { "kind": "clone", "at": [0.31, 0.42], "from": [0.72, 0.7], "radius": 0.015, "feather": 50, "opacity": 80 },
+                { "kind": "heal", "at": [0.995, 0.01], "from": [0.9, 0.2], "radius": 0.02, "feather": 0, "opacity": 100 }
+            ]
+        }))
+        .unwrap();
+        if detail {
+            edit.detail = serde_json::from_value(serde_json::json!({
+                "sharpenAmount": 40, "sharpenRadius": 1.0, "sharpenIterations": 10,
+                "denoiseLuminance": 30, "denoiseChroma": 20
+            }))
+            .unwrap();
+        }
+        edit
+    }
+
+    /// A picture larger than one of the GPU's textures is exported in tiles, each from the part of the file it reads
+    /// (`regions`), and comes out as the picture developed whole on the GPU does: here a picture small enough for both,
+    /// exported whole and then as one too large for a texture would be (textures held to 1,024 pixels, tiles of a
+    /// few hundred): unedited, with noise reduction and sharpening, through two gradient masks, under an edit that
+    /// reads beyond each pixel,
+    /// cropped and straightened (with tiles whose part of the picture is larger than a texture and made in
+    /// halves, too), and to a long edge.
+    ///
+    /// Noise reduction or sharpening together with Texture, Clarity or Dehaze is held to the loupe's picture
+    /// (the same rectangles' develop over the picture held whole) as closely as the rest, and to the whole export
+    /// less closely: the whole export makes those maps from the picture after noise reduction and sharpening, the
+    /// loupe and the tiles from the picture before them (docs/HANDOFF.md), which moves a sample by 0.2 % of the
+    /// full scale at most here.
+    #[tokio::test]
+    async fn a_picture_larger_than_a_texture_is_exported_as_it_would_be_whole() {
+        let tmp = tempfile::tempdir().unwrap();
+        let _turn = GPU_TURN.lock().await;
+        let w = Worker::new(tmp.path().join("cache")).unwrap();
+        let Some(kit) = w.gpu.clone() else {
+            return eprintln!("skipping: no GPU");
+        };
+        let whole_edge = kit.gpu.device.limits().max_texture_dimension_2d;
+        // Turned a quarter: 1,400 × 2,200 upright.
+        let photo = textured_dng(tmp.path(), 2200, 1400, 6);
+        let plain = tonality_color::EditParams::default();
+        let mut detail = plain.clone();
+        detail.detail = reaching_edit(true).detail;
+        // Two gradients: one that darkens and sharpens where it is (the detail pass reads it, and the develop),
+        // one that brightens inside an ellipse.
+        let mut masked = detail.clone();
+        masked.masks = serde_json::from_value(serde_json::json!([
+            { "mask": "gradient", "amount": 100, "exposure": -1.0, "sharpness": 60,
+              "gradient": { "kind": "linear", "from": [0.2, 0.25], "to": [0.8, 0.7] } },
+            { "mask": "gradient", "amount": 80, "exposure": 0.7, "noise": 50,
+              "gradient": { "kind": "radial", "centre": [0.6, 0.55], "axes": [0.2, 0.12], "angle": 30.0,
+                            "feather": 60.0 } }
+        ]))
+        .unwrap();
+        let reaching = reaching_edit(false);
+        let mut turned = reaching.clone();
+        turned.geometry = Some(
+            serde_json::from_value(serde_json::json!({
+                "angle": 3.0, "vertical": 12.0,
+                "crop": { "left": 0.1, "top": 0.08, "right": 0.92, "bottom": 0.9 }
+            }))
+            .unwrap(),
+        );
+        // The picture without the gradients, to see that they are in the one with them.
+        let (mut untouched, mut unmasked) = (Vec::new(), Vec::new());
+        for (name, edit, long_edge, tile, within) in [
+            ("unedited", &plain, None, 500, (0.0, 0.0)),
+            (
+                "noise reduction and sharpening",
+                &detail,
+                None,
+                500,
+                (1e-4, 1e-6),
+            ),
+            ("through two gradients", &masked, None, 500, (4e-3, 1e-4)),
+            ("an edit that reaches", &reaching, None, 500, (4e-3, 1e-4)),
+            ("cropped and straightened", &turned, None, 400, (4e-3, 1e-4)),
+            (
+                "its parts made in halves",
+                &turned,
+                None,
+                1000,
+                (4e-3, 1e-4),
+            ),
+            ("to a long edge", &reaching, Some(900), 700, (4e-3, 1e-4)),
+        ] {
+            let dir = tmp.path().join("whole");
+            let (ww, wh, whole) = tiff_export(
+                &kit,
+                &dir,
+                &photo,
+                edit,
+                long_edge,
+                (whole_edge, export::TILE),
+            );
+            let dir = tmp.path().join("tiles");
+            let (tw, th, tiles) = tiff_export(&kit, &dir, &photo, edit, long_edge, (1024, tile));
+            assert_eq!((tw, th), (ww, wh), "{name}: the size");
+            if edit.geometry.is_none() && long_edge.is_none() {
+                assert_eq!((ww, wh), (1400, 2200), "{name}: upright");
+            }
+            let (worst, mean) = apart(&whole, &tiles);
+            eprintln!("{name}: {worst:.5} apart at most, {mean:.7} on average, of the full scale");
+            assert!(
+                worst <= within.0 && mean <= within.1,
+                "{name}: {worst} apart at most, {mean} on average"
+            );
+            if std::ptr::eq(edit, &masked) {
+                let (most, moved) = apart(&unmasked, &whole);
+                eprintln!(
+                    "{name}: {most:.5} at most and {moved:.5} on average from the picture without them"
+                );
+                assert!(most > 0.2 && moved > 0.02, "the gradients moved it {moved}");
+            } else if std::ptr::eq(edit, &detail) {
+                // Noise reduction and sharpening leave it the picture it was, on average.
+                let (_, moved) = apart(&untouched, &whole);
+                eprintln!("{name}: {moved:.5} on average from the picture without them");
+                assert!((1e-4..0.02).contains(&moved), "the detail moved it {moved}");
+                unmasked = whole;
+            } else if std::ptr::eq(edit, &plain) {
+                untouched = whole;
+            }
+        }
+        // With noise reduction and sharpening too, against the loupe's picture of the whole: without the spots,
+        // then with them.
+        let mut spotless = reaching_edit(true);
+        spotless.spots.clear();
+        // Everything at once, the whole export against the tiles: the maps are the only part not made alike (above).
+        {
+            let edit = reaching_edit(true);
+            let dir = tmp.path().join("whole");
+            let (_, _, whole) =
+                tiff_export(&kit, &dir, &photo, &edit, None, (whole_edge, export::TILE));
+            let dir = tmp.path().join("tiles");
+            let (_, _, tiles) = tiff_export(&kit, &dir, &photo, &edit, None, (1024, 500));
+            let (worst, mean) = apart(&whole, &tiles);
+            eprintln!(
+                "with everything, the whole export against the tiles: {worst:.5} apart at most, {mean:.7} on average"
+            );
+            assert!(
+                worst <= 6e-3 && mean <= 1e-3,
+                "{worst} apart at most, {mean} on average"
+            );
+        }
+        let held = Held::open(&kit, &photo, true, whole_edge).unwrap();
+        for (name, edit, within, far) in [
+            ("with its detail", &spotless, (4e-3, 1e-4), 0.0),
+            (
+                "with its detail and its spots",
+                &reaching_edit(true),
+                (4e-3, 1e-4),
+                0.0,
+            ),
+        ] {
+            let regions = regions::Regions::new(
+                &kit,
+                held.photo(),
+                edit,
+                &[],
+                None,
+                tonality_color::DisplaySpace::Srgb,
+            )
+            .unwrap();
+            assert_eq!(regions.output_size(), [1400, 2200]);
+            let whole: Vec<u16> = regions
+                .output(0, 0, 1400, 2200)
+                .unwrap()
+                .data
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .flat_map(|p| [0, 1, 2].map(|c| (export::srgb_encode(p[c]) * 65535.0 + 0.5) as u16))
+                .collect();
+            let dir = tmp.path().join("tiles");
+            let (_, _, tiles) = tiff_export(&kit, &dir, &photo, edit, None, (1024, 500));
+            let (worst, mean) = apart(&whole, &tiles);
+            // The share of the samples more than 0.4 % apart.
+            let share = whole
+                .iter()
+                .zip(&tiles)
+                .filter(|(a, b)| (**a as i64 - **b as i64).abs() > 262)
+                .count() as f64
+                / whole.len() as f64;
+            eprintln!(
+                "{name}, against the loupe's: {worst:.5} apart at most, {mean:.7} on average, {share:.6} of it over 0.4 %"
+            );
+            assert!(
+                worst <= within.0 && mean <= within.1 && share <= far,
+                "{name}: {worst} apart at most, {mean} on average, {share} of it far"
+            );
+        }
+    }
+
+    /// A spot too large for a texture to hold what it reads at the picture's own size is taken from the picture
+    /// averaged down, and only its disc: the picture is close to the whole's on average, a little softer inside
+    /// the spot, and outside it the file's own pixels.
+    #[tokio::test]
+    async fn a_spot_too_large_for_a_texture_is_made_from_the_overview() {
+        let tmp = tempfile::tempdir().unwrap();
+        let _turn = GPU_TURN.lock().await;
+        let w = Worker::new(tmp.path().join("cache")).unwrap();
+        let Some(kit) = w.gpu.clone() else {
+            return eprintln!("skipping: no GPU");
+        };
+        let whole_edge = kit.gpu.device.limits().max_texture_dimension_2d;
+        let photo = textured_dng(tmp.path(), 2200, 1400, 1);
+        // 550 pixels of radius: twice its reach, twice over, is more than 1,024.
+        let edit: tonality_color::EditParams = serde_json::from_value(serde_json::json!({
+            "spots": [{ "kind": "clone", "at": [0.5, 0.5], "from": [0.2, 0.5], "radius": 0.25,
+                        "feather": 20, "opacity": 100 }]
+        }))
+        .unwrap();
+        let (_, _, whole) = tiff_export(
+            &kit,
+            &tmp.path().join("whole"),
+            &photo,
+            &edit,
+            None,
+            (whole_edge, export::TILE),
+        );
+        let (tw, th, tiles) = tiff_export(
+            &kit,
+            &tmp.path().join("tiles"),
+            &photo,
+            &edit,
+            None,
+            (1024, 600),
+        );
+        assert_eq!((tw, th), (2200, 1400));
+        let (worst, mean) = apart(&whole, &tiles);
+        eprintln!("a large spot: {worst:.5} apart at most, {mean:.6} on average");
+        assert!(mean < 0.01, "{mean} apart on average");
+        // Above the spot's box the two are the same picture: the first eighty rows.
+        let rows = 80 * 2200 * 3;
+        assert!(whole[..rows] == tiles[..rows], "the same above the spot");
+    }
+
+    /// The loupe of a picture larger than a texture shows the file's own pixels, as the loupe of the picture held
+    /// whole does, not those of the picture averaged down that its session holds: a tile of the size asked for,
+    /// at the picture's middle, in its corners and over a retouch spot.
+    #[tokio::test]
+    async fn the_loupe_of_a_picture_larger_than_a_texture_shows_its_own_pixels() {
+        let tmp = tempfile::tempdir().unwrap();
+        let _turn = GPU_TURN.lock().await;
+        let w = Worker::new(tmp.path().join("cache")).unwrap();
+        let Some(kit) = w.gpu.clone() else {
+            return eprintln!("skipping: no GPU");
+        };
+        let whole_edge = kit.gpu.device.limits().max_texture_dimension_2d;
+        let photo = textured_dng(tmp.path(), 2200, 1400, 6);
+        let whole = Held::open(&kit, &photo, true, whole_edge).unwrap();
+        let parts = Held::open(&kit, &photo, true, 1024).unwrap();
+        assert!(whole.full.is_none());
+        assert_eq!((whole.source.width(), whole.source.height()), (2200, 1400));
+        let full = parts.full.as_ref().expect("read from its file by parts");
+        assert_eq!((full.size, full.factor), ([2200, 1400], 3));
+        assert_eq!((parts.source.width(), parts.source.height()), (734, 467));
+        for (name, edit) in [
+            ("unedited", tonality_color::EditParams::default()),
+            ("an edit that reaches", reaching_edit(true)),
+        ] {
+            for center in [[0.5, 0.5], [0.0, 0.0], [1.0, 1.0], [0.31, 0.41]] {
+                let req = LoupeRequest {
+                    key: String::new(),
+                    path: photo.clone(),
+                    center,
+                    size: [512, 384],
+                    edit: edit.clone(),
+                    color_space: tonality_color::DisplaySpace::Srgb,
+                };
+                let a = loupe_tile(&kit, &whole, &req, &[], None).unwrap();
+                let b = loupe_tile(&kit, &parts, &req, &[], None).unwrap();
+                assert_eq!((b.width, b.height), (512, 384));
+                assert_eq!((a.width, a.height), (b.width, b.height));
+                let worst = a
+                    .data
+                    .iter()
+                    .zip(&b.data)
+                    .map(|(x, y)| (x - y).abs())
+                    .fold(0f32, f32::max);
+                eprintln!("{name} at {center:?}: {worst:.5} apart at most");
+                assert!(worst < 0.02, "{name} at {center:?}: {worst} apart at most");
+            }
+        }
+    }
+
+    /// A real picture larger than a texture, opened, looked at and exported, for a person to look at and time:
+    /// `TONALITY_LARGE_DNG` names it and `TONALITY_LARGE_OUT` a folder for what is made (the loupe's tiles as PNGs,
+    /// a 16-bit TIFF and a JPEG at its own size, a JPEG at 8,000 pixels), unedited and under `reaching_edit`.
+    /// Run in release, on a GPU (docs/HANDOFF.md, "Pictures larger than a texture"):
+    /// `cargo test --release -p tonality-worker --all-features --lib -- --ignored a_large_picture --nocapture`.
+    #[tokio::test]
+    #[ignore = "needs TONALITY_LARGE_DNG and TONALITY_LARGE_OUT"]
+    async fn a_large_picture_is_opened_looked_at_and_exported() {
+        let (Ok(photo), Ok(out)) = (
+            std::env::var("TONALITY_LARGE_DNG"),
+            std::env::var("TONALITY_LARGE_OUT"),
+        ) else {
+            return eprintln!("skipping: TONALITY_LARGE_DNG and TONALITY_LARGE_OUT are not set");
+        };
+        let (photo, out) = (PathBuf::from(photo), PathBuf::from(out));
+        std::fs::create_dir_all(&out).unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let _turn = GPU_TURN.lock().await;
+        let w = Worker::new(tmp.path().join("cache")).unwrap();
+        let kit = w.gpu.clone().expect("a GPU");
+        let edge = kit.gpu.device.limits().max_texture_dimension_2d;
+        let t = std::time::Instant::now();
+        let held = Held::open(&kit, &photo, true, edge).unwrap();
+        let full = held.full.as_ref().expect("larger than a texture");
+        eprintln!(
+            "opened in {:.1} s: {} × {} read by parts, held at {} × {} ({} to one), noise {:?}",
+            t.elapsed().as_secs_f64(),
+            full.size[0],
+            full.size[1],
+            held.source.width(),
+            held.source.height(),
+            full.factor,
+            held.noise
+        );
+        let edits = [
+            ("plain", tonality_color::EditParams::default()),
+            ("edited", reaching_edit(true)),
+        ];
+        for (name, edit) in &edits {
+            for (place, center) in [
+                ("middle", [0.5, 0.5]),
+                ("third", [0.31, 0.41]),
+                ("corner", [1.0, 1.0]),
+            ] {
+                let req = LoupeRequest {
+                    key: String::new(),
+                    path: photo.clone(),
+                    center,
+                    size: [1024, 1024],
+                    edit: edit.clone(),
+                    color_space: tonality_color::DisplaySpace::Srgb,
+                };
+                let t = std::time::Instant::now();
+                let tile = loupe_tile(&kit, &held, &req, &[], None).unwrap();
+                eprintln!(
+                    "loupe {name} at the {place}: {} × {} in {:.2} s",
+                    tile.width,
+                    tile.height,
+                    t.elapsed().as_secs_f64()
+                );
+                let rgb: Vec<u8> = tile
+                    .data
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .flat_map(|p| {
+                        [0, 1, 2].map(|c| (export::srgb_encode(p[c]) * 255.0 + 0.5) as u8)
+                    })
+                    .collect();
+                let file =
+                    std::fs::File::create(out.join(format!("loupe-{name}-{place}.png"))).unwrap();
+                let mut png =
+                    png::Encoder::new(std::io::BufWriter::new(file), tile.width, tile.height);
+                png.set_color(png::ColorType::Rgb);
+                png.set_depth(png::BitDepth::Eight);
+                png.write_header().unwrap().write_image_data(&rgb).unwrap();
+            }
+        }
+        drop(held);
+        for (name, edit, format, long_edge) in [
+            ("plain", &edits[0].1, export::Format::Tiff, None),
+            ("plain", &edits[0].1, export::Format::Jpeg, None),
+            ("edited", &edits[1].1, export::Format::Jpeg, None),
+            ("edited-8000", &edits[1].1, export::Format::Jpeg, Some(8000)),
+        ] {
+            let req = export::RenderRequest {
+                job_id: "0123456789abcdef0123456789abcdef".into(),
+                path: photo.clone(),
+                file_name: format!("{name}.{}", format.extension()),
+                edit: edit.clone(),
+                format,
+                color_space: tonality_color::DisplaySpace::Srgb,
+                quality: 92,
+                long_edge,
+                sidecar: serde_json::json!({}),
+                key: String::new(),
+            };
+            let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+            let t = std::time::Instant::now();
+            let export::Progress::Done {
+                width,
+                height,
+                bytes,
+                ..
+            } = export::render(&kit, &req, &[], None, &out, &tx).unwrap()
+            else {
+                panic!("not exported");
+            };
+            eprintln!(
+                "export {}: {width} × {height}, {} MB in {:.1} s",
+                req.file_name,
+                bytes >> 20,
+                t.elapsed().as_secs_f64()
+            );
+        }
     }
 
     /// The map is keyed by asset, so it would otherwise hold one entry per photo ever opened.

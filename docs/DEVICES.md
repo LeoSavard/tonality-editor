@@ -76,6 +76,10 @@ grant, behind the token as everything under the prefix.
 | GET, POST, PUT, DELETE | `/api/device/library/video/timelines/{id}/history`, `…/history/checkout`, `…/history/{node}`, `…/history/{node}/label`, `…/history/{node}/after` | its versions (each with `session` and `summary`, what changed from its parent in the phone's words), one made current again, what one holds (read without opening it), one named, every version after one deleted |
 | POST | `/api/device/library/video/timelines/{id}/export` | `/api/video/timelines/{id}/export` (`{ codec, edits }`): the saved timeline exported without the device sending it again, with the device's own edits of its clips where it gives them (`edits`, by key, as the body export's); `202` with `{ jobId, file }`, polled at `/api/device/video/jobs/{id}` and fetched at `…/file`, as the device's other video jobs. A clip `GET` names as `pending` (the phone's own film of a take it sent, `from.take`) is developed here first, in the same job (stage `develop`; VIDEO.md, "Timelines") |
 | GET | `/api/device/library/events[?since=]` | `/api/events` (module `video-editor`): the event stream, below |
+| GET | `/api/device/library/panoramas` | `/api/panoramas` (modules `devices` and `video`): the panoramas' packages sent here, below ("Panoramas") |
+| GET, PUT | `/api/device/library/panoramas/{id}` | `/api/panoramas/{id}`: one package; `{ merge }` changes when it is merged |
+| POST, DELETE | `/api/device/library/panoramas/{id}/merge` | `/api/panoramas/{id}/merge`: merge it now, or give the merge up |
+| GET | `/api/device/library/panoramas/{id}/files/{name}` | `/api/panoramas/{id}/files/{name}`: a file of the package, with ranges |
 
 ### What an edit needs to render
 
@@ -331,7 +335,7 @@ in the editor are already there.
 | Method | Path | Purpose |
 |---|---|---|
 | POST | `/api/device/pair` | A pairing code for a token (above) |
-| GET | `/api/device/capabilities` | This server's modules, models and limits, so the app offers only what it can do; `events` (`{ path, kinds, resume }`, or `null` without module `video-editor`) names the event stream; `masks` (`{ assets: true }`, or `null` without module `masks`) says the routes below give a photo's masks; `limits` (`{ upload, device, keepDays }`, bytes and days) bound the uploads |
+| GET | `/api/device/capabilities` | This server's modules, models and limits, so the app offers only what it can do; `panoramas` (`{ receive: true, merge, ways }`, or `null` without module `video`) says a panorama's package is taken through `/api/device/push`, whether this server merges it (`merge`: its worker's `panoramaMerge`) and the ways it can (`ways`: `["phone", "larger", "server"]`, "Panoramas" below; `[]` where it merges none; `contract/server/capabilities-panoramas.json`); `events` (`{ path, kinds, resume }`, or `null` without module `video-editor`) names the event stream; `masks` (`{ assets: true }`, or `null` without module `masks`) says the routes below give a photo's masks; `limits` (`{ upload, device, keepDays }`, bytes and days) bound the uploads |
 | DELETE | `/api/device/self` | Unpaired on the phone: the device is removed here too, and its token stops working |
 | POST | `/api/device/assets/{key}/claim` | "I have this photo": `{ nonce, expiresIn, proved }`, a challenge, or `404` if the server doesn't have it (below) |
 | POST | `/api/device/assets/{key}/claim/answer` | `{ nonce, answer }`: the challenge answered. `200` with the photo as held, `{ key, uploaded, size, expiresIn }`; `403` for a wrong answer; `409` for a challenge not open |
@@ -540,9 +544,15 @@ recognises at the top of what was chosen or one folder down; a file's key is its
   included, on the day the run's name says.
 - `Videos/…`: films brought in or recorded as plain movies, filed as the phone's imports, by day.
 - `Pictures/…`: stills placed on timelines, named by their keys, filed as the phone's pictures (`know_picture`).
-- `Shots/<kind>-<stamp>/…` (`shot`, `pano`, `merge`, `hdr`, `stack`): photos and merges (`merged.dng`), filed as photos
+- `Shots/<kind>-<stamp>/…` (`shot`, `merge`, `hdr`, `stack`): photos and merges (`merged.dng`), filed as photos
   by the editing folder's storage template.
+- `Shots/pano-<stamp>/…` with a `panorama.json`: a panorama's package, kept whole and merged here ("Panoramas", below).
 - `Exports/…`: films the phone rendered, offered unticked ("Exports from the phone"), filed as a camera's clips.
+
+**The device's routes, mounted** (2026-12-22, for the phone's panoramas): `POST /api/device/push/plan`, `POST
+/api/device/push/uploads`, `GET`, `PATCH`, `DELETE /api/device/push/uploads/{id}`, in library mode (`403` without the
+`library` grant, as every route under `/api/device/library/`; the owner, 2026-12-22, since they file photos into the library): the browser's `/api/push/…` handlers, the JSON exactly docs/VIDEO.md's, "Send
+footage". A device's uploads and plans are its own (`device:<id>`). 
 
 **The tool, when it comes.** The owner's script it replaces listed the removable media mounted on the laptop, let
 them choose several by number, and sent them, with a dry run that printed where each file would go. The tool will do
@@ -550,8 +560,124 @@ the same through these routes: pair as a phone pairs (a code from Settings → D
 chosen folders' files into `POST /api/device/push/plan` (its dry run), then send each with its SHA-256 through
 `/api/device/push/uploads`, under this prefix and its layer, as the browser's page does under `/api/push/`. The
 handlers (`crate::push`) already take the device where there is one: its uploads are its own, as a phone's footage is.
-Mounting them under the prefix is one route each; it waits for the tool, and for the owner's word on which grant it
-needs (sending photos into the editing folder is more than `helper`).
+They are mounted (above); which grant the tool needs is still the owner's word (sending photos into the editing
+folder is more than `helper`).
+
+### Panoramas
+
+*The owner, 2026-12-22: a panorama the phone captures is received whole, kept outside Immich's scan, merged here on
+arrival unless asked to wait, and the server's merge is the master the phone edits.* Modules `devices` and `video`
+(filing the merge: `intake`); `crates/api/src/panoramas.rs`, `crates/worker/src/panorama.rs`.
+
+**Sending one.** The phone sends a package (`pano-<stamp>/`: `panorama.json`, `motion.csv`, a DNG per direction,
+the bursts' kept frames) through Send footage's device routes, above: one plan listing every file, each `path` with
+at least one folder above the package (`Shots/pano-20261220-101010/panorama.json`: the first folder stands for what was
+chosen, and a package that is the first folder itself is refused), then each file's upload in pieces. Each file of it is
+`kind: "panorama"`, `to: "panoramas"`, `package`, `merge`. `panoramaMerge` (`"arrival"`, the default, or `"later"`)
+goes in the plan's body, or in an upload's to override it; the package keeps the choice its first file came with. The
+last piece of each file answers `panorama`, the package as it then stands.
+
+**The record goes last.** A package is whole once every file its `panorama.json` names is here, and what the phone's
+merge decided (`merge.json`, which the record does not name) is not one of them: sent after the last frame, it would
+arrive at a package already merging, by the phone's method deciding for itself instead of drawing what the phone
+decided. So whoever sends a package sends `panorama.json` after everything else in its folder (the browser's page
+does: `Send.svelte`, `isRecord`); until the record is here the package is `receiving`, `missing: ["panorama.json"]`.
+The server also waits on its own: the plan leaves what it announced for a package in its folder (`.announced`,
+never listed or served), and a merge on arrival starts only once every file of it is here, `merge.json` included,
+whatever the order they came in. A merge asked for by hand needs only what the record names.
+
+**Where it is.** `<[server] state_dir>/panoramas/<package>/`, the files under their own names, with `.tonality.json`,
+where it stands. Not in the photo folder nor the videos folder: Immich scans both. A file there of the same name and
+size is `here` when sent again; one of another size is refused, never replaced; a package of that name sent by
+someone else (another person) is refused.
+
+**Its states.** `receiving` (`missing` the record's files not here yet; `["panorama.json"]` until it is) → `ready`
+(every file `Package::files` names is here) → `queued` → `merging` (`progress`, `stage`) → `merged` (`result: { path,
+key }`), or `failed` (`error`) or `cancelled`, both of which can be merged again. On arrival, `ready` goes straight on
+to `queued`. A merge under way when the server stopped reads `failed` ("The merge stopped when this server did: start
+it again.").
+
+**The merge.** One DNG, filed in the photo folder by its storage template on the package's day (its name's, else its
+record's), as `merged_<package>.dng`, the name the phone gives its own merge. Its `key` is the photo's: the phone opens
+it in library mode by `/api/device/library/assets/{key}/original` and edits it as the master (its edit kept by
+`…/assets/{key}/edit`). The package itself stays, its files served back by `…/panoramas/{id}/files/{name}`. Where
+`capabilities.panoramas.merge` is false (a worker without a GPU) a merge fails with a sentence; the package is kept,
+`failed`, and merged when asked once it can be.
+
+**Three ways** (the owner, 2026-12-23: "Offer a choice to the user after they received their render from the server to
+either have the same, but higher resolution, or the server's better render, at the cost of compute that not everyone
+can afford"; `tonality_merge::ways`, docs/research/multi-frame-and-denoise.md, "Three ways"). The merge above is the
+first, `phone`: the picture the phone made (drawn as its `merge.json` decided), or, where the phone merged nothing,
+the one its method makes here. Once it is filed, two more can be asked for, each **another photo beside the first**,
+never in its place: `merged_<package>_larger.dng` and `merged_<package>_server.dng`, each with its own `key`.
+
+- `larger`: what the phone decided, drawn at the frames' own scale. The phone writes 150 million pixels at most, so
+  a large panorama's picture is smaller than its frames; this is the same picture with every pixel the frames
+  have, up to 600 million pixels and 65,535 a side (what its file holds; Tonalité's editor shows and exports a
+  picture of any size at its own pixels), or as large as the worker's free memory allows where that is less.
+  Offered only where the phone decided and the picture can be larger by a fiftieth or more.
+- `server`: this server's own merge of the same frames (its own matching, its seams cut around what moved between
+  frames and blended in bands, cut to a rectangle, in the camera's own colour). Another picture, not the phone's
+  made finer: the frames are matched and placed again, so its framing and its seams are its own, and it takes two
+  to four times the memory and the time. Its step under way reads `Developing`, `Solving`, `Cutting seams`,
+  `Blending`, `Finishing`, `Writing`. It can also be asked for where the first merge failed.
+
+A single package's answer (`GET …/panoramas/{id}`, and what `PUT`, `POST …/merge` and `DELETE …/merge` answer) says
+them in `ways`, with `memoryFree`, the worker's free memory in bytes where it says. Each entry is `{ way, state }`
+and what goes with the state: `offered` (it can be asked for now) with `width`, `height` and `times` (how many times
+the phone's picture) where they are known before merging, `needs` (the memory it takes at its most, bytes, an
+estimate with a sixth added) and `fits` (whether that is free now); `queued` or `merging` with `progress` and `stage`;
+`merged` with `result: { path, key }`, `width`, `height`; `failed` with `error`, and `cancelled`, both on offer again
+with `needs` and `fits`. The list (`GET …/panoramas`) asks the worker nothing: its `ways` are those asked for so far.
+The package's own `state`, `progress`, `stage`, `error` and `result` stay the first merge's, as before there were
+ways; `made` is that picture's `{ width, height, method }`.
+
+Asking: `POST …/panoramas/{id}/merge` with `{ "way": "larger" }` or `{ "way": "server" }` (no body, `{}` or `{ "way":
+"phone" }` is the first merge, as before): `202` and the package, the way `queued`. `409` with a sentence before the
+first merge is filed, while it is merging or merged that way, or when there is nothing larger to make; `422` for a
+way this server does not know; `503` when its worker does not answer. The `larger` way and the server's own are
+offered, and made, as large as the memory free allows where their frames' own size needs more, so the `width` and
+`height` offered can change with what is free. Nothing is refused for `fits: false`: the estimate runs high, and
+the merge itself asks again, of the picture it will really make, before it holds any of it; one that has no room
+even for a picture of a million pixels ends `failed` with a sentence ("This server's own merge of it needs about
+18 GB of memory for a picture of 20864 × 12160; 1 GB is free.") and nothing written. `DELETE …/merge?way=larger` gives one way's merge up; without `way`,
+every merge of the package under way.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/device/library/panoramas` | `{ panoramas: [package] }`, newest name first: the device's own and its person's |
+| GET | `/api/device/library/panoramas/{id}` | One package; `404` for one not theirs |
+| PUT | `/api/device/library/panoramas/{id}` | `{ merge: "arrival" \| "later" }`: the package; to `arrival` while `ready`, merged now |
+| POST | `/api/device/library/panoramas/{id}/merge` | `{ way? }` (`phone`, the default: the first merge; `larger`, `server`: another photo beside it, "Three ways" above): `202`, the package, that way `queued`; `409` with a sentence while files are still to come, or merging, or merged that way, or before the first merge is filed; `422` a record that doesn't read, or a way not known |
+| DELETE | `/api/device/library/panoramas/{id}/merge` | `?way=` one way's merge, else every one under way: the package, `cancelled`; `409` when nothing is merging |
+| GET | `/api/device/library/panoramas/{id}/files/{name}` | A file of it, with one range (`206`, `416`), `ETag` its size and time |
+
+A package (`contract/server/panorama.json`):
+
+```json
+{ "id": "pano-20261220-101010", "owner": "device:<id>", "merge": "arrival", "state": "merged", "day": "2026-12-20",
+  "missing": [], "files": [{ "name": "001-main.dng", "size": 41943040 }, …], "progress": 1.0,
+  "result": { "path": "2026/12.December/2026-12-20/merged_pano-20261220-101010.dng", "key": "<sha-1>" } }
+```
+
+`stage` (what the merge is doing) and `error` (a sentence) appear while they mean something; `result` once merged
+(`key` `null`, with `error`, where the DNG was filed but this server couldn't read it).
+
+The same package once its first merge is filed, the larger made and this server's own on offer
+(`contract/server/panorama-ways.json`):
+
+```json
+{ "id": "pano-20261220-161616", "state": "merged", "progress": 1.0, "memoryFree": 8000000000,
+  "made": { "width": 4000, "height": 2000, "method": "Tonalité stitch 1" },
+  "result": { "path": "2026/2026-12-20/merged_pano-20261220-161616.dng", "key": "<sha-1>" },
+  "ways": [
+    { "way": "phone", "state": "merged", "width": 4000, "height": 2000,
+      "result": { "path": "2026/2026-12-20/merged_pano-20261220-161616.dng", "key": "<sha-1>" } },
+    { "way": "larger", "state": "merged", "width": 6000, "height": 3000,
+      "result": { "path": "2026/2026-12-20/merged_pano-20261220-161616_larger.dng", "key": "<another>" } },
+    { "way": "server", "state": "offered", "needs": 9000000000, "fits": false }
+  ], … }
+```
 
 ## On the phone
 

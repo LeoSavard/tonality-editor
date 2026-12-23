@@ -22,6 +22,304 @@ The three integration plans that brought them back are finished ([INTEGRATION-PL
 of this repository ("Production", below). What comes next is in "Next, in order", near the end, and in
 ROADMAP.md.
 
+## Where it stands (2026-12-22)
+
+`main` holds everything (pull request #56, 69fab25). Production runs build 02b47d9, every module and the add-ons
+`depth-da3`, `matte-vitmatte`, `subject-hr` and `segment-sam21`. The working branch is `video-prores-raw`. The only
+other branch is `perf/rcd-fill-tile`, kept on purpose (below). Every other branch was merged or done another way, and
+was deleted on 2026-12-22. GitHub's CI is off on purpose (the free tier's minutes): don't
+start `ci.yml` on GitHub. The checks are `dev/ci-checks`, run on the owner's Beelink for every pushed branch head
+(`beelink/checks` on the commit; docs/CI.md) and by `./dev/run ./dev/ci-checks` before pushing. A plain checkout matters: `npm test`'s attribution check skips itself in a worktree inside the dev container, and only a
+machine without a GPU encoder catches the contract's machine-dependent values (both were found that way on
+2026-12-22).
+
+**Landed since 2026-12-21** (newest first; PEER.md has the details the phone needs):
+- **Pictures larger than a texture** (branch `full-size`, stacked on `panorama-agree`, not merged; PEER S-47;
+  "Pictures larger than a texture", below): the editor's loupe and export draw a linear DNG of any size at its own
+  pixels, and a merged panorama is no longer held to 16,384 pixels a side.
+- **A panorama three ways** (branch `panorama-agree`, PEER S-45; "A choice after the first render", below): the first
+  merge is the phone's picture; then the same larger and this server's own can be asked for, each a photo of its own.
+- Panoramas' packages through Send footage (branch `pano-plumbing`, PEER S-41; not merged or deployed): kept whole in
+  `<state_dir>/panoramas/`, merged by the worker on arrival or later, filed as `merged_<package>.dng`; the device's
+  push routes mounted; `/api/panoramas` and library mode's. The merge itself waits for the stitch
+  (`tonality_worker::panorama::merge_package`, `BUILT`), which another session fills in.
+- The phone's UI decisions on the web (PEER P-32, P-34; S-31): Masks → Add in groups; one "Medium" menu for B&W,
+  colour film and film negative; colour stocks without None; the clip page plays through the timeline's own player and
+  strip; a storyline clip's sound drawn along its foot.
+- **Graded previews** (VIDEO.md, "Graded previews"): a graded or steadied clip plays graded, on its page and in a
+  timeline's viewer, from an AV1 film the worker makes through the render's own develop at the proxy's size, named
+  by the grade (three kept a clip). AV1 only: an iPhone without AV1 decoding plays the ungraded preview.
+- Capabilities say which process version the server writes (`build.processVersion`, 14; S-30).
+- The credits (`/credits`, `/api/credits`, `/api/device/credits`), generated from the lock files (S-29).
+- The no-WebGPU editor's eight missing tools.
+- Each timeline piece has its own level (`gain_db`, `muted`; S-27); the timeline has a level meter, and lane clips
+  have waveforms.
+- Chromium plays the server's own AV1 proxy where it can't play a clip.
+- A mask for each person (`segment-sam21`; S-26; docs/research/people-masks.md).
+- Clarity at process version 14 and ProRAW's own tone map at 13 (their sections below).
+
+**Standing decisions** (hold for all work):
+- No WebGL2 path (2026-12-21): a browser without WebGPU uses the server-rendered editor, which is improved instead.
+  The editor's GPU work is compute shaders; a second pipeline would have to be kept in step.
+- The owner tests in iPhone Safari as a Home Screen web app: design media for its rules first (a paused `<video>`
+  may not load after a seek until played, `volume` is read-only, unmuted playback needs a tap, few videos decode at
+  once). Chromium can't reproduce them: simulate, say what was verified and what reasoned, and ask for a retest.
+- The phone's UI decisions are built on the web without asking again (2026-12-22): they come from the owner's own
+  testing. Exception: the phone's smaller loupe.
+- Previews and playback use Immich's thumbnails and encodes where it has them; the server's own proxies are AV1,
+  720 lines. A developed take imported by Immich is fine (2026-12-22).
+
+**The owner's decisions of 2026-12-22.** To build, in "Next, in order" below. Decided, nothing to build:
+- Proof of holding the file is enough for a device's masks, even where Immich's sharing hides the photo.
+- The credits keep their three behaviours: shown again at Home after a change, skipped by automation,
+  `/api/credits` public.
+- The clip-level fix (3d0edf5) stays on for every edit.
+- The clipped-highlight fill is accepted as it is.
+- A mosaic DNG's `BaselineExposure` stays ignored.
+- The server keeps its model's sky; Apple's sky matte stays the phone's.
+
+**Out-of-gamut colour starts at Clip (0) for a new edit** (the owner's rule of 2026-12-08, applied 2026-12-22; PEER
+P-36, S-38). It had been written then and left unmerged. Absent still reads 0 and a saved 100 keeps it, so no process
+version. Three golden cases move (the two `exposure-curve` cases, mean ΔE 5.2 and 3.7, and `IMG_3129-film`, 0.18):
+colours pushed past the display now clip per channel instead of being compressed. Their baselines wait for the
+owner to look at them before `--bless`.
+
+**`perf/rcd-fill-tile` is superseded.** Its tiled ingest kernels reached `main` on 2026-12-14 inside
+`tonality-capture-shaders`, with a later driver fix (`rcd_rb_at_g`, 48f900a). The phone gets them through
+`tonality-capture-msl` (PEER S-39). The branch waits for the owner's word to be deleted.
+
+**The owner's answers of 2026-12-23** (asked in the Claude Doc "Questions for Tonalité", where every question for the
+owner now goes): `video-prores-raw` into `main`, yes; pull requests #58 to #60 reviewed before any merge; the Beelink
+posts no status for a commit it can't check (`dev/beelink-ci`); unused Docker images removed (the installer's rollback
+image kept); the work below in the order listed; the icon's H raised toward 1.98; the ProRes RAW decoder not published
+yet (the patent questions are open); the phone wires panorama sending now (PEER S-48); the `full-size` branch landed
+once it passes every check. The golden renders were blessed on 2026-12-22.
+
+**From the phone:** S-10 was answered by P-11 (absent grade fields read as 0); the phone writes process version 14
+(P-37) and plays the Level slider while it moves (P-38), on its branch `web-ui-port`. Answered in S-38: P-23,
+P-24, P-27, P-36, P-41. For the owner: P-25 (device routes to import and remove a colour stock) and P-42 (a panorama
+package, merged on the server and kept whole by Send footage).
+## The phone's merge and the server's are one (2026-12-22), branch `panorama-agree`
+
+The owner, that day: "get the server and phone to agree completely in how they merge images … the phone and server
+renders to be the same, or have both versions coexist in peace." What was built and measured is in
+[research/multi-frame-and-denoise.md](research/multi-frame-and-denoise.md), "The phone's own merge, here"; the
+phone's side is its branch of the same name (tonalite-ios, docs/PANORAMA.md, "The same merge on the server").
+
+- **Built, in `tonality-merge`:** `stitch`, the phone's merge written again file for file (`METHOD`, "Tonalité
+  stitch 1"); `stitch::Decided` and `stitch::drawn`, a picture drawn from what a merge decided (the package's
+  `merge.json`, which the phone's merge now writes); `stitch::editor` (feature `editor`), the editor's ingest and DNG
+  writer around it: `merge_package(gpu, ingest, folder, out, software, options, progress)` is a folder in and the
+  merged file out. `pano::METHOD` names the server's own solve.
+- **Built around it:** `Ingest::demosaic_at` (a demosaic at a clip level the caller gives: a panorama's frames
+  share one); `dng_write::write_with` and `DngNotes` (a merge's name, description and date; text written as the
+  phone writes it); `tonality-dev pano-package` now merges as the phone does (`--own` for the solve it had,
+  `--solve`, `--decided`, `--solution`, `--pictures`, `--keep-pictures`) and `tonality-dev same <a.dng> <b.dng>`
+  says how far two merged files are from each other.
+- **Checked:** `cargo fmt`, clippy on the core and the full builds with warnings denied, the workspace's tests, core
+  (538) and full (735), among them `tonality-merge`'s 38 (the contract held on every number to the last digit, a
+  picture drawn as decided the same to the last value, decisions of another method or other frames refused), and
+  `npm test` (183), in the dev container. On six real packages against the phone's
+  engine run on Linux: the same picture to every value from the same developed frames, deciding or drawing as
+  decided; the same size and at most 0.010 % of values differing when this server develops and draws as the phone
+  decided (the table in the research section).
+- **The same on every machine (2026-12-23):** the contract's second case failed on the home server (a processor
+  without AVX2) and on a Mac: glibc's routines for a processor with fused multiply-add, its others and Apple's differ
+  in the last bit of a few sines and logarithms, and the solve amplifies it. `stitch::steady` (the phone's
+  `Steady.swift` written again, held to `contract/phone/steady.json` to the bit) now gives the stitch its own, from
+  + − × ÷ and √ alone; nothing in `stitch` calls the library's. Checked with glibc's other routines forced
+  (`GLIBC_TUNABLES=glibc.cpu.hwcaps=-AVX2,-FMA,-FMA4,-AVX512F,-AVX`): the old code failed with the home server's very
+  numbers, this one passes either way, every number 0.0 apart; the merge takes as long as before. A new
+  transcendental in `stitch` goes through `steady`, here and on the phone, or the contract fails on some machine.
+- **Not checked:** the phone's GPU develop against this one, and a phone's run of the contract with `Steady` in
+  (a Mac's held, the phone's side reports, 2026-12-23: the research section, "What is not known"); `cargo deny` (no crate was added: `half` was in the workspace, and is now this
+  crate's too, for its tests).
+- **For whoever builds the job** (branch `video-prores-raw`, `crates/worker/src/panorama.rs`): the body of
+  `merge_package` there is one call to `stitch::editor::merge_package`, with `tonality-merge`'s feature `editor`
+  on. A pushed package keeps its `merge.json` with the folder: with it the job's picture is the phone's.
+- **Answered by the owner, 2026-12-23:** the phone's limit of 150 million pixels is the phone's alone; the server
+  offers more ("A choice after the first render", next).
+- **Waiting on the owner:** whether the software renderer's ingest of clipped highlights is looked at (the research
+  section, "What is not known", 3).
+
+## Pictures larger than a texture (2026-12-23), branch `full-size`
+
+Stacked on `panorama-agree` (82361bb); not merged, no pull request. The owner's answer that day to "whether to lift
+the editor's 16,384 px limit": "Yes". The design is DESIGN.md §15, "Pictures larger than a texture"; what the phone
+needs is PEER S-47.
+
+- **What changed.** A linear DNG longer than the graphics card's texture was opened averaged down by a whole factor,
+  and its loupe and exports were of that. Now the session holds it averaged down (the overview) with a reader of
+  the file, and the loupe's tile and the export are developed from the file's own pixels
+  (`crates/worker/src/regions.rs`; `linear_dng::Reader`; `RetouchPass::spot`). The loupe's develop of a rectangle
+  moved from `loupe_png` into `regions::Regions`, unchanged for a picture held whole; the export of a picture that
+  fits a texture is as it was (`export::whole`), a larger one is made in tiles (`export::in_tiles`).
+- **The merge's limit** (`Limits::EDITOR`) is now 600 million pixels and 65,535 a side: what a linear DNG's file
+  holds (4 GB) and a JPEG's side. The `larger` way and this server's own are drawn as large as the memory free
+  allows where their frames' own size needs more (`ways::fitted`, `fitted_own`), rather than refused; `offers` says
+  that size.
+- **Measured** on the NVIDIA card, the 44-frame package: `larger` 25,629 × 16,308 (1.669 times the phone's) in 21 s
+  with 8.7 GB held, a file of 699 MB; `server` 17,912 × 11,192 in 55 s with 15.1 GB (its offer says 29.1: it takes
+  the phone's larger picture's size for its own before the cut, and that one is here two thirds larger). The first, in the
+  editor's worker: opened in 3.7 s (held at 12,815 × 8,154), a loupe tile of 1,024² in 0.03 s unedited and 0.16 to
+  0.33 s under an edit with noise reduction, sharpening, Texture, Clarity, Dehaze and three spots; exported at its own
+  size as a 16-bit TIFF (2.4 GB) in 19 s, as a JPEG in 20 s, edited in 34 s, and to 8,000 pixels in 32 s; 3.9 GB
+  held at the most. The second: opened in 2.0 s, exports in 10 to 17 s, 2.2 GB.
+- **Checks run:** the worker's three tests of it and `export`'s two on the software renderer (a picture exported
+  whole and in tiles, its loupe both ways: the same samples unedited, with noise reduction and sharpening, and
+  through two gradient masks; 0.25 % of the full scale apart at most, 0.04 % on average, with the maps, the spots,
+  a crop, a straightening, and all of an edit at once); `tonality-raw`'s (a rectangle read is that part of the whole decode, value for
+  value); `tonality-merge`'s 48. On the real file, the loupe's tiles against the same places of the exports (0.2 to
+  0.5 of 255 apart on average, through the JPEG's own loss), and a crop across the meeting of four tiles looked
+  at: no seam. `./dev/ci-checks` whole, on the software renderer: its 11 steps pass.
+- **How to check a large file:** `TONALITY_LARGE_DNG=<file> TONALITY_LARGE_OUT=<folder> cargo test --release -p
+  tonality-worker --all-features --lib -- --ignored a_large_picture --nocapture` writes the loupe's tiles and the
+  exports there and says how long each took.
+- **Found on the way:** the whole export makes the whole-frame maps from the picture after noise reduction and
+  sharpening, the loupe from the picture before them (DESIGN.md §7 says so of the loupe: "that doesn't show"). The
+  tiles follow the loupe. On the tests' picture of 2,200 pixels the two exports are 0.2 % of the full scale apart
+  at most, 0.04 % on average, with Texture, Clarity, Dehaze, noise reduction and sharpening together. (An earlier
+  note here said 10 % on average: that was measured on a picture the fault below had blacked out.)
+- **A fault found on the way, not fixed (it is the engine's, and was there before):** noise reduction makes a
+  picture black, or nearly, when its measured noise does not grow with the light (`NoiseModel` with `gain` 0 and
+  `read` above 0, which `noise::fit` gives when the fitted slope is negative). The generalized Anscombe transform
+  (`shaders/detail/to_opponent.wgsl`, `from_opponent.wgsl`, `tonality_color::noise::forward` and `inverse`) then
+  holds the gain at 10⁻¹² and adds `read / gain²`, about 10¹⁹, to every pixel: a 32-bit float has nothing left for
+  the picture. Seen on this branch's first test picture (the same noise at every level: `gain` 0, `read` 8.7 × 10⁻⁶;
+  the luminance or the chroma slider alone took the export's mean from about 0.65 to 0.04, in the whole-picture
+  export too), which is why the test picture's noise now grows with its light. Not seen on the real merged pictures
+  (`gain` 2.9 × 10⁻²³ with `read` 0 on one, where the arithmetic holds; no model on the other, so the fixed
+  transform); whether a photo in the library measures that way was not looked for. The transform can be written
+  without the large term (subtract its value at zero light: `2·lum / (√(gain·lum + c) + √c)` with
+  `c = ⅜·gain² + read`, and the inverse to match); not done here.
+- **Not checked:** the page and the loupe in a browser on such a picture (the routes were not run, the worker's
+  functions were); an oriented real file (the tests' picture is turned a quarter); a lens profile on a picture read
+  by parts (that branch of the rectangle's develop is the loupe's, unchanged, and no test picture has a profile);
+  a painted mask, a model's (subject, sky, a person), a colour range and the depth effects on one (they are made
+  from the overview and read by place, as before, untested at this size; a gradient's is tested); a Lightroom panorama's JPEG XL tiles read by parts (the reading is shared with the whole decode,
+  the placing is tested on Tonalité's own tiles only); a machine short of memory really fitting a merge to it (the
+  arithmetic is tested).
+- **Not done:** a JPEG, HEIC or TIFF longer than a texture; the preview of an editor without WebGPU zoomed in past
+  the overview; the phone's words (PEER S-47).
+
+## A choice after the first render (2026-12-23), branch `panorama-agree`
+
+The owner, that day: "I want the best quality possible, so if the phone is limited to what was done tonight, that's
+fine, if the server can do better, then by all means it should", and "Offer a choice to the user after they received
+their render from the server to either have the same, but higher resolution, or the server's better render, at the
+cost of compute that not everyone can afford". The ways, the measurements and what is not known are in
+[research/multi-frame-and-denoise.md](research/multi-frame-and-denoise.md), "Three ways"; the routes in DEVICES.md,
+"Three ways"; the page in VIDEO.md, "More from a panorama".
+
+- **Built:** `tonality_merge::ways` (`Way`: `phone`, `larger`, `server`; `offers`, what each would make of a package
+  and the memory it needs, nothing merged; `merge_package`, one way made); `Decided::larger` and
+  `stitch::drawn_larger` (the phone's decisions at the frames' own scale); `stitch::Limits` and `Limits::EDITOR`;
+  `tonality_merge::own` (the server's own solve of a package, moved out of `tonality-dev`, with a longest side and
+  a memory it may not pass); the worker's job takes `way` and says the picture it `made`, and `POST
+  /v1/panorama/ways` says the offers and the memory free; `/api/panoramas/{id}/merge { way }`, each way's standing
+  and filed photo kept in the package's record (`renders`), `ways` in its answer, `capabilities.panoramas.ways`;
+  the page's "Panoramas here" (`Panoramas.svelte`); `tonality-dev pano-package --way`, `--larger`, `--max-edge`.
+- **Two faults found on the way, mended:** a file sent is remembered by its kind, name, size and second, and every
+  package's files have the same names and their frames the same size, so a second package copied to a computer with
+  the first was taken for it, "already here", and never sent (`push::filed_key` now counts a panorama's package
+  and folder); and a package was whole, and merging, once the files its record names had arrived, which
+  `merge.json` is not, so a merge could start before what the phone decided was here (the page now sends each
+  record last, and the phone is asked to: DEVICES.md, "The record goes last").
+- **The server's own seams** (the same day, after the owner's "if the server can do better, then by all means it
+  should"): its merge cut through something that moved where the phone's method cut around it. Its seams are now cut
+  around what moved too (`pano::Canvas::cut`, by the phone's cut, `stitch::seams::laid`, on the proxies the solve
+  holds), and a frame is kept out of the blend where it differs from the frame a place was given to, so that no
+  shade of what moved is left beside the seam; `Tonalité pano 2`; `--nearest` on `tonality-dev pano` and
+  `pano-package --own` draws as before, to compare. The same sizes and memory, 1 to 2 seconds more. The research
+  section, "The server's own seams", has the method, what was measured and what it does not do (things at several
+  distances where the camera moved; the column where a full turn's edges meet).
+- **Checked:** `cargo fmt`, clippy with warnings denied and the tests of `tonality-merge` (46), `tonality-worker` (28)
+  and `tonality-api` (every module on: 150, with the contract's examples and a stand-in worker through every state
+  of every way), `svelte-check`, `npm test`. Then for real, on the NVIDIA card: a dev server of this branch, the
+  17-frame and the 44-frame packages sent from the Send footage page in a browser, merged on arrival as the phone
+  decided, the larger and the server's own asked for from the page, the six photos filed and each opened in the
+  editor (the table in the research section).
+  After the seams: `tonality-merge`'s tests (48, with and without `editor`), and `dev/ci-checks`, all eleven steps,
+  on the software renderer (on the seams' commit, and again with the home server's cd97963 merged in); the three
+  packages merged with and without the cut
+  on the card and looked at where they differ, the 17-frame one also through `pano-package --way server`, the job's
+  own path (the same picture, every value).
+- **Seen once, not found:** `dev/ci-checks` on 8d463b2 (before the seams), on the software renderer: ten steps of
+  eleven passed, and `test-full` stopped with the worker's test binary crashing (SIGSEGV) while its video and
+  render tests ran, the panorama's three already passed. The same binary then passed six times of six, the worker's
+  tests three times of three, and the step itself three times since.
+- **Not checked:** the page in a browser since the seams (one sentence of it changed, and a way's step can now read
+  `Cutting seams`); the page's smoke test has no panorama in it (`push-smoke.mjs`); a merge refused for
+  memory on a machine that is really short (the refusal is tested with a stand-in, and by its arithmetic); the
+  phone's side, which does not send a package yet.
+- **Waiting on the owner:** (1) **Full size**: answered ("Yes", 2026-12-23) and done on the branch `full-size`
+  ("Pictures larger than a texture", above). (2) **Which picture is the better one**,
+  by eye. This server's own merge cut through something that moved in the 17-frame package where the phone's method
+  cut around it; that is mended (`Tonalité pano 2`: its seams are cut around what moved, by the phone's cut, and a
+  frame is kept out of the blend where it differs; the research section, "The server's own seams"). What is left
+  is a choice of look on the three files a package gives: the server's blend across its seams against the phone's
+  seams softened over a cell, and whether the phone's method should take that blend. Where the camera moved
+  between frames, the server's own merge can still step at a seam between something near and something far: it
+  has neither the phone's place for where the camera stood nor its warps.
+
+## A phone's panorama, carried on here (2026-12-22), branch `panorama-package`
+
+The owner's request to Tonalité for iPhone that day: a panorama taken as bursts of the sensor's frames with the
+phone's motion, "packaged with the images so that a server can take the package and carry on the development process
+if a user so chooses" (tonalite-ios pull request 15, its `docs/PANORAMA.md`). This is the server's side: reading the
+package and merging it, as a developer's tool like every merge here (MODULES.md). The research and what was measured
+are in [research/multi-frame-and-denoise.md](research/multi-frame-and-denoise.md), "A burst on the mosaic" and "A
+phone's panorama".
+
+- **Built, in `tonality-merge`:** `package` (the record `panorama.json`, versions 1 and 2, and `motion.csv`: where
+  the camera looked at any time); `burst` (several of the sensor's frames into one mosaic of sixteen times the
+  levels: the phone's merge, written again from the same papers); `pano::Priors` and `solve_primed` (matches looked
+  for where the phone puts the frames over each other; a frame that matches nothing stands where the phone said;
+  the others held loosely to it; the horizon level by its gravity); `linalg::rotation_vector`. `pano::solve` is
+  `solve_primed` with nothing said, and solves as before.
+- **Added after the owner's real packages went through it (the same day):** `places` (two frames that hold no
+  corner are matched by their places, corners and edges, each match weighed in the adjustment by how surely it is
+  known each way: `pano::Known`; the phone's own matcher, written again for the proxies) and `pano::faced` (a view
+  straight down or up is laid out facing it, not as a ring around the pole). Only where the device spoke: `pano`
+  and `hdri` on a camera's frames match as before.
+- **Built, in `tonality-dev`:** `pano-package <out.dng> <folder> [--bursts] [--no-motion]` and the options `pano`
+  has. `pano` and it share their second half (`stitch`).
+- **Changed for every stitch:** a frame's size is now the demosaic's, not the file's: a Bayer mosaic that does not
+  start on red loses a row and a column to the ingest, and `pano` refused such a camera ("demosaiced to 958×718,
+  expected (960, 720)"). And a frame's outermost two pixels are left out (`pano::EDGE`): a row of them showed as a
+  line inside the panorama.
+- **Checked here:** the crate's 31 tests on the host (`cargo test -p tonality-merge --release`), which read the
+  phone's examples in `contract/phone/`; in the dev container, on the software renderer: `cargo fmt`, Clippy with
+  warnings denied and the workspace's tests, core (530) and full (727), `npm test` (183); `pano-package` on a
+  package written by the phone's engine, three ways (as packaged, `--bursts`, `--no-motion`) on the software
+  renderer and once on the NVIDIA card, and `pano` on the same five frames (a BGGR mosaic, which it refused
+  before). The server's burst merge and the phone's differ by 1 level of 65,520 at most on those frames.
+- **Checked after the additions:** the crate's 35 tests, `cargo fmt`, Clippy with warnings denied (core and full)
+  and `npm test` (183) in the dev container; `pano-package` again on the phone's engine's package, three ways,
+  with the same pairs and numbers as before; and on six real packages from a phone (version 1, from the app's
+  panorama code before this one; read where they are, nothing of them in the repository), before and after:
+  the table in research/multi-frame-and-denoise.md, "On real packages". In short: three captures straight down
+  are one frame's size where they were a sphere's full turn; a 17-frame capture that joined 3 pairs and came out
+  broken joins 15 and comes out whole, with steps of a few tens of pixels left where something nearer than the rest crosses
+  a seam and a thing that moved shown twice; the 10- and 44-frame captures, which were fine, join more pairs and
+  their corners' matches meet as before. `npm test` was failing on this branch before this: `contract/phone/panorama-motion.csv`
+  has no line saying who wrote it and is the phone's to write; it is exempt now, with `SOURCE` beside it.
+- **Not checked:** a package with bursts and a motion file from a real phone (the phone's new capture has not run
+  on one; the real packages are the earlier code's); the workspace's other tests after the additions (only the
+  merge crate changed, and `tonality-dev`'s printing);
+  `pano` on the D3 panorama again after the two changes above (the fixture is not on this machine); `cargo deny`
+  (no new crate: `serde` and `serde_json` were in the tree); the generated TypeScript's drift check (no type it
+  exports was touched).
+- **Known, not fixed:** with the places in, the solved focal length moved from 1.1 % and 0.2 % under the phone's
+  to 2.6 % and 2.8 % under on the two captures that were fine, and nothing here says which is right; no seams
+  around what moved, no per-frame warp, no place for where the camera stood (the phone's merge has all three);
+  `tonality-dev linear-dng` stopped on the 44-frame result (17,912 px wide) where the 12,632 px one developed:
+  not looked into (the merge's own `--png` wrote it).
+- **Waiting on the owner:** where a package goes when it is pushed. Today `push::classify` files a panorama folder's
+  DNGs as loose photos and does not send `panorama.json` or `motion.csv` (PEER.md, S-36). Keeping the folder whole
+  (as a take's folder is) needs a place for it and a decision on whether the server merges it by itself.
+- **For the phone:** PEER.md, S-36 and S-37.
+
 ## The everyday gate, `./dev/check` (2026-12-22), branch `helper/everyday-check`
 
 The owner asked to "streamline the test suite, CI runner, crawler, regression testing, so that it takes less time for
@@ -50,6 +348,7 @@ phone's repository already has the rule "an everyday change runs the tests of wh
 - **For the owner:** the release check's other stages (parity, install, add-ons, smoke, crawl, stress) are untouched;
   they run before a release as before. Nothing in CI ran: the workflow runs on tags and by hand only.
 
+## Clarity calibrated to the common range (2026-12-21), branch `helper/clarity`, merged and deployed
 
 The owner's decision on Clarity's strength (it was waiting on them, "Waiting on the owner" below): "The aim of the
 project is to offer choices for all different users, I think that it's fine to let people go beyond what I would
@@ -98,12 +397,12 @@ on an older base, is merged here with its history (DESIGN.md §5, "The camera's 
   0.75. The develop shaders, phone against server, 763 colours × 31 edits: within 0.07, but Highlights below zero.
 - **Waiting on the owner:**
   1. The golden renders: all twelve photo cases are on the two ProRAWs and start as never-edited photos, so they now
-     render with the map. Their baselines are for the owner to look at and bless.
-  2. A mosaic DNG's own `BaselineExposure` (also under "The DNG decode checked", below). How other decoders treat the
+     render with the map. Their baselines are for the owner to look at and bless (a contact sheet, 2026-12-22).
+  2. **Decided 2026-12-22: stays ignored.** A mosaic DNG's own `BaselineExposure` (also under "The DNG decode checked", below). How other decoders treat the
      tag, from their documentation only (no code read): Adobe's converters apply it, as the specification intends;
      LibRaw parses it and leaves applying it to the program using it; darktable's "compensate camera exposure"
      corrects the Exif exposure bias and documents no use of it; RawTherapee's documentation says nothing of it.
-  3. The camera's sky matte. An iPhone's ProRAW carries Apple's semantic sky matte (SubIFD 1, 8-bit, a third of the
+  3. **Decided 2026-12-22: the server keeps its model's sky.** The camera's sky matte. An iPhone's ProRAW carries Apple's semantic sky matte (SubIFD 1, 8-bit, a third of the
      photo's size each way). Decided (2026-12-08): Apple's matte for an iPhone's photos, feathered by a colour guided
      filter (He, Sun and Tang), no steepening; built on the phone (tonalite-ios 41fa66b, `SkyMatte`). Not built here:
      this repository's sky mask is unchanged.
@@ -1098,12 +1397,12 @@ Colour and tone are decided by eye. Newer questions are in the dated sections ab
    removed and the ingest's fill gives a clip the colour of its bright rim plus source light. DESIGN.md §7
    "Clipped highlights keep their colour", with what it cannot do. Sheet sent to the owner:
    `testdata/cache/highlights-before-after.jpg` (before | after, at rest and at Highlights −100, six frames).
-   Still the owner's to confirm by eye. Two other fills are kept for comparison, `testdata/cache/fills/`:
+   **Accepted by the owner.** Two other fills are kept for comparison, `testdata/cache/fills/`:
    `common.fill8.wgsl` (near-clip measurements faded: yellow-green ring on `survey_5285.NEF`) and
    `common.fill9.wgsl` (no cap on the surrounding colour's share: a sky stays one saturated blue up to the sun).
 3. **The clip-level fix** (commit 3d0edf5) changes how `survey_5285.NEF` renders: its blown sun is no longer
    magenta. Not answered yet. It is a bug fix (a channel saturating below the others went undetected), but it moves pixels on
-   any body that saturates per channel; say if it should sit behind a switch instead.
+   any body that saturates per channel. **Decided 2026-12-22: on for every edit, no switch.**
 
 ## Findings worth keeping
 
@@ -1270,12 +1569,22 @@ stand-ins inside `tonality-dev parity fixtures`, so they need no files.
 
 ## Next, in order
 
-1. The owner's answers above, then build the chosen highlight remedy.
-2. Tiled full-resolution develop (PORTABILITY.md, step 1) — it is also what the browser-alone export needs.
-3. Pipeline cache and a device-sized proxy (PORTABILITY.md, steps 2–3).
-4. macOS and Windows binaries (`.github/workflows/binary.yml` builds Linux only).
-5. The browser-alone local backend (SERVERLESS.md, "Suggested order").
-6. Ratings, flags and keywords in the XMP, and a filtering grid (ROADMAP.md, 8).
+1. The owner's decisions of 2026-12-22, in this order (the owner, 2026-12-23):
+   - clamp an edit's values to their sliders' ranges when saved, as `gain_db` is;
+   - `MALLOC_ARENA_MAX=2` in the installer (glibc's arenas make the server's memory creep; it isn't a leak);
+   - Upright in the no-WebGPU editor, the server finding the lines;
+   - one session for both sides of before/after on a ProRAW in the no-WebGPU editor;
+   - the Send footage command-line tool (the device push routes, written and not mounted; the card picked by number;
+     `--dry-run`);
+   - bugs: "Most enlargement" on a clip page resets on reload; hidden help links are reachable by keyboard; a
+     `geometry.rotate` of 90 is taken silently;
+   - the icon's H raised toward 1.98 (`docs/icon/munsell_solid.py`; colour kept within 1/255).
+2. Pull requests #58 to #60 (another session's), reviewed before any merge.
+3. Tiled full-resolution develop (PORTABILITY.md, step 1) — it is also what the browser-alone export needs.
+4. Pipeline cache and a device-sized proxy (PORTABILITY.md, steps 2–3).
+5. macOS and Windows binaries (`.github/workflows/binary.yml` builds Linux only).
+6. The browser-alone local backend (SERVERLESS.md, "Suggested order").
+7. Ratings, flags and keywords in the XMP, and a filtering grid (ROADMAP.md, 8).
 
 ## Documents
 
@@ -1291,6 +1600,7 @@ stand-ins inside `tonality-dev parity fixtures`, so they need no files.
 | STOCKS.md | From a film datasheet to a stock file |
 | ASSESSMENT.md | Tonalité against Lightroom, feature by feature and by method |
 | ROADMAP.md | The longer view |
+| CI.md | Where the checks run: dev/ci-checks, the owner's Beelink, GitHub's CI kept off |
 | PORTABILITY.md | Rendering without NVIDIA: measured, done, and left to do |
 | SERVERLESS.md | The single file, and the design for the browser alone |
 | INTEGRATION-PLAN.md, -2, -3; UX-PLAN.md, UX-REVIEW.md | Finished plans and the review behind the UX plan, kept as records |

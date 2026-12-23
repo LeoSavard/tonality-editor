@@ -1,0 +1,7 @@
+# Core Motion's device motion (reference frame xArbitraryZVertical); t: seconds on the host clock, the frames' clock
+t,qw,qx,qy,qz,roll,pitch,yaw,rot_x,rot_y,rot_z,grav_x,grav_y,grav_z,acc_x,acc_y,acc_z
+1000.000000,-0.5,-0.5,0.5,0.5,0,0,0,0,0,0,0,-1,0,0,0,0
+1000.250000,-0.5,-0.5,0.5,0.5,0,0,0,0,0,0,0,-1,0,0,0,0
+1000.500000,-0.5,-0.5,0.5,0.5,0,0,0,0,0,0,0,-1,0,0,0,0
+1000.750000,-0.5,-0.5,0.5,0.5,0,0,0,0,0,0,0,-1,0,0,0,0
+1001.000000,-0.5,-0.5,0.5,0.5,0,0,0,0,0,0,0,-1,0,0,0,0

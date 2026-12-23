@@ -1,5 +1,5 @@
 {
-	"hash": "46c0befd0a9802ed",
+	"hash": "1dd349cd1ba2e4ba",
 	"app": {
 		"name": "Tonalité",
 		"version": "0.1.2",
@@ -994,6 +994,12 @@
 				"masks"
 			],
 			"buildOnly": true
+		},
+		{
+			"name": "bit_field",
+			"version": "0.10.4",
+			"licence": "MIT OR Apache-2.0",
+			"url": "https://github.com/phil-opp/rust-bit-field"
 		},
 		{
 			"name": "bit-set",
@@ -2123,6 +2129,12 @@
 			]
 		},
 		{
+			"name": "exr",
+			"version": "1.74.3",
+			"licence": "BSD-3-Clause",
+			"url": "https://github.com/johannesvollmer/exrs"
+		},
+		{
 			"name": "fallible-iterator",
 			"version": "0.3.0",
 			"licence": "MIT/Apache-2.0",
@@ -2963,6 +2975,12 @@
 			]
 		},
 		{
+			"name": "lebe",
+			"version": "0.5.3",
+			"licence": "BSD-3-Clause",
+			"url": "https://github.com/johannesvollmer/lebe"
+		},
+		{
 			"name": "libc",
 			"version": "0.2.189",
 			"licence": "MIT OR Apache-2.0",
@@ -3137,6 +3155,19 @@
 			"version": "1.2.3",
 			"licence": "MIT",
 			"url": "https://github.com/tokio-rs/mio"
+		},
+		{
+			"name": "multiversion",
+			"version": "0.8.1",
+			"licence": "MIT OR Apache-2.0",
+			"url": "https://github.com/calebzulawski/multiversion"
+		},
+		{
+			"name": "multiversion-macros",
+			"version": "0.8.1",
+			"licence": "MIT OR Apache-2.0",
+			"url": "https://github.com/calebzulawski/multiversion",
+			"buildOnly": true
 		},
 		{
 			"name": "mutants",
@@ -4344,6 +4375,12 @@
 			]
 		},
 		{
+			"name": "target-features",
+			"version": "0.1.6",
+			"licence": "MIT OR Apache-2.0",
+			"url": "https://github.com/calebzulawski/target-features"
+		},
+		{
 			"name": "tempfile",
 			"version": "3.27.0",
 			"licence": "MIT OR Apache-2.0",
@@ -5191,6 +5228,12 @@
 			"version": "0.5.3",
 			"licence": "MIT OR Apache-2.0 OR Zlib",
 			"url": "https://github.com/etemesi254/zune-image"
+		},
+		{
+			"name": "zune-inflate",
+			"version": "0.2.54",
+			"licence": "MIT OR Apache-2.0 OR Zlib",
+			"url": "https://github.com/etemesi254/zune-image/tree/main/zune-inflate"
 		},
 		{
 			"name": "zune-jpeg",

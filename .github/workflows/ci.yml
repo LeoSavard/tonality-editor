@@ -93,15 +93,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: actions/setup-node@v7
         with: { node-version: 24 }
-      # Playwright's Chromium (about 170 MB) is downloaded on every run otherwise; kept between runs by the version
-      # package-lock.json pins, so a new Playwright fetches its own browser and nothing else does. The install below
-      # stays: a no-op for the browser when the cache hits, and it still installs the system packages.
-      - id: playwright
-        run: echo "version=$(node -p "require('./web/package-lock.json').packages['node_modules/playwright'].version")" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
       - run: rustup target add wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
       # LibRaw builds against zlib and libjpeg; exiftool is shelled out to when copying export metadata.

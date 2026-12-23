@@ -10,6 +10,8 @@
 //!   (`[devices] videos_template`), under their own names;
 //! - **the phone's takes** (a folder with a `mosaic.json`, its `ref/` and every other file of it) as the phone's own
 //!   take uploads file them (`footage::place`);
+//! - **the phone's panoramas** (a folder with a `panorama.json`: its package, every file of it) whole into this
+//!   server's own storage, outside what Immich scans (`panoramas`), merged there into one DNG filed as a photo;
 //! - **the phone's films and pictures** (its library's `Videos/` and `Pictures/`) as the phone's imports are, in the
 //!   day's `imported` folder, or in the person's Immich where footage goes there; its `Exports/` as a camera's clips,
 //!   offered unticked.
@@ -71,7 +73,6 @@ fn photo_limit(root: &crate::config::Root) -> usize {
     if root.intake { root.intake_limit } else { 0 }
 }
 
-#[cfg(feature = "intake")]
 /// Bytes free on the disk `path` is on, or would be on once made: its nearest folder that exists is asked.
 fn free_near(path: &FsPath) -> u64 {
     path.ancestors()
@@ -128,6 +129,8 @@ pub enum Kind {
     Export,
     /// A file of one of the phone's takes.
     Take,
+    /// A file of one of the phone's panoramas: its package, a folder holding `panorama.json` (`panoramas`).
+    Panorama,
     /// A photo's `.xmp`, a clip's `.XML`: it goes where its photo or clip goes.
     Sidecar,
     /// Not something this server reads: never sent.
@@ -162,6 +165,8 @@ pub enum To {
     Videos,
     /// The person's Immich, where footage goes there (`immich_footage`).
     Immich,
+    /// This server's own storage for panoramas' packages, `<state_dir>/panoramas` (`panoramas`).
+    Panoramas,
 }
 
 /// One file of a plan, as answered, and as kept for its upload.
@@ -191,6 +196,12 @@ pub struct Planned {
     /// For a take's file: the folder it is in inside the take (`ref`), empty for the take's own.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub within: String,
+    /// For a panorama's file: its package, as the phone names its folder (`pano-…`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub package: Option<String>,
+    /// For a panorama's file: whether its package is merged as soon as it is whole, or when asked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merge: Option<crate::panoramas::Merge>,
     /// For a sidecar: the path of the photo or clip it goes with.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub of: Option<String>,
@@ -221,6 +232,8 @@ impl Planned {
             to: None,
             dest: None,
             take: None,
+            package: None,
+            merge: None,
             within: String::new(),
             of: None,
             imported: false,
@@ -291,7 +304,12 @@ fn day_of(l: &Listed) -> String {
 
 /// The day a run began, from the phone's name for it: `run-20261212-114726-…`.
 fn run_day(run: &str) -> Option<String> {
-    let digits = run.strip_prefix("run-")?.get(..8)?;
+    named_day(run, "run-")
+}
+
+/// The day in a name the phone gives: `<prefix>20261212…`.
+fn named_day(name: &str, prefix: &str) -> Option<String> {
+    let digits = name.strip_prefix(prefix)?.get(..8)?;
     let day = format!("{}-{}-{}", &digits[..4], &digits[4..6], &digits[6..]);
     footage::day_ok(&day).then_some(day)
 }
@@ -330,16 +348,24 @@ pub fn classify(list: &[Listed]) -> Vec<Planned> {
         .filter(|s| s.last() == Some(&"mosaic.json"))
         .map(|s| s[..s.len() - 1].to_vec())
         .collect();
-    let mosaic_day = |take: &[&str]| -> Option<String> {
+    // The phone's panoramas: every folder holding a `panorama.json`.
+    let packages: Vec<Vec<&str>> = split
+        .iter()
+        .flatten()
+        .filter(|s| s.last() == Some(&tonality_merge::package::FILE))
+        .map(|s| s[..s.len() - 1].to_vec())
+        .collect();
+    let record_day = |folder: &[&str], record: &str| -> Option<String> {
         list.iter()
             .zip(&split)
             .find(|(_, s)| {
                 s.as_ref()
-                    .is_some_and(|s| s.len() == take.len() + 1 && s[..take.len()] == *take)
-                    && s.as_ref().and_then(|s| s.last().copied()) == Some("mosaic.json")
+                    .is_some_and(|s| s.len() == folder.len() + 1 && s[..folder.len()] == *folder)
+                    && s.as_ref().and_then(|s| s.last().copied()) == Some(record)
             })
             .map(|(l, _)| day_of(l))
     };
+    let mosaic_day = |take: &[&str]| record_day(take, "mosaic.json");
     // The files in each folder, by their names in lower case, for a sidecar to find its photo or clip.
     let mut by_dir: HashMap<String, Vec<(String, usize)>> = HashMap::new();
     for (i, s) in split.iter().enumerate() {
@@ -371,12 +397,51 @@ pub fn classify(list: &[Listed]) -> Vec<Planned> {
             );
             continue;
         }
-        // A take's file: the deepest take folder it is in. All of the take goes, whatever its files are.
-        if let Some(take) = takes
+        let inside = |f: &&Vec<&str>| dirs.len() >= f.len() && dirs[..f.len()] == f[..];
+        let take = takes.iter().filter(inside).max_by_key(|t| t.len());
+        // A panorama's file: the deepest package folder it is in (deeper than any take it is also in). All of the
+        // package goes, whatever its files are.
+        if let Some(package) = packages
             .iter()
-            .filter(|t| dirs.len() >= t.len() && dirs[..t.len()] == t[..])
-            .max_by_key(|t| t.len())
+            .filter(inside)
+            .max_by_key(|p| p.len())
+            .filter(|p| take.is_none_or(|t| p.len() >= t.len()))
         {
+            let name = package.last().copied().unwrap_or("");
+            let within = dirs[package.len()..].join("/");
+            let day = named_day(name, "pano-")
+                .or_else(|| record_day(package, tonality_merge::package::FILE))
+                .unwrap_or(day);
+            let mut p = Planned::new(l, Kind::Panorama, file.into(), day);
+            p.package = Some(name.to_string());
+            p.within = within;
+            if package.len() < 2 {
+                p.refused(
+                    "A panorama is sent with its own folder: choose the folder that holds it."
+                        .into(),
+                );
+            } else if !crate::panoramas::plain(name) {
+                p.refused(format!(
+                    "The panorama {name} has a folder name this server can't keep (letters, digits, '.', '_' and \
+                     '-')."
+                ));
+            } else if !footage::segment(file)
+                || !p
+                    .within
+                    .split('/')
+                    .filter(|w| !w.is_empty())
+                    .all(footage::segment)
+            {
+                p.refused(format!(
+                    "{} has a name this server can't keep in a panorama (letters, digits, '.', '_' and '-').",
+                    l.path
+                ));
+            }
+            out.push(p);
+            continue;
+        }
+        // A take's file: the deepest take folder it is in. All of the take goes, whatever its files are.
+        if let Some(take) = take {
             let name_of_take = take[take.len().saturating_sub(2)..].join("/");
             let within = dirs[take.len()..].join("/");
             let day = take
@@ -500,7 +565,7 @@ pub fn classify(list: &[Listed]) -> Vec<Planned> {
 
 /// `dir/name`, or the same name with `-1`, `-2` … before its extension where a file of another size has it: the
 /// path, and whether a file of that size is there already (the same file, as rsync took it).
-fn free_place(dir: &FsPath, name: &str, size: u64) -> (PathBuf, bool) {
+pub(crate) fn free_place(dir: &FsPath, name: &str, size: u64) -> (PathBuf, bool) {
     let (s, e) = name
         .rsplit_once('.')
         .map_or((name, String::new()), |(s, e)| (s, format!(".{e}")));
@@ -529,9 +594,16 @@ struct Filed {
 
 fn filed_key(p: &Planned) -> String {
     let file = p.path.rsplit(['/', '\\']).next().unwrap_or(&p.path);
+    // A panorama's files have the same names in every package (`panorama.json`, `motion.csv`, `001-main.dng`),
+    // often the same sizes and, copied to a computer together, the same second: its package, and the folder in it,
+    // are part of what the file is, or a second package's would be taken for the first's and never sent.
+    let of = match p.kind {
+        Kind::Panorama => format!("{}/{}\n", p.package.as_deref().unwrap_or(""), p.within),
+        _ => String::new(),
+    };
     hex::encode(
         &Sha256::digest(format!(
-            "{:?}\n{file}\n{}\n{}",
+            "{:?}\n{of}{file}\n{}\n{}",
             p.kind,
             p.size,
             p.modified / 1000
@@ -543,6 +615,7 @@ fn filed_key(p: &Planned) -> String {
 fn folder_of(app: &App, to: To) -> Option<PathBuf> {
     match to {
         To::Videos => footage::videos(app).map(FsPath::to_path_buf),
+        To::Panoramas => Some(crate::panoramas::root(app)),
         #[cfg(feature = "intake")]
         To::Photos => photo_root(app).map(|r| r.mount.clone()),
         _ => None,
@@ -572,7 +645,7 @@ async fn in_immich(app: &App) -> bool {
 
 /// The folder a photo is filed in for `day`, by the editing folder's storage template, and that folder's root.
 #[cfg(feature = "intake")]
-fn photo_dir(app: &App, day: &str) -> Result<(PathBuf, PathBuf), String> {
+pub(crate) fn photo_dir(app: &App, day: &str) -> Result<(PathBuf, PathBuf), String> {
     let Some(root) = photo_root(app) else {
         return Err(match &app.config.push.photos {
             Some(name) => format!(
@@ -610,7 +683,7 @@ fn video_dir(app: &App, p: &Planned, day: &str) -> Result<(PathBuf, PathBuf), St
     })
 }
 
-fn relative(path: &FsPath, root: &FsPath) -> String {
+pub(crate) fn relative(path: &FsPath, root: &FsPath) -> String {
     path.strip_prefix(root)
         .unwrap_or(path)
         .to_string_lossy()
@@ -669,6 +742,27 @@ pub async fn settle(app: &App, plan: &mut [Planned]) {
                     }
                 }
             },
+            Kind::Panorama => {
+                let root = crate::panoramas::root(app);
+                match crate::panoramas::place(
+                    app,
+                    p.package.as_deref().unwrap_or(""),
+                    &p.within,
+                    &p.name,
+                ) {
+                    None => Err("Its name can't be kept in a panorama here.".into()),
+                    Some(at) => match std::fs::metadata(&at) {
+                        Ok(m) if m.len() == p.size => {
+                            Ok((To::Panoramas, relative(&at, &root), true))
+                        }
+                        Ok(_) => Err(format!(
+                            "A different {} is already in this panorama here: it is never replaced.",
+                            p.name
+                        )),
+                        Err(_) => Ok((To::Panoramas, relative(&at, &root), false)),
+                    },
+                }
+            }
             _ => continue,
         };
         match at {
@@ -785,6 +879,7 @@ async fn room(app: &App, plan: &mut [Planned]) {
         ),
         None => (None, 0),
     };
+    let mut panorama_bytes = free_near(&crate::panoramas::root(app));
     let order: Vec<usize> = (0..plan.len())
         .filter(|&i| plan[i].ticked)
         .chain((0..plan.len()).filter(|&i| !plan[i].ticked))
@@ -842,6 +937,17 @@ async fn room(app: &App, plan: &mut [Planned]) {
                     }
                 }
             }
+            Some(To::Panoramas) => {
+                if p.size > panorama_bytes {
+                    p.refused(format!(
+                        "There isn't room for it in this server's storage: it needs {}, and its disk has {}.",
+                        footage::gb(p.size),
+                        footage::gb(panorama_bytes)
+                    ));
+                } else {
+                    panorama_bytes -= p.size;
+                }
+            }
             _ => {}
         }
     }
@@ -859,7 +965,7 @@ struct Kept {
 static PLANS: LazyLock<Mutex<HashMap<String, Kept>>> = LazyLock::new(Default::default);
 
 /// Whose uploads these are: the device's (the tool, by its token), else the signed-in person's in a browser.
-fn owner(device: &Option<Extension<Device>>) -> String {
+pub(crate) fn owner(device: &Option<Extension<Device>>) -> String {
     match device {
         Some(Extension(d)) => format!("device:{}", d.id),
         None => format!("web:{}", crate::person::id()),
@@ -867,12 +973,16 @@ fn owner(device: &Option<Extension<Device>>) -> String {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PlanBody {
     pub files: Vec<Listed>,
+    /// For the panoramas sent: merged as soon as each is whole (`arrival`, the default), or when asked (`later`).
+    #[serde(default)]
+    pub panorama_merge: crate::panoramas::Merge,
 }
 
-/// `POST /api/push/plan { files: [{ path, size, modified, day? }] }` — what each file is and where it would go:
-/// `{ plan, files: [Planned], counts, bytes, space, piece }`. `plan` names it for the uploads.
+/// `POST /api/push/plan { files: [{ path, size, modified, day? }], panoramaMerge? }` — what each file is and where
+/// it would go: `{ plan, files: [Planned], counts, bytes, space, piece }`. `plan` names it for the uploads.
 pub async fn plan(
     State(app): State<Arc<App>>,
     device: Option<Extension<Device>>,
@@ -886,12 +996,29 @@ pub async fn plan(
     }
     let mut files = classify(&body.files);
     settle(&app, &mut files).await;
+    let who = owner(&device);
+    let person = crate::person::id();
+    for p in files.iter_mut().filter(|p| p.kind == Kind::Panorama) {
+        p.merge = Some(body.panorama_merge);
+        if matches!(p.state, Standing::Send | Standing::Here)
+            && let Some(pkg) = &p.package
+            && !crate::panoramas::belongs(&app, pkg, &who, &person).await
+        {
+            p.refused("A panorama of that name sent by someone else is here already.".into());
+        }
+    }
+    crate::panoramas::announce(&app, &files).await;
     let count = |k: &[Kind]| {
         files
             .iter()
             .filter(|p| p.state == Standing::Send && k.contains(&p.kind))
             .count()
     };
+    let panoramas: std::collections::BTreeSet<&str> = files
+        .iter()
+        .filter(|p| p.kind == Kind::Panorama && p.state == Standing::Send)
+        .filter_map(|p| p.package.as_deref())
+        .collect();
     let takes: std::collections::BTreeSet<(&str, &str)> = files
         .iter()
         .filter(|p| p.kind == Kind::Take && p.state == Standing::Send)
@@ -904,6 +1031,7 @@ pub async fn plan(
         "pictures": count(&[Kind::Picture]),
         "exports": count(&[Kind::Export]),
         "takes": takes.len(),
+        "panoramas": panoramas.len(),
         "sidecars": count(&[Kind::Sidecar]),
         "here": state(Standing::Here),
         "refused": state(Standing::Refused),
@@ -922,7 +1050,7 @@ pub async fn plan(
         id,
         Kept {
             at: Instant::now(),
-            owner: owner(&device),
+            owner: who,
             files,
         },
     );
@@ -954,6 +1082,7 @@ impl Upload {
         let dir = match self.file.to? {
             To::Photos => staging(app)?,
             To::Videos | To::Immich => folder_of(app, To::Videos)?.join(INCOMING),
+            To::Panoramas => crate::panoramas::root(app).join(crate::panoramas::INCOMING),
         };
         Some(dir.join(format!("{}{PART}", self.id)))
     }
@@ -1000,6 +1129,10 @@ pub struct NewUpload {
     /// The whole file's SHA-256, in hex: checked before it is filed where given.
     #[serde(default)]
     pub sha256: Option<String>,
+    /// For a panorama's file: when its package is merged, in place of the plan's choice (`panoramaMerge`). The
+    /// package keeps the choice its first file arrived with.
+    #[serde(default)]
+    pub panorama_merge: Option<crate::panoramas::Merge>,
 }
 
 /// Partial files no upload names any more, removed, and records older than `[devices] keep_days`.
@@ -1009,6 +1142,7 @@ async fn sweep(app: &App) {
     let dirs = [
         folder_of(app, To::Videos).map(|v| v.join(INCOMING)),
         staging(app),
+        Some(crate::panoramas::root(app).join(crate::panoramas::INCOMING)),
     ];
     for dir in dirs.into_iter().flatten() {
         let Ok(entries) = std::fs::read_dir(&dir) else {
@@ -1026,7 +1160,7 @@ async fn sweep(app: &App) {
     }
 }
 
-/// `POST /api/push/uploads { plan, path, sha256? }` — a file of a plan about to be sent: `{ id, offset, size, done,
+/// `POST /api/push/uploads { plan, path, sha256?, panoramaMerge? }` — a file of a plan about to be sent: `{ id, offset, size, done,
 /// piece }`, `201` new, `200` resumed (where it stands) or already here (`done`, `here`, `to`, `path`). A file the plan
 /// doesn't send is refused with its reason; one there is no room for now, `507`.
 pub async fn start(
@@ -1043,9 +1177,14 @@ pub async fn start(
                 "That plan is no longer here: make it again.",
             );
         };
-        let Some(file) = kept.files.iter().find(|p| p.path == n.path).cloned() else {
+        let Some(mut file) = kept.files.iter().find(|p| p.path == n.path).cloned() else {
             return refuse(StatusCode::NOT_FOUND, "That file isn't in the plan.");
         };
+        if file.kind == Kind::Panorama
+            && let Some(m) = n.panorama_merge
+        {
+            file.merge = Some(m);
+        }
         let companion = file
             .of
             .as_ref()
@@ -1139,7 +1278,7 @@ pub async fn start(
                 "The upload could not be recorded.",
             );
         }
-        if upload.file.to != Some(To::Photos) {
+        if matches!(upload.file.to, Some(To::Videos | To::Immich)) {
             footage::OPEN
                 .lock()
                 .unwrap()
@@ -1220,6 +1359,17 @@ async fn no_room(app: &App, u: &Upload, needed: u64) -> Option<String> {
         }
         #[cfg(not(feature = "intake"))]
         To::Photos => None,
+        To::Panoramas => {
+            let free = free_near(&crate::panoramas::root(app));
+            (needed > free).then(|| {
+                format!(
+                    "There isn't room for {} in this server's storage: it needs {}, and its disk has {}.",
+                    p.name,
+                    footage::gb(needed),
+                    footage::gb(free)
+                )
+            })
+        }
     }
 }
 
@@ -1422,7 +1572,7 @@ async fn file_it(
     }
     // A photo's or a clip's own date, where it says one; a take's is its run's.
     let day = match p.kind {
-        Kind::Take | Kind::Sidecar => p.day.clone(),
+        Kind::Take | Kind::Sidecar | Kind::Panorama => p.day.clone(),
         _ => taken_day(part).await.unwrap_or_else(|| p.day.clone()),
     };
     let (to, at, root) = match p.kind {
@@ -1470,6 +1620,35 @@ async fn file_it(
                 ));
             }
             (To::Videos, at, videos.to_path_buf())
+        }
+        Kind::Panorama => {
+            let package = p.package.as_deref().unwrap_or("");
+            let root = crate::panoramas::root(app);
+            let at =
+                crate::panoramas::place(app, package, &p.within, &p.name).ok_or_else(|| {
+                    no(
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        "Its name can't be kept in a panorama here.",
+                    )
+                })?;
+            if !crate::panoramas::belongs(app, package, &u.owner, &crate::person::id()).await {
+                return Err(no(
+                    StatusCode::CONFLICT,
+                    "A panorama of that name sent by someone else is here already.",
+                ));
+            }
+            if let Ok(m) = std::fs::metadata(&at)
+                && m.len() != p.size
+            {
+                return Err(no(
+                    StatusCode::CONFLICT,
+                    &format!(
+                        "A different {} is already in this panorama here: it is never replaced.",
+                        p.name
+                    ),
+                ));
+            }
+            (To::Panoramas, at, root)
         }
         _ => {
             let (dir, videos) =
@@ -1538,7 +1717,9 @@ async fn file_it(
             // Filed meanwhile (another page, another day's date): the same name and size, so the same file.
             let rel = relative(&at, &root);
             record(app, p, to, &rel).await;
-            return Ok(json!({ "to": to, "path": rel, "here": true }));
+            let mut out = json!({ "to": to, "path": rel, "here": true });
+            panorama_arrived(app, u, &mut out).await;
+            return Ok(out);
         }
         if let Some(why) = no_room_left(app, p) {
             return Err(no(StatusCode::INSUFFICIENT_STORAGE, &why));
@@ -1569,6 +1750,7 @@ async fn file_it(
     }
     record(app, p, to, &rel).await;
     let mut out = json!({ "to": to, "path": rel });
+    panorama_arrived(app, u, &mut out).await;
     if to == To::Videos {
         let videos = root.clone();
         if p.phone() {
@@ -1600,6 +1782,27 @@ async fn file_it(
     }
     tracing::info!("push: {} filed at {rel} ({} bytes)", p.path, p.size);
     Ok(out)
+}
+
+/// A panorama's file filed: its package told (`panoramas::arrived`), and where the package stands answered as
+/// `panorama`.
+async fn panorama_arrived(app: &Arc<App>, u: &Upload, out: &mut serde_json::Value) {
+    let p = &u.file;
+    if p.kind != Kind::Panorama {
+        return;
+    }
+    let Some(package) = &p.package else {
+        return;
+    };
+    let from = crate::panoramas::Sender {
+        owner: u.owner.clone(),
+        person: crate::person::id(),
+        merge: p.merge.unwrap_or_default(),
+        day: p.day.clone(),
+    };
+    if let Some(v) = crate::panoramas::arrived(app, package, &from).await {
+        out["panorama"] = v;
+    }
 }
 
 /// The editing folder's limit, met at the last moment (another page may have filled it meanwhile).

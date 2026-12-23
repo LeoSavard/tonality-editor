@@ -75,13 +75,371 @@ which every open stitcher descends from:
 5. **Exposure:** in linear raw a constant gain per frame is exact, so compensation is a solved scalar per
    frame, far better behaved than the gamma-domain version.
 6. **Seams** (graph cut, or a cheaper dynamic-programming seam) to route around moving things, then
-   **multi-band blending** (Burt & Adelson) on the shared pyramid.
+   **multi-band blending** (Burt & Adelson) on the shared pyramid. Built in two steps: first each direction from
+   the frame whose axis is nearest, blended ("Tonalité pano 1"); since 2026-12-23 the seams are cut first where
+   the frames agree ("Tonalité pano 2": "The server's own seams", under "Three ways" below).
 7. **Output:** the linear float DNG, with an optional crop to the largest rectangle.
 
 Licences: OpenCV's `stitching` module is Apache-2.0 and an allowed reference (but a heavy C++ dependency, and
 this server's CPU has no AVX2); Hugin and Enblend/Enfuse are GPL — excluded. The one Rust stitcher found
 (`ilia3101/Panorama`) carries an "Anti-Capitalist Software Licence" — not permissive, excluded. Building it
 here is the plan; the GPU does detection, warping and blending, the CPU only the small solvers.
+
+## A burst on the mosaic
+
+*Built 2026-12-22 (`tonality_merge::burst`), for the owner's request of that day to Tonalité for iPhone: a panorama
+whose every direction is several of the sensor's frames merged, "without reusing the proraw apple files since they
+already include tone curves that are detrimental to the blending of the frames".*
+
+Several frames of one exposure, taken a thirtieth of a second apart, hold more light than one: where nothing moved,
+their mean has one frame's noise over the square root of their number. The merge is done **on the mosaic**, before
+any demosaic, white balance or tone curve, so its result is a frame like any other, with finer levels: it is
+developed exactly as a single frame is, and frames merged this way blend with each other as single frames do. A
+ProRAW is the opposite case: already demosaiced, fused and locally toned by the phone, so two of them disagree where
+they overlap.
+
+- **Alignment** is HDR+'s (Hasinoff et al., SIGGRAPH Asia 2016, §4, read with Monod, Delon and Veit's analysis, IPOL
+  2021): the sharpest frame is the reference; the others are aligned to it tile by tile, coarse to fine, on a grey
+  picture of half the mosaic's size, so a tile moves by whole 2 × 2 blocks and every sensel stays on its own colour.
+  Nothing is resampled.
+- **The merge** is Wronski et al.'s robustness weight (SIGGRAPH 2019, §5.2) in place of HDR+'s Wiener filter: a
+  frame counts at a place by how far it is from the reference there against what the sensor's noise alone would
+  give. What moved between frames is taken from the reference alone.
+- **The noise** is a · x + b at level x above black, as a DNG's `NoiseProfile` writes it; when the frames state none
+  it is measured from the burst itself.
+- **The result** is a mosaic of up to sixteen times the sensor's levels (a 12-bit sensor's frames fill 16 bits), its
+  black and white scaled the same.
+
+It is the same merge as the phone's (`BurstMerge.swift` in tonalite-ios: the same steps and constants), written
+twice from the same papers so that either side can make a direction from its frames. **Measured, 2026-12-22:** on
+five bursts of four frames written by the phone's engine (a made-up scene, the sensor's noise added, the hand a
+block off between frames), the two merges differ by 1 level of 65,520 at most, 0.00 on average.
+
+## A phone's panorama
+
+*Built 2026-12-22 (`tonality_merge::package`, `pano::Priors`, `tonality-dev pano-package`). Tonalité for iPhone's
+side is its `docs/PANORAMA.md`; what the two share is in `contract/phone/panorama.json` and `panorama-motion.csv`.*
+
+Tonalité for iPhone takes a panorama as a **package**: a folder with a mosaic DNG for each direction (a burst merged
+as above, or one frame), the burst's own frames when the person asked to keep them, the phone's motion over the
+capture (`motion.csv`, Core Motion's device motion as it came, a hundred samples a second), and `panorama.json`:
+where each frame looked, with which lens, how it was exposed and focused, what the survey before the capture
+planned and what the guide asked for. Exposure, focus and white balance are held for the whole capture. The phone
+merges it itself; the package is so that a server can carry on from the sensor's frames instead.
+
+What the server does with one (`tonality-dev pano-package <out.dng> <folder>`; a developer's tool, as every merge
+here still is):
+
+1. **Reads the record and the motion** (`package`): version 1 or 2; a file the record names that is not a plain
+   name of its folder is refused. The motion's attitude is read whichever way round takes the world's down to where
+   the phone measured gravity, and gives the camera's rotation at any time, between samples along the shortest turn.
+2. **Each direction's frame** is its DNG, or with `--bursts` the sensor's own frames merged here (`burst`), on the
+   reference the phone chose and with the noise it measured, and compared with the phone's own merge.
+3. **Solves with what the phone said** (`pano::solve_primed`), six ways:
+   - **Matches are looked for where the phone puts the frames over each other.** Two frames it puts apart are not
+     compared. For two it puts together, each feature is looked for near where its rotations and lens put it in the
+     other frame; the pairs that agree vote for how far off the phone was; the homography of those that agree with
+     the vote is fitted, and the matches are those near it. Things that repeat (tiles, windows) match each other
+     blind as well as they match themselves, and the ratio test then drops them all; near where the phone says, a
+     thing matches only itself. Blind matching is still tried when this finds nothing.
+   - **Two frames that hold no corner are matched by their places** (`places`, the phone's own matcher written
+     again for the proxies: its `docs/PANORAMA.md`, "Matches"). A room has more edges than corners, and a blurred
+     proxy of it holds none: a place is, in each cell of a grid, a corner where the cell has one (Shi and Tomasi)
+     and an edge where it has only that. Each is looked for near where the phone says it is, by the correlation of
+     a 13-pixel patch drawn as the other frame would see it, on a picture four times smaller first, to a fraction
+     of a pixel; and four times as far (64 pixels of the proxy) from a picture four times smaller again, the
+     farther place taken only when its surroundings are clearly more alike. The patch's own gradients say how
+     surely it is known each way (a corner both ways, an edge across itself only), and the adjustment weighs each
+     match so: an edge pulls the frames together across itself and says nothing of where along. Of a pair's
+     places, those are kept that tell one story of how far off the phone was (one shift, and a little that grows
+     across the frame); a thing matched to its like nearby, one that moved, or one much nearer than the rest when
+     the camera moved, tells another. A frame joined this way starts from the phone's turn, not from Horn's
+     method, which would take an edge's match for a place.
+   - **A frame that matches nothing stands where the phone said**, carried by the frame taken before it (a
+     gyroscope drifts slowly, so what it says of two frames a few seconds apart is worth more than what it says of
+     the whole) rather than being left out: a bare wall, a ceiling, the sky.
+   - **The others are held loosely to the phone's word**: a degree for a frame, three tenths between two taken one
+     after the other, two parts in a hundred for the focal length, each weighed against a match one pixel of the
+     full frame off, as the phone's own adjustment weighs them. Hundreds of matches a frame outweigh that, except
+     along what a row of frames leaves nearly open (a longer focal length with smaller turns fits the overlaps
+     almost as well), where the phone's word decides.
+   - **The horizon is level by the gravity the phone measured**, not guessed from how the frames were held.
+   - **A view straight down or up is faced** (`pano::faced`): frames within 55° of a mean direction steeper than
+     60° by that gravity have no horizon, and laid out about the vertical they are a ring around the pole, a full
+     turn wide. The picture looks along their mean direction instead, its rows the frames' own, by the quarter
+     turn that keeps the frames' own up.
+4. **Stitches as `pano` does.** A frame's outermost two pixels are now left out of every stitch: a demosaic has no
+   neighbours there, and a row of them inside a panorama showed as a line.
+
+**Measured, 2026-12-22** (the crate's tests; a made-up scene on the sphere, 720 × 480 frames):
+
+- A wall of one thing repeated every 4°: blind, "no two frames overlap"; guided, every neighbouring pair matched
+  (277 to 305 matches) and the frames within 0.09° of the truth, with the phone a third of a degree further off at
+  each frame.
+- A frame of a bare wall among four that match, the phone drifting 0.12° a frame, every frame held rolled 8°: the
+  wall stands 0.12° from the truth (one frame's drift, not the three since the reference); down is within 0.12° of
+  the truth's.
+- Frames that match, the phone half a degree off for each (up, down, rolled): within 0.003° of the truth, better
+  than without the phone (0.035°, from the focal length the phone gives). Its focal length 2 % off: the solved one
+  0.12 % off, the frames 0.09° apart over 72°, the seams as good (0.10 px).
+
+- Frames of soft light and shade and one soft edge, no corner in them, the phone half a degree and more off for
+  each: alone "no two frames overlap"; by their places every neighbouring pair joined (117 to 147 matches, 202 of
+  the 444 edges), 0.30 px between them, the frames within 0.10° of the truth, all of it the focal length's (0.35 %
+  short, which a row of frames leaves nearly open).
+- `places` alone: of a frame 9 px from where it was said, 377 of 391 places found, none wrong, 0.012 px off (the
+  median); 50 px from it, 313 found by the far look, 73 of them something alike nearby (places near the border,
+  which have no small picture around them to look far on), and of the 241 that agree none known both ways is
+  wrong. One soft edge: every place an edge, known across itself to 0.2 px and not along.
+- Twelve pairs of blank frames straight down, at any heading: a flat picture no larger than what they saw, the
+  frames' rows its own, where it was a sphere's full turn.
+
+**End to end, 2026-12-22:** a package written by the phone's own engine in its Linux tests' container (five
+directions of 960 × 720, four frames each, kept; the motion drifting 0.03° a second), merged by `pano-package` on
+the software renderer: seven pairs matched with 106 to 350 inliers (blind: four, with 109 to 138), 0.22 px between
+matched rays, the focal length 0.06 % from the phone's, the frames 0.05° to 0.30° from where the phone said, the
+picture without a visible seam. The phone's made-up scene had to be given hard-edged squares for that: the corner
+detector here finds nothing to hold in its soft blobs, where the phone's own matcher does.
+
+**On real packages, 2026-12-22.** Six packages from a phone, taken by the app's panorama code from before this
+one (version 1: one DNG a direction, no bursts, no motion file; nothing of them is in the repository), through
+`pano-package` on the NVIDIA card, before and after the two additions above:
+
+| The package | Before | After |
+|---|---|---|
+| 2 frames straight down, three lenses | a sphere's full turn, 10,240 to 76,288 px wide | 2,432 × 4,224 (a cylinder: 105° is over the 100° a flat picture has here), 3,072 × 4,224, 3,072 × 4,352, the same way up as the phone's own merge |
+| 10 frames, telephoto | 13 pairs joined, 0.83 px | 21 pairs, 8 of them by places; the corners' matches meet as before (0.86 px) |
+| 17 frames, telephoto | 3 pairs joined; 12 frames stood by the phone's word alone, and the picture was broken at most of its seams | 15 pairs, 12 of them by places (12 to 69 matches each, two in five of them edges), one frame left to the phone's word; the picture whole but for what is said below |
+| 44 frames, telephoto | 65 pairs joined, 17 frames by the phone's word alone | 112 pairs, 47 of them by places, no frame left to the phone's word; the corners' matches meet as before (0.53 px, 0.51 before) |
+
+What they still show. (1) The 17-frame capture has things at several distances and a camera that moved between frames:
+the places that agree are one surface's, the frames meet there, and something nearer steps by a few tens of pixels of
+the full picture where a seam crosses it; a thing that moved is shown twice in one place. The phone's merge places
+each frame by where the camera stood, bends each frame to its neighbours and cuts its seams around what moved; none of
+that is here. (2) With the places in, the solved focal length is 2.6 % and 2.8 % under the phone's on the 10- and
+44-frame captures (1.1 % and 0.2 % before): the frames that had no corners now say something of it, and it is not
+known which is right (the phone's own solve says 3.5 % under and 0.6 % over, with a lens model of its own). The
+corners' matches meet as well either way. (3) The frames of the three small captures show nothing that matches: they stand by the
+phone's word.
+
+**Not done:** the phone's new capture has not run on a phone yet, so no package with bursts and a motion file from a
+real sensor has been through it. The matches are still made on 1600-pixel proxies, a quarter of a phone frame's width.
+No moving-object seams, no per-frame warp and no place for where the camera stood, all of which the phone's merge has
+(and which a package now gets: the phone's own method is the next section, and this solve is `pano-package --own`).
+The server's push still files a panorama folder's DNGs as loose photos and does not read `panorama.json` or
+`motion.csv` (PEER.md, S-36): until the owner decides where a package goes, one reaches this tool by copying its
+folder.
+
+## The phone's own merge, here
+
+*Built 2026-12-22 (`tonality_merge::stitch`, `tonality-dev pano-package` and `same`), branch `panorama-agree`. The
+phone's side is its `docs/PANORAMA.md`, "The same merge on the server"; what the two share is
+`contract/phone/panorama-merge.json`.*
+
+The owner, that day: "get the server and phone to agree completely in how they merge images … I would like to get
+the phone and server renders to be the same, or have both versions coexist in peace." The section above is the
+server's own solve of a phone's package (Brown and Lowe's adjustment, a multi-band blend); the phone's merge is
+another method (alignment about the motion's word, matches of corners and edges weighed by how surely each is
+known, an adjustment with the lens and where the camera stood, warps, exposures and tones, seams cut around what
+differs). Two methods give two pictures. So the phone's is now here too, and is what a package gets.
+
+**One method, written twice.** `stitch` is Tonalité for iPhone's `Stitch` written again in Rust, file for file
+(`align`, `matches`, `adjust`, `lens`, `photometric`, `seams`, `maxflow`, `render`, `picture`, `mosaic` and the
+top-level `merge`), in the phone's order and at its precision: `f32` where it has `Float`, sums added in the same
+sequence, the first of equals where it takes the first; what runs on every core is what gives the same answer in any
+order. `stitch::METHOD` ("Tonalité stitch 1") is the phone's `Merge.method`: the last of a merge's notes before the
+picture's size, so in the merged file's description. The solve of the section above stays, for any camera's frames
+(`pano`) and for a package by `pano-package --own`, and says `method: Tonalité pano 2` in what it makes. The
+package's numbers are read to the last digit (`serde_json`'s `float_roundtrip`, in this crate's manifest): without it
+a rotation's sixteenth digit came out one off.
+
+**One arithmetic (2026-12-23).** The contract below, written on one Linux machine, failed in its second case on the
+home server and on a Mac. A machine's maths library is not the next one's: glibc answers with one routine on a
+processor that has fused multiply-add and with another on one that hasn't (the home server's has no AVX2), Apple's
+is a third, and a few of their sines and logarithms differ in the last bit. The solve made of that a focal length of
+458.0695 for 458.0686, a lens term differing in the fifth figure, and 72 to 167 other cells in three frames' seams.
+So nothing in `stitch` asks the library: `stitch::steady` has its own sin, cos, tan, atan, atan2, asin, acos, exp,
+exp2, ln and log2, from + − × ÷ and √ alone, which every IEEE machine rounds alike, in one fixed order (Cody and
+Waite's reduction, then each function's series; within a few units in the last place of the true value). It is the
+phone's `Steady.swift` written again, step for step, and `contract/phone/steady.json` holds 533 values of them to
+the bit, which this crate's test reproduces (a third writing, in Python, did too). A rotation's angle is read from
+its sine and its cosine both, as the phone's now is: the cosine alone cannot tell a small turn from none. Checked
+with glibc's other routines forced on this machine (`GLIBC_TUNABLES=glibc.cpu.hwcaps=-AVX2,-FMA,-FMA4,-AVX512F,-AVX`):
+the code before failed with the home server's very numbers, and this one passes either way, every number 0.0 apart;
+the phone's test writes the same contract either way. A 44-frame package takes as long as before (18.4 s deciding,
+13.5 s drawing as decided, on the card).
+
+**A contract.** `contract/phone/panorama-merge.json`, made by the phone's tests, holds what its merge decides of two
+made-up panoramas (each frame's rotation, focal length, lens, stand, warp, gain and tones, the fall-off, the plan,
+the seams, the headroom, and the picture at 48 places). Their pictures are drawn with additions, multiplications,
+divisions and square roots alone, which every machine rounds alike; `stitch::contract` draws them again to the bit,
+merges them, and is held to the file: on Linux the two agree on every number to the last digit. When the phone's
+method changes, its `Merge.method` and the file change and the test here fails until `stitch` follows.
+
+**What was decided goes with the package.** One method is not enough for one picture. The develop is the editor's
+ingest on each side's own graphics hardware, and the phone's and this server's results differ in 0.001 to 0.016 % of
+a capture's codes (a third to a half of them by one of 65 535, nearly all the rest by two to eight). That is nothing
+to the eye, and enough for a search to land elsewhere: which corners pass, which matches are kept, whether a turn
+alone explains the frames. So the phone's merge writes what it decided beside its picture, `merge.json`
+(`stitch::Decided`: the method, the notes and the `Solution`, the seams' cells as runs), and it goes with the
+package. `stitch::merge` draws from it when the folder has it and it is this method's and of these frames
+(`stitch::drawn`: nothing searched or fitted, each frame put where it was found to look, with its lens, its
+exposure, its share of the picture and the same headroom); without it, or with `Options::decide`, it decides by the
+same method. The phone can draw from a server's decisions the same way (its `Merge.panorama(_:as:)`).
+
+**Measured, 2026-12-22**, on six real packages (2 frames of each of three lenses, then 10, 17 and 44 telephoto
+frames; read where they are, nothing of them in the repository), the phone's engine run on Linux (its
+`panorama-merge`) against `pano-package`, the two files compared value by value (`tonality-dev same`):
+
+| | The two pictures |
+|---|---|
+| The same developed frames (`--pictures`), each side deciding | the same, every value, on all six (38 to 450 million values); what was decided the same to the last digit |
+| The same developed frames, drawn here as the phone decided | the same, every value, on all six |
+| Developed here, drawn as the phone decided | the same size; 0.004 to 0.010 % of the values differ on the NVIDIA card (0.001 to 0.003 % on the software renderer), those that do by 0.00001 to 0.0002 of white on average and by 0.003 at the farthest |
+| Developed here and decided here (`--solve`) | the 2-frame packages as the line above; the 10-frame one 6 pixels narrower and 8 lower (1167 of 1261 matches kept, the phone 1180 of 1264); the 17-frame one 18 narrower and 14 higher on the card, and on the software renderer another outcome altogether (it kept where the camera stood, which the phone tried and left); the 44-frame one 28 narrower and 16 higher (10 166 of 12 213 matches, the phone 9 564 of 11 613) |
+
+On the card, deciding here takes 3 to 16 s and drawing as decided 1 to 14 s (the 44-frame package, 150 million
+pixels); the phone's engine on this machine's processor, its develop included, 7 to 92 s.
+
+**Against the server's own solve, 2026-12-23.** Four of the packages by both methods on the NVIDIA card: the time,
+the most memory held, and the picture written.
+
+| Frames | The server's own solve (`--own`) | The phone's method, deciding here | Drawn as the phone decided |
+|---|---|---|---|
+| 2 | 2.7 s, 1.5 GB, 3 008 × 4 208 cropped | 8.1 s, 0.7 GB, 3 028 × 4 228 | 1.2 s, 0.6 GB |
+| 10 | 12.3 s, 6.4 GB, 12 248 × 7 208 cropped (13 184 × 8 448 whole) | 5.5 s, 2.4 GB, 12 824 × 8 254 | 4.6 s, 2.3 GB |
+| 17 | 19.1 s, 11.1 GB, 12 200 × 11 072 cropped (16 384 × 12 800 whole) | 8.4 s, 3.5 GB, 13 828 × 10 846 | 6.6 s, 3.4 GB |
+| 44 | 53.1 s, 15.1 GB, 17 912 × 11 192 cropped (20 864 × 12 160 whole) | 18.6 s, 5.8 GB, 15 326 × 9 786 | 13.5 s, 5.5 GB |
+
+The phone's method is the quicker and the lighter from ten frames up. What it costs here is size: it writes at most
+150 million pixels (`Options::max_pixels`, the phone's own limit, for its memory), so the 17-frame picture is at
+0.87 of its frames' scale and the 44-frame one at 0.60, where the solve above keeps the frames' scale. Asked for
+more (`--max-pixels 400000000`, which decides here), the same method writes the 44-frame picture at 25 028 × 15 980
+in 24 s and 8.7 GB, and the 17-frame one at 15 982 × 12 536 in 8 s. A picture drawn as the phone decided is the
+phone's size; the same decisions drawn larger came next ("Three ways", below). The two also lay a picture out differently (the phone's
+stays flat up to a wider view and keeps the parts no frame saw, black: 12 to 26 % of these; the solve above takes a
+cylinder sooner and cuts to the largest whole rectangle) and keep its colour differently (the solve above in the
+camera's own RGB with the camera's matrices, the phone's in Rec. 2020 with the white balance applied). Which is the
+better picture where frames disagree (things at several distances, something that moved) was looked at on previews
+only, where the two fail differently, and is the owner's to judge; sharpness and noise at full size were not
+compared.
+
+**Three ways (2026-12-23).** The owner, that day: "I want the best quality possible, so if the phone is limited to
+what was done tonight, that's fine, if the server can do better, then by all means it should", and "Offer a choice to
+the user after they received their render from the server to either have the same, but higher resolution, or the
+server's better render, at the cost of compute that not everyone can afford". So a package is merged first as the
+phone would have, and two more pictures can then be asked for, each a file of its own (`ways`, `Way`):
+
+- **`phone`**, the first. Drawn as the phone decided where its `merge.json` is there and fits the frames; else by
+  the phone's method deciding here, within this server's limits rather than the phone's 150 million pixels.
+- **`larger`**: what the phone decided, at the frames' own scale (`Decided::larger`, `stitch::drawn_larger`).
+  Nothing is searched or fitted again: every frame stays where the phone found it to look, with its lens, its
+  exposure, its tones and its share of the picture; the picture's focal length, its origin and its size alone are
+  multiplied. The seams are the phone's, on a grid whose cells are as much larger to the nearest pixel, each new cell
+  given the frame of the cell that was at its middle. The file's headroom is measured again, there being other
+  pixels. Tested on the contract's cases: the larger picture averaged back down is within 0.0075 of white of the
+  small one on average, where a picture one pixel off is 0.036 away (`what_was_decided_is_drawn_larger`).
+- **`server`**: the solve of "Panoramas", above (`own`, moved from `tonality-dev` into the library): its own
+  matches, its seams cut around what moved and blended in bands ("The server's own seams", below), cut to the
+  largest rectangle, in the camera's colour.
+
+**The limit was the editor's, and is lifted (2026-12-23, branch `full-size`).** `tonality_raw::linear_dng` opened a
+linear DNG whose longer side is over the graphics card's largest texture (16 384 pixels) averaged down by a whole
+factor: a picture 16 385 wide was shown and exported at 8 193, so every way was held to 16 384 on its longer side.
+The editor now draws such a picture's loupe and export from the file's own pixels, in tiles (DESIGN.md §15, "Pictures
+larger than a texture"), and `Limits::EDITOR` is what the files hold: 600 million pixels, 65 535 a side. The 44-frame
+package's `larger` picture is 25 629 × 16 308 (1.669 times the phone's; 21 s, 8.7 GB, a file of 699 MB), and its
+`server` picture 17 912 × 11 192 (55 s, 15.1 GB). Where the memory free is under what a picture's frames' own size
+needs, it is drawn as large as the memory allows (`ways::fitted`), not refused. The table below is as it was
+measured under the old limit.
+
+On the NVIDIA card, through the worker's job, the routes and the browser's page as a person uses them (a dev server
+of this branch, the packages sent from the Send footage page; time is the merge's, memory the most held, measured
+on the same merges run by `tonality-dev pano-package --way`):
+
+| Frames | `phone` | `larger` | `server` |
+|---|---|---|---|
+| 10 | 12 828 × 8 260, 5 s, 2.3 GB | none: the phone's is at its frames' scale already | 12 248 × 7 208, 12 s, 6.4 GB |
+| 17 | 13 846 × 10 832, 7 s, 3.4 GB | 15 987 × 12 507 (1.155 times), 8 s, 4.0 GB | 12 200 × 11 072, 19 s, 11.2 GB |
+| 44 | 15 354 × 9 770, 14 s, 5.5 GB | 16 384 × 10 425 (1.067 times), 14 s, 5.8 GB | 16 384 × 10 296 (0.92 of its frames' scale), 48 s, 13.3 GB |
+
+**What a way needs is said before it is asked for** (`ways::offers`, the worker's `/v1/panorama/ways`): the memory
+the phone's method holds at its most is about 0.3 GB + 7.1 bytes a frame pixel + 12 a picture pixel, and the server's
+own solve 1 GB + 6.7 a frame pixel + 42 a pixel of its picture before it is cut (six and three runs, within 0.15 GB
+and 0.6 GB); a sixth is added. The server's own picture is not known until it has solved, so what is offered takes
+it for the larger picture's size and a seventh more (15.0, 14.1 and 8.1 GB said for the three above; at full size
+29.1 GB said for the 44-frame package where 15.1 were taken, its own picture being two fifths smaller than the
+phone's larger one), and the merge asks again of the real one before it blends. A merge that needs more than the machine has free (`MemAvailable`) is
+refused with a sentence before it holds any of it, and nothing is written; a person is told, not stopped, where the
+estimate says it may not fit.
+
+**The server's own seams (2026-12-23, `Tonalité pano 2`).** The owner asked that the server do better where it
+can, and on the 17-frame package it did worse in one thing: something moved between frames, the phone's method cut
+its seams around it and kept it whole, and the server's own solve, whose seams went by the nearest frame, cut
+through it, left a piece of it apart from the rest and showed another part of it twice. So its seams are now cut
+too (`pano::Canvas::cut`), before any frame is blended and from what the solve already holds:
+
+- **The cut** is the phone's (`stitch::seams::laid`, Kwatra et al.'s graph cut, the laying of the frames taken
+  out of `Seams::cut` as a function both use; the stitch's contract test holds it unchanged). Each frame is seen on
+  a grid of at most two million cells through its proxy (the log of its luminance, averaged to about a cell, with
+  its gain and its vignetting flattened), with how far in from its edges each cell is; the frames are laid one
+  after another, each cut against what is laid where the two agree. A frame its cells were given to then takes
+  every pixel of them it sees, a seam running straight between the cells' middles, and what is covered, so the
+  picture's size, is as before.
+- **Kept out of the blend where it differs.** A multi-band blend spreads a frame's coarse bands far past a seam,
+  and a seam cut around what moved passes right beside it: with the cut alone the piece was gone and a faint
+  shade of it stayed. So where a frame's luminance is outside what the frame a cell was given to shows in that
+  cell and those around it (or the other way round) by more than 0.05 in the log and a quarter of what those cells
+  span, and a cell around, the frame is left out of the blend and filled from its surroundings as past its own
+  edges (`blend::fill`); not in the cells beside its own, so that the filled meets the real clear of the seam. An
+  edge a fraction of a cell off between two frames is inside both ranges and is left alone.
+- **Measured.** On a made-up scene where one frame saw a disc the next did not, right on the nearest frame's seam
+  (`the_seams_are_cut_around_what_moved`): by the nearest frame, part of the disc; cut, none of it, and the place
+  1.7 % off the scene without it (3.6 % with the frame that saw it left in the blend). Where nothing moved
+  (`seams_cut_where_nothing_moved_leave_the_scene_as_it_is`) the picture is nearer the scene than by the nearest
+  frame (95th centile of the error 0.3 % against 1.2 %), a seam now passing where the frames agree. On the three
+  packages above, on the card: the same sizes, the same memory at its most (6.3, 11.2 and 13.3 GB), and 1 to 2
+  seconds more (12.6, 21 and 50 s). On the 17-frame package the piece apart and the part shown twice are gone;
+  1.6 % of the picture's values changed by more than 8 in 255 of a preview, the most of them at what moved and
+  where things at several distances meet (the places that changed most were looked at, not every one). `tonality-dev pano … --nearest` and `pano-package … --own --nearest` draw as
+  before the cut, to compare.
+- **What it does not do.** A camera that moved between frames leaves things at several distances apart whatever
+  the seam: this solve turns frames about one point and has neither the phone's place for where the camera stood
+  nor its warps, so a step can still show where a seam must cross something near in front of something far (it
+  does on the 17-frame package, behind what moved, as it did before elsewhere). On a full turn the grid does not
+  wrap: the seams are cut everywhere but across the column where the canvas's edges meet. The frames are compared
+  by luminance alone: something that moved and is as bright as what is behind it is not seen to have moved.
+
+**Where the two still differ to the eye.** `server` is another picture, not the phone's made finer: its frames are
+matched and placed again (other framing, by a few pixels to a few tens), it is cut to a rectangle, and its seams
+are hidden by a blend across them in every band where the phone's are softened over a cell. Which of the two is
+the better picture is the owner's to judge by eye, on the three files a package gives.
+
+**The merged file** is written as the phone writes its own (`stitch::editor::write`): half floats (rounded to the
+nearest, as the phone's writer does) in linear Rec. 2020 (D65), `ColorMatrix1` Rec. 2020's and the neutral 1, 1, 1,
+`BaselineExposure` the editor's 1.15 stops and what the headroom takes, `UniqueCameraModel` "Tonalite merge", the
+notes as `ImageDescription`, and the date its first frame was taken by the phone's clock, in TIFF's `DateTime` and
+EXIF's `DateTimeOriginal` with `OffsetTimeOriginal` (`stitch::taken_local`: the record's `taken` is in UTC, and the
+folder's name, which the phone writes by its own clock, tells how far that clock was from it). `dng_write` gained
+`write_with` and `DngNotes` for these, and writes text as the phone does (é as e, × as x, ° as deg). `Software` is
+whoever wrote the file. The phone's file has a preview and says DNG 1.7.1; this one has neither: the pictures are
+what was compared.
+
+**What is not known.** (1) The phone's own GPU develop (Metal) against this server's: the phone's engine was run
+here with its develop on the processor, which is the same kernels. It should differ as little; no phone has run
+this. (2) A phone's run of the contract since the stitch has its own sines and logarithms ("One arithmetic",
+above). A Mac's is known: the phone's side reports that both contracts held on an Intel Mac on 2026-12-23 (its
+docs/PANORAMA.md, "The same merge on the server"), so the file written on Linux is the Mac's too. (3) On the software renderer (lavapipe), the ingest gave blue 0 at about thirty clipped pixels of one
+frame of the 17-frame package (102 of the frame's 38 million codes far from the phone's; on the card, none): the software renderer's ingest of a
+clipped highlight is worth a look by whoever next works on it. (4) `--bursts` (the sensor's own frames merged here
+against the phone's merge of them) is `--own`'s: the phone's method merges a kept burst only where the phone has
+not, as the phone does. (5) The larger picture's seams are the phone's on a coarser footing (a cell of the phone's
+grid is 9 pixels; drawn 1.15 times larger it stands for 10): against the same method deciding at full size, which
+cuts its seams again and so is another picture, it was not compared by eye. (6) The server's own solve against the
+phone's method at full size: sharpness, noise and the seams were not compared ("Where the two still differ to the
+eye", above). (7) The phone's side of the choice: its engine sends a package and reads the ways (its P-47), its
+screen was not compiled. (8) The server's own seams on a full turn of real frames: the cut was run on a made-up
+ring only (`a_full_turn_wraps`).
 
 ## HDRIs
 

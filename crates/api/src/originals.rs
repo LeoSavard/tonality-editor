@@ -79,7 +79,7 @@ async fn photo(app: &Arc<App>, key: &str) -> Result<(String, AssetRecord), Box<R
 }
 
 /// Whether the request's `If-None-Match` names `etag` (or is `*`).
-fn not_modified(headers: &HeaderMap, etag: &str) -> bool {
+pub(crate) fn not_modified(headers: &HeaderMap, etag: &str) -> bool {
     headers
         .get_all(header::IF_NONE_MATCH)
         .iter()
@@ -89,7 +89,7 @@ fn not_modified(headers: &HeaderMap, etag: &str) -> bool {
         .any(|t| t == etag || t == "*")
 }
 
-fn unchanged(etag: &str) -> Response {
+pub(crate) fn unchanged(etag: &str) -> Response {
     (StatusCode::NOT_MODIFIED, [(header::ETAG, etag.to_string())]).into_response()
 }
 
@@ -198,7 +198,19 @@ pub async fn original(
     if not_modified(&headers, &etag) {
         return unchanged(&etag);
     }
-    let mut file = match tokio::fs::File::open(&rec.path).await {
+    ranged_file(&rec.path, &rec.file_name, &etag, &headers).await
+}
+
+/// The file at `path`, sent as `file_name`, with one range where it is asked for (`206`, `416` past the end;
+/// `If-Range` naming another `etag` asks for the whole): what `original` answers, and a panorama's file
+/// (`panoramas`).
+pub(crate) async fn ranged_file(
+    path: &FsPath,
+    file_name: &str,
+    etag: &str,
+    headers: &HeaderMap,
+) -> Response {
+    let mut file = match tokio::fs::File::open(path).await {
         Ok(f) => f,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             return StatusCode::NOT_FOUND.into_response();
@@ -219,13 +231,13 @@ pub async fn original(
         .and_then(|v| v.to_str().ok())
         .filter(|_| same);
     let mut out = Response::builder()
-        .header(header::ETAG, &etag)
+        .header(header::ETAG, etag)
         .header(header::ACCEPT_RANGES, "bytes")
         .header(header::CACHE_CONTROL, "private, no-cache")
-        .header(header::CONTENT_TYPE, content_type(&rec.file_name))
+        .header(header::CONTENT_TYPE, content_type(file_name))
         .header(
             header::CONTENT_DISPOSITION,
-            crate::export::attachment(&rec.file_name),
+            crate::export::attachment(file_name),
         );
     let (start, end) = match ranged(range, len) {
         Ranged::Whole => (0, len),

@@ -282,6 +282,28 @@ without specific prior written permission. Provided "as is", without warranty of
 ## Panorama, HDR and focus-stack methods — from the papers
 Brown and Lowe (IJCV 2007), Shum and Szeliski (IJCV 2000), Horn (JOSA A 1987), Lucas and Kanade (IJCAI 1981),
 Burt and Adelson (ACM ToG 1983), Goldman and Chen (ICCV 2005), Ward's RGBE (Graphics Gems II, 1991), ISO 12232.
+Places matched where frames hold no corner (`tonality_merge::places`): Shi and Tomasi, "Good features to track"
+(CVPR 1994), and Lucas and Kanade's structure tensor for how surely a patch says where it is.
+A burst merged on the mosaic (`tonality_merge::burst`): Hasinoff, Sharlet, Geiss, Adams, Barron, Kainz, Chen and
+Levoy, "Burst photography for high dynamic range and low-light imaging on mobile cameras" (SIGGRAPH Asia 2016);
+Monod, Delon and Veit, "An analysis and implementation of the HDR+ burst denoising method" (IPOL 2021); Wronski,
+Garcia-Dorado, Ernst, Kelly, Krainin, Liang, Levoy and Milanfar, "Handheld multi-frame super-resolution" (SIGGRAPH
+2019). The adjustment's loss and method: Huber (Annals of Mathematical Statistics, 1964), Levenberg (1944),
+Marquardt (1963).
+The phone's own merge (`tonality_merge::stitch`, Tonalité for iPhone's `Stitch` written again; the owner's own
+Apache-2.0 work, itself written from the papers its NOTICE cites): Brown and Lowe (IJCV 2007) and Szeliski, "Image
+alignment and stitching: a tutorial" (2006); Shi and Tomasi (CVPR 1994) and Lucas and Kanade (IJCAI 1981) for the
+corners and how surely a patch says where it is; D. C. Brown, "Decentering distortion of lenses" (Photogrammetric
+Engineering, 1966), for the radial terms; Kopf, Uyttendaele, Deussen and Cohen, "Capturing and viewing gigapixel
+images" (SIGGRAPH 2007), for the lens fitted with the frames; Irani and Anandan, "A unified approach to moving
+object detection in 2D and 3D scenes" (IEEE PAMI, 1998), for a plane plus parallax; Zaragoza, Chin, Brown and Suter,
+"As-projective-as-possible image stitching with moving DLT" (CVPR 2013), and Zhang and Liu, "Parallax-tolerant
+image stitching" (CVPR 2014), for the idea of a frame warped a little; Boykov and Kolmogorov, "An experimental
+comparison of min-cut/max-flow algorithms for energy minimization in vision" (IEEE PAMI, 2004), and Kwatra, Schödl,
+Essa, Turk and Bobick, "Graphcut textures" (SIGGRAPH 2003), for the seams; Catmull and Rom (1974) and Keys (IEEE
+TASSP, 1981) for the cubic resampling; Huber, Levenberg and Marquardt as above. Its sines, arctangents, exponentials
+and logarithms are its own (`stitch::steady`), the same on every machine: the argument reductions after W. J. Cody
+and W. Waite, *Software Manual for the Elementary Functions* (Prentice-Hall, 1980), and each function's power series.
 Implemented from the publications; no code was copied.
 
 ## ExifTool — Perl licence (Artistic or GPL)

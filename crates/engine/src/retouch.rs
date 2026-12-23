@@ -74,7 +74,65 @@ impl PixelSpot {
     }
 }
 
+impl PixelSpot {
+    /// How far from its centre a spot reads and writes, in pixels: the spot, and for heal its edge samples (they
+    /// read outside it, but only read). The same about where it takes from.
+    pub fn reach(&self) -> f32 {
+        self.radius * 1.12 + 2.0
+    }
+
+    /// The pass's uniform for this spot written over the box at `origin`, `size` pixels big.
+    fn params(&self, wb: [f32; 3], origin: [u32; 2], size: [u32; 2]) -> RetouchParams {
+        RetouchParams {
+            wb: [wb[0], wb[1], wb[2], 0.0],
+            centre: self.at,
+            take_from: self.from,
+            radius: self.radius.max(0.5),
+            feather: self.feather,
+            opacity: self.opacity,
+            kind: match self.kind {
+                SpotKind::Heal => 0,
+                SpotKind::Clone => 1,
+                SpotKind::RedEye => 2,
+            },
+            origin,
+            size,
+        }
+    }
+}
+
 impl RetouchPass {
+    /// One spot over `window`, a texture holding less than the picture: `s` is placed in the window's own pixels,
+    /// and the window holds what the spot reads about its centre and about where it takes from (`PixelSpot::reach`
+    /// around each; the two need not lie as they do in the picture). The box at `origin`, `size` pixels big, is
+    /// written, in a texture as large as the window whose other pixels are not: how a spot is applied to a picture
+    /// too large for one texture, from the parts of it the spot touches.
+    pub fn spot(
+        &self,
+        gpu: &Gpu,
+        window: &wgpu::Texture,
+        s: &PixelSpot,
+        origin: [u32; 2],
+        size: [u32; 2],
+        wb: [f32; 3],
+    ) -> wgpu::Texture {
+        let scratch = texture(gpu, window.width(), window.height(), F::Rgba16Float);
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        self.spot.run(
+            gpu,
+            &mut enc,
+            &s.params(wb, origin, size),
+            size,
+            &[
+                Res::View(&view(window)),
+                Res::Sampler(&self.sampler),
+                Res::View(&view(&scratch)),
+            ],
+        );
+        gpu.queue.submit([enc.finish()]);
+        scratch
+    }
+
     pub fn new(gpu: &Gpu) -> Result<Self> {
         Ok(Self {
             spot: Kernel::new(
@@ -128,7 +186,7 @@ impl RetouchPass {
         let (iv, sv) = (view(&image), view(&scratch));
         for s in spots {
             // The box: the spot, and for heal its edge samples' reach (they read outside it, but only read).
-            let reach = s.radius * 1.12 + 2.0;
+            let reach = s.reach();
             let x0 = (s.at[0] - reach).floor().clamp(0.0, w as f32) as u32;
             let y0 = (s.at[1] - reach).floor().clamp(0.0, h as f32) as u32;
             let x1 = (s.at[0] + reach).ceil().clamp(0.0, w as f32) as u32;
@@ -136,21 +194,7 @@ impl RetouchPass {
             if x1 <= x0 || y1 <= y0 {
                 continue;
             }
-            let p = RetouchParams {
-                wb: [wb[0], wb[1], wb[2], 0.0],
-                centre: s.at,
-                take_from: s.from,
-                radius: s.radius.max(0.5),
-                feather: s.feather,
-                opacity: s.opacity,
-                kind: match s.kind {
-                    SpotKind::Heal => 0,
-                    SpotKind::Clone => 1,
-                    SpotKind::RedEye => 2,
-                },
-                origin: [x0, y0],
-                size: [x1 - x0, y1 - y0],
-            };
+            let p = s.params(wb, [x0, y0], [x1 - x0, y1 - y0]);
             self.spot.run(
                 gpu,
                 &mut enc,

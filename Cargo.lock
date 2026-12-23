@@ -7193,6 +7193,7 @@ dependencies = [
  "tokio",
  "toml 0.8.23",
  "tonality-color",
+ "tonality-merge",
  "tonality-raw",
  "tonality-template",
  "tonality-video",
@@ -7314,7 +7315,14 @@ name = "tonality-merge"
 version = "0.1.2"
 dependencies = [
  "exr",
+ "half",
  "rayon",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tonality-color",
+ "tonality-engine",
+ "tonality-raw",
 ]
 
 [[package]]
@@ -7523,6 +7531,7 @@ dependencies = [
  "hex",
  "jpeg-encoder",
  "png",
+ "rayon",
  "rustybuzz",
  "serde",
  "serde_json",
@@ -7535,6 +7544,7 @@ dependencies = [
  "tonality-capture",
  "tonality-color",
  "tonality-engine",
+ "tonality-merge",
  "tonality-raw",
  "tonality-video",
  "tonality-xmp",

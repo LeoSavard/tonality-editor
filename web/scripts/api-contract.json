@@ -18,8 +18,28 @@
       }
      }
     },
+    "build": {
+     "type": "object",
+     "fields": {
+      "processVersion": {
+       "type": "number"
+      },
+      "revision": {
+       "type": "string"
+      },
+      "version": {
+       "type": "string"
+      }
+     }
+    },
     "gpu": {
      "type": "boolean"
+    },
+    "maskNames": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
     },
     "models": {
      "type": "boolean"
@@ -55,6 +75,20 @@
   "device.capabilities": {
    "type": "object",
    "fields": {
+    "build": {
+     "type": "object",
+     "fields": {
+      "processVersion": {
+       "type": "number"
+      },
+      "revision": {
+       "type": "string"
+      },
+      "version": {
+       "type": "string"
+      }
+     }
+    },
     "device": {
      "type": "object",
      "fields": {
@@ -123,6 +157,17 @@
       }
      }
     },
+    "library": {
+     "type": "object",
+     "fields": {
+      "mosaic": {
+       "type": "boolean"
+      },
+      "originals": {
+       "type": "boolean"
+      }
+     }
+    },
     "limits": {
      "type": "object",
      "fields": {
@@ -134,6 +179,14 @@
       },
       "upload": {
        "type": "number"
+      }
+     }
+    },
+    "masks": {
+     "type": "object",
+     "fields": {
+      "assets": {
+       "type": "boolean"
       }
      }
     },
@@ -442,9 +495,6 @@
         },
         "toWhite": {
          "type": "number"
-        },
-        "gamutMap": {
-         "type": "number"
         }
        }
       },
@@ -672,9 +722,6 @@
         },
         "toWhite": {
          "type": "number"
-        },
-        "gamutMap": {
-         "type": "number"
         }
        }
       },
@@ -870,7 +917,9 @@
     },
     "folders": {
      "type": "array",
-     "items": null
+     "items": {
+      "type": "string"
+     }
     },
     "files": {
      "type": "array",
@@ -1070,9 +1119,6 @@
               "type": "number"
              }
             }
-           },
-           "gamutMap": {
-            "type": "number"
            },
            "perChannel": {
             "type": "number"
@@ -1275,9 +1321,6 @@
              }
             }
            },
-           "gamutMap": {
-            "type": "number"
-           },
            "perChannel": {
             "type": "number"
            },
@@ -1330,6 +1373,687 @@
     }
    }
   },
+  "library.history.after": {
+   "type": "object",
+   "fields": {
+    "edit": {
+     "type": "object",
+     "fields": {
+      "processVersion": {
+       "type": "number"
+      },
+      "whiteBalance": {
+       "type": "object",
+       "fields": {
+        "mode": {
+         "type": "string"
+        },
+        "temperatureK": {
+         "type": "number"
+        },
+        "tint": {
+         "type": "number"
+        }
+       }
+      },
+      "exposure": {
+       "type": "object",
+       "fields": {
+        "ev": {
+         "type": "number"
+        }
+       }
+      },
+      "tone": {
+       "type": "object",
+       "fields": {
+        "blackEv": {
+         "type": "number"
+        },
+        "whiteEv": {
+         "type": "number"
+        },
+        "contrast": {
+         "type": "number"
+        },
+        "curve": {
+         "type": "array",
+         "items": {
+          "type": "array",
+          "items": {
+           "type": "number"
+          }
+         }
+        },
+        "perChannel": {
+         "type": "number"
+        },
+        "toWhite": {
+         "type": "number"
+        }
+       }
+      },
+      "mixer": {
+       "type": "object",
+       "fields": {
+        "red": {
+         "type": "object",
+         "fields": {
+          "hue": {
+           "type": "number"
+          },
+          "saturation": {
+           "type": "number"
+          },
+          "luminance": {
+           "type": "number"
+          }
+         }
+        },
+        "orange": {
+         "type": "object",
+         "fields": {
+          "hue": {
+           "type": "number"
+          },
+          "saturation": {
+           "type": "number"
+          },
+          "luminance": {
+           "type": "number"
+          }
+         }
+        },
+        "yellow": {
+         "type": "object",
+         "fields": {
+          "hue": {
+           "type": "number"
+          },
+          "saturation": {
+           "type": "number"
+          },
+          "luminance": {
+           "type": "number"
+          }
+         }
+        },
+        "green": {
+         "type": "object",
+         "fields": {
+          "hue": {
+           "type": "number"
+          },
+          "saturation": {
+           "type": "number"
+          },
+          "luminance": {
+           "type": "number"
+          }
+         }
+        },
+        "aqua": {
+         "type": "object",
+         "fields": {
+          "hue": {
+           "type": "number"
+          },
+          "saturation": {
+           "type": "number"
+          },
+          "luminance": {
+           "type": "number"
+          }
+         }
+        },
+        "blue": {
+         "type": "object",
+         "fields": {
+          "hue": {
+           "type": "number"
+          },
+          "saturation": {
+           "type": "number"
+          },
+          "luminance": {
+           "type": "number"
+          }
+         }
+        },
+        "purple": {
+         "type": "object",
+         "fields": {
+          "hue": {
+           "type": "number"
+          },
+          "saturation": {
+           "type": "number"
+          },
+          "luminance": {
+           "type": "number"
+          }
+         }
+        },
+        "magenta": {
+         "type": "object",
+         "fields": {
+          "hue": {
+           "type": "number"
+          },
+          "saturation": {
+           "type": "number"
+          },
+          "luminance": {
+           "type": "number"
+          }
+         }
+        }
+       }
+      },
+      "detail": {
+       "type": "object",
+       "fields": {
+        "sharpenAmount": {
+         "type": "number"
+        },
+        "sharpenRadius": {
+         "type": "number"
+        },
+        "sharpenIterations": {
+         "type": "number"
+        },
+        "denoiseLuminance": {
+         "type": "number"
+        },
+        "denoiseChroma": {
+         "type": "number"
+        }
+       }
+      },
+      "lens": {
+       "type": "null"
+      }
+     }
+    },
+    "etag": {
+     "type": "string"
+    },
+    "head": {
+     "type": "string"
+    },
+    "readOnly": {
+     "type": "boolean"
+    },
+    "writable": {
+     "type": "boolean"
+    },
+    "write": {
+     "type": "string"
+    },
+    "exports": {
+     "type": "array",
+     "items": null
+    },
+    "copies": {
+     "type": "array",
+     "items": null
+    }
+   }
+  },
+  "library.history.checkout": {
+   "type": "object",
+   "fields": {
+    "edit": {
+     "type": "object",
+     "fields": {
+      "processVersion": {
+       "type": "number"
+      },
+      "whiteBalance": {
+       "type": "object",
+       "fields": {
+        "mode": {
+         "type": "string"
+        },
+        "temperatureK": {
+         "type": "number"
+        },
+        "tint": {
+         "type": "number"
+        }
+       }
+      },
+      "exposure": {
+       "type": "object",
+       "fields": {
+        "ev": {
+         "type": "number"
+        }
+       }
+      },
+      "tone": {
+       "type": "object",
+       "fields": {
+        "blackEv": {
+         "type": "number"
+        },
+        "whiteEv": {
+         "type": "number"
+        },
+        "contrast": {
+         "type": "number"
+        },
+        "curve": {
+         "type": "array",
+         "items": {
+          "type": "array",
+          "items": {
+           "type": "number"
+          }
+         }
+        },
+        "perChannel": {
+         "type": "number"
+        },
+        "toWhite": {
+         "type": "number"
+        }
+       }
+      },
+      "mixer": {
+       "type": "object",
+       "fields": {
+        "red": {
+         "type": "object",
+         "fields": {
+          "hue": {
+           "type": "number"
+          },
+          "saturation": {
+           "type": "number"
+          },
+          "luminance": {
+           "type": "number"
+          }
+         }
+        },
+        "orange": {
+         "type": "object",
+         "fields": {
+          "hue": {
+           "type": "number"
+          },
+          "saturation": {
+           "type": "number"
+          },
+          "luminance": {
+           "type": "number"
+          }
+         }
+        },
+        "yellow": {
+         "type": "object",
+         "fields": {
+          "hue": {
+           "type": "number"
+          },
+          "saturation": {
+           "type": "number"
+          },
+          "luminance": {
+           "type": "number"
+          }
+         }
+        },
+        "green": {
+         "type": "object",
+         "fields": {
+          "hue": {
+           "type": "number"
+          },
+          "saturation": {
+           "type": "number"
+          },
+          "luminance": {
+           "type": "number"
+          }
+         }
+        },
+        "aqua": {
+         "type": "object",
+         "fields": {
+          "hue": {
+           "type": "number"
+          },
+          "saturation": {
+           "type": "number"
+          },
+          "luminance": {
+           "type": "number"
+          }
+         }
+        },
+        "blue": {
+         "type": "object",
+         "fields": {
+          "hue": {
+           "type": "number"
+          },
+          "saturation": {
+           "type": "number"
+          },
+          "luminance": {
+           "type": "number"
+          }
+         }
+        },
+        "purple": {
+         "type": "object",
+         "fields": {
+          "hue": {
+           "type": "number"
+          },
+          "saturation": {
+           "type": "number"
+          },
+          "luminance": {
+           "type": "number"
+          }
+         }
+        },
+        "magenta": {
+         "type": "object",
+         "fields": {
+          "hue": {
+           "type": "number"
+          },
+          "saturation": {
+           "type": "number"
+          },
+          "luminance": {
+           "type": "number"
+          }
+         }
+        }
+       }
+      },
+      "detail": {
+       "type": "object",
+       "fields": {
+        "sharpenAmount": {
+         "type": "number"
+        },
+        "sharpenRadius": {
+         "type": "number"
+        },
+        "sharpenIterations": {
+         "type": "number"
+        },
+        "denoiseLuminance": {
+         "type": "number"
+        },
+        "denoiseChroma": {
+         "type": "number"
+        }
+       }
+      },
+      "lens": {
+       "type": "null"
+      }
+     }
+    },
+    "etag": {
+     "type": "string"
+    },
+    "head": {
+     "type": "string"
+    },
+    "readOnly": {
+     "type": "boolean"
+    },
+    "writable": {
+     "type": "boolean"
+    },
+    "write": {
+     "type": "string"
+    },
+    "exports": {
+     "type": "array",
+     "items": null
+    },
+    "copies": {
+     "type": "array",
+     "items": null
+    }
+   }
+  },
+  "library.history.label": {
+   "type": "object",
+   "fields": {
+    "edit": {
+     "type": "object",
+     "fields": {
+      "processVersion": {
+       "type": "number"
+      },
+      "whiteBalance": {
+       "type": "object",
+       "fields": {
+        "mode": {
+         "type": "string"
+        },
+        "temperatureK": {
+         "type": "number"
+        },
+        "tint": {
+         "type": "number"
+        }
+       }
+      },
+      "exposure": {
+       "type": "object",
+       "fields": {
+        "ev": {
+         "type": "number"
+        }
+       }
+      },
+      "tone": {
+       "type": "object",
+       "fields": {
+        "blackEv": {
+         "type": "number"
+        },
+        "whiteEv": {
+         "type": "number"
+        },
+        "contrast": {
+         "type": "number"
+        },
+        "curve": {
+         "type": "array",
+         "items": {
+          "type": "array",
+          "items": {
+           "type": "number"
+          }
+         }
+        },
+        "perChannel": {
+         "type": "number"
+        },
+        "toWhite": {
+         "type": "number"
+        }
+       }
+      },
+      "mixer": {
+       "type": "object",
+       "fields": {
+        "red": {
+         "type": "object",
+         "fields": {
+          "hue": {
+           "type": "number"
+          },
+          "saturation": {
+           "type": "number"
+          },
+          "luminance": {
+           "type": "number"
+          }
+         }
+        },
+        "orange": {
+         "type": "object",
+         "fields": {
+          "hue": {
+           "type": "number"
+          },
+          "saturation": {
+           "type": "number"
+          },
+          "luminance": {
+           "type": "number"
+          }
+         }
+        },
+        "yellow": {
+         "type": "object",
+         "fields": {
+          "hue": {
+           "type": "number"
+          },
+          "saturation": {
+           "type": "number"
+          },
+          "luminance": {
+           "type": "number"
+          }
+         }
+        },
+        "green": {
+         "type": "object",
+         "fields": {
+          "hue": {
+           "type": "number"
+          },
+          "saturation": {
+           "type": "number"
+          },
+          "luminance": {
+           "type": "number"
+          }
+         }
+        },
+        "aqua": {
+         "type": "object",
+         "fields": {
+          "hue": {
+           "type": "number"
+          },
+          "saturation": {
+           "type": "number"
+          },
+          "luminance": {
+           "type": "number"
+          }
+         }
+        },
+        "blue": {
+         "type": "object",
+         "fields": {
+          "hue": {
+           "type": "number"
+          },
+          "saturation": {
+           "type": "number"
+          },
+          "luminance": {
+           "type": "number"
+          }
+         }
+        },
+        "purple": {
+         "type": "object",
+         "fields": {
+          "hue": {
+           "type": "number"
+          },
+          "saturation": {
+           "type": "number"
+          },
+          "luminance": {
+           "type": "number"
+          }
+         }
+        },
+        "magenta": {
+         "type": "object",
+         "fields": {
+          "hue": {
+           "type": "number"
+          },
+          "saturation": {
+           "type": "number"
+          },
+          "luminance": {
+           "type": "number"
+          }
+         }
+        }
+       }
+      },
+      "detail": {
+       "type": "object",
+       "fields": {
+        "sharpenAmount": {
+         "type": "number"
+        },
+        "sharpenRadius": {
+         "type": "number"
+        },
+        "sharpenIterations": {
+         "type": "number"
+        },
+        "denoiseLuminance": {
+         "type": "number"
+        },
+        "denoiseChroma": {
+         "type": "number"
+        }
+       }
+      },
+      "lens": {
+       "type": "null"
+      }
+     }
+    },
+    "etag": {
+     "type": "string"
+    },
+    "head": {
+     "type": "string"
+    },
+    "readOnly": {
+     "type": "boolean"
+    },
+    "writable": {
+     "type": "boolean"
+    },
+    "write": {
+     "type": "string"
+    },
+    "exports": {
+     "type": "array",
+     "items": null
+    },
+    "copies": {
+     "type": "array",
+     "items": null
+    }
+   }
+  },
   "library.meta": {
    "type": "object",
    "fields": {
@@ -1339,53 +2063,20 @@
     "fileName": {
      "type": "string"
     },
-    "processVersion": {
-     "type": "number"
-    },
     "generation": {
-     "type": "number"
-    },
-    "revision": {
-     "type": "number"
-    },
-    "lensfun": {
      "type": "number"
     },
     "info": {
      "type": "object",
      "fields": {
-      "make": {
-       "type": "string"
-      },
-      "model": {
-       "type": "string"
-      },
-      "lens": {
-       "type": "string"
-      },
-      "width": {
-       "type": "number"
-      },
-      "height": {
-       "type": "number"
-      },
-      "orientationFlip": {
-       "type": "number"
-      },
-      "sensor": {
-       "type": "string"
-      },
-      "iso": {
-       "type": "number"
-      },
-      "shutterS": {
-       "type": "number"
+      "afPoint": {
+       "type": "null"
       },
       "aperture": {
        "type": "number"
       },
-      "focalLengthMm": {
-       "type": "number"
+      "cameraToneMap": {
+       "type": "boolean"
       },
       "capturedUnix": {
        "type": "number"
@@ -1398,6 +2089,9 @@
          "items": {
           "type": "number"
          }
+        },
+        "baselineExposure": {
+         "type": "number"
         },
         "calibrations": {
          "type": "array",
@@ -1418,45 +2112,81 @@
            }
           }
          }
-        },
-        "baselineExposure": {
-         "type": "number"
         }
        }
       },
-      "afPoint": {
-       "type": "null"
+      "focalLengthMm": {
+       "type": "number"
       },
-      "lensProfile": {
-       "type": "null"
+      "height": {
+       "type": "number"
+      },
+      "iso": {
+       "type": "number"
+      },
+      "lens": {
+       "type": "string"
       },
       "lensIdentity": {
        "type": "object",
        "fields": {
-        "lensId": {
-         "type": "string"
-        },
-        "lensModel": {
-         "type": "string"
-        },
-        "lensMake": {
-         "type": "string"
-        },
         "cropFactor": {
          "type": "number"
         },
         "focusDistanceM": {
          "type": "null"
+        },
+        "lensId": {
+         "type": "string"
+        },
+        "lensMake": {
+         "type": "string"
+        },
+        "lensModel": {
+         "type": "string"
         }
        }
+      },
+      "lensProfile": {
+       "type": "null"
+      },
+      "make": {
+       "type": "string"
+      },
+      "model": {
+       "type": "string"
+      },
+      "orientationFlip": {
+       "type": "number"
+      },
+      "sensor": {
+       "type": "string"
+      },
+      "shutterS": {
+       "type": "number"
       },
       "sourceKind": {
        "type": "string"
       },
       "sourceSpace": {
        "type": "null"
+      },
+      "width": {
+       "type": "number"
       }
      }
+    },
+    "lensfun": {
+     "type": "number"
+    },
+    "processVersion": {
+     "type": "number"
+    },
+    "render": {
+     "type": "string"
+    },
+    "revision": {
+     "type": "number"
     }
    }
   },
@@ -1474,6 +2204,42 @@
      "openedAt": {
       "type": "string"
      }
+    }
+   }
+  },
+  "library.render": {
+   "type": "object",
+   "fields": {
+    "assetKey": {
+     "type": "string"
+    },
+    "cameraProfile": {
+     "type": "null"
+    },
+    "cameraToneMap": {
+     "type": "boolean"
+    },
+    "etag": {
+     "type": "string"
+    },
+    "filmStock": {
+     "type": "null"
+    },
+    "lens": {
+     "type": "null"
+    },
+    "lensProfile": {
+     "type": "null"
+    },
+    "lut": {
+     "type": "null"
+    },
+    "monochromeStock": {
+     "type": "null"
+    },
+    "needs": {
+     "type": "array",
+     "items": null
     }
    }
   },
@@ -2388,7 +3154,39 @@
    "fields": {
     "takes": {
      "type": "array",
-     "items": null
+     "items": {
+      "type": "object",
+      "fields": {
+       "developing": {
+        "type": "boolean"
+       },
+       "films": {
+        "type": "array",
+        "items": null
+       },
+       "fps": {
+        "type": "number"
+       },
+       "movie": {
+        "type": "string"
+       },
+       "movieBytes": {
+        "type": "number"
+       },
+       "path": {
+        "type": "string"
+       },
+       "rotation": {
+        "type": "number"
+       },
+       "sensor": {
+        "type": "array",
+        "items": {
+         "type": "number"
+        }
+       }
+      }
+     }
     },
     "videos": {
      "type": "boolean"
