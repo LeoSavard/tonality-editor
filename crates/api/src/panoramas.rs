@@ -1097,7 +1097,7 @@ pub async fn start(
                 match way {
                     Way::Larger => {
                         "There is no larger picture to make of it: the phone's is as large as its frames, or as \
-                         this server's editor opens whole, or the phone decided nothing of it."
+                         this server's memory allows now, or the phone decided nothing of it."
                     }
                     _ => "This server doesn't merge it that way.",
                 },

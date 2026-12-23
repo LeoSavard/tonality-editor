@@ -34,6 +34,9 @@ machine without a GPU encoder catches the contract's machine-dependent values (b
 2026-12-22).
 
 **Landed since 2026-12-21** (newest first; PEER.md has the details the phone needs):
+- **Pictures larger than a texture** (branch `full-size`, stacked on `panorama-agree`, not merged; PEER S-47;
+  "Pictures larger than a texture", below): the editor's loupe and export draw a linear DNG of any size at its own
+  pixels, and a merged panorama is no longer held to 16,384 pixels a side.
 - **A panorama three ways** (branch `panorama-agree`, PEER S-45; "A choice after the first render", below): the first
   merge is the phone's picture; then the same larger and this server's own can be asked for, each a photo of its own.
 - Panoramas' packages through Send footage (branch `pano-plumbing`, PEER S-41; not merged or deployed): kept whole in
@@ -135,6 +138,66 @@ phone's side is its branch of the same name (tonalite-ios, docs/PANORAMA.md, "Th
 - **Waiting on the owner:** whether the software renderer's ingest of clipped highlights is looked at (the research
   section, "What is not known", 3).
 
+## Pictures larger than a texture (2026-12-23), branch `full-size`
+
+Stacked on `panorama-agree` (82361bb); not merged, no pull request. The owner's answer that day to "whether to lift
+the editor's 16,384 px limit": "Yes". The design is DESIGN.md §15, "Pictures larger than a texture"; what the phone
+needs is PEER S-47.
+
+- **What changed.** A linear DNG longer than the graphics card's texture was opened averaged down by a whole factor,
+  and its loupe and exports were of that. Now the session holds it averaged down (the overview) with a reader of
+  the file, and the loupe's tile and the export are developed from the file's own pixels
+  (`crates/worker/src/regions.rs`; `linear_dng::Reader`; `RetouchPass::spot`). The loupe's develop of a rectangle
+  moved from `loupe_png` into `regions::Regions`, unchanged for a picture held whole; the export of a picture that
+  fits a texture is as it was (`export::whole`), a larger one is made in tiles (`export::in_tiles`).
+- **The merge's limit** (`Limits::EDITOR`) is now 600 million pixels and 65,535 a side: what a linear DNG's file
+  holds (4 GB) and a JPEG's side. The `larger` way and this server's own are drawn as large as the memory free
+  allows where their frames' own size needs more (`ways::fitted`, `fitted_own`), rather than refused; `offers` says
+  that size.
+- **Measured** on the NVIDIA card, the 44-frame package: `larger` 25,629 × 16,308 (1.669 times the phone's) in 21 s
+  with 8.7 GB held, a file of 699 MB; `server` 17,912 × 11,192 in 55 s with 15.1 GB (its offer says 29.1: it takes
+  the phone's larger picture's size for its own before the cut, and that one is here two thirds larger). The first, in the
+  editor's worker: opened in 3.7 s (held at 12,815 × 8,154), a loupe tile of 1,024² in 0.03 s unedited and 0.16 to
+  0.33 s under an edit with noise reduction, sharpening, Texture, Clarity, Dehaze and three spots; exported at its own
+  size as a 16-bit TIFF (2.4 GB) in 19 s, as a JPEG in 20 s, edited in 34 s, and to 8,000 pixels in 32 s; 3.9 GB
+  held at the most. The second: opened in 2.0 s, exports in 10 to 17 s, 2.2 GB.
+- **Checks run:** the worker's three tests of it and `export`'s two on the software renderer (a picture exported
+  whole and in tiles, its loupe both ways: the same samples unedited, with noise reduction and sharpening, and
+  through two gradient masks; 0.25 % of the full scale apart at most, 0.004 % on average, with the maps, the spots,
+  a crop and a straightening); `tonality-raw`'s (a rectangle read is that part of the whole decode, value for
+  value); `tonality-merge`'s 48. On the real file, the loupe's tiles against the same places of the exports (0.2 to
+  0.5 of 255 apart on average, through the JPEG's own loss), and a crop across the meeting of four tiles looked
+  at: no seam. `./dev/ci-checks` whole, on the software renderer: its 11 steps pass.
+- **How to check a large file:** `TONALITY_LARGE_DNG=<file> TONALITY_LARGE_OUT=<folder> cargo test --release -p
+  tonality-worker --all-features --lib -- --ignored a_large_picture --nocapture` writes the loupe's tiles and the
+  exports there and says how long each took.
+- **Found on the way:** the whole export makes the whole-frame maps from the picture after noise reduction and
+  sharpening, the loupe from the picture before them (DESIGN.md §7 says so of the loupe: "that doesn't show"). On a
+  synthetic picture of 2,200 pixels with strong fine patterns the two are far apart with Dehaze and noise reduction
+  together (10 % of the full scale on average); on a real picture a map's texel averages many more pixels and it
+  was not measured. The tiles follow the loupe.
+- **A fault found on the way, not fixed (it is the engine's, and was there before):** noise reduction makes a
+  picture black, or nearly, when its measured noise does not grow with the light (`NoiseModel` with `gain` 0 and
+  `read` above 0, which `noise::fit` gives when the fitted slope is negative). The generalized Anscombe transform
+  (`shaders/detail/to_opponent.wgsl`, `from_opponent.wgsl`, `tonality_color::noise::forward` and `inverse`) then
+  holds the gain at 10⁻¹² and adds `read / gain²`, about 10¹⁹, to every pixel: a 32-bit float has nothing left for
+  the picture. Seen on this branch's first test picture (the same noise at every level: `gain` 0, `read` 8.7 × 10⁻⁶;
+  the luminance or the chroma slider alone took the export's mean from about 0.65 to 0.04, in the whole-picture
+  export too), which is why the test picture's noise now grows with its light. Not seen on the real merged pictures
+  (`gain` 2.9 × 10⁻²³ with `read` 0 on one, where the arithmetic holds; no model on the other, so the fixed
+  transform); whether a photo in the library measures that way was not looked for. The transform can be written
+  without the large term (subtract its value at zero light: `2·lum / (√(gain·lum + c) + √c)` with
+  `c = ⅜·gain² + read`, and the inverse to match); not done here.
+- **Not checked:** the page and the loupe in a browser on such a picture (the routes were not run, the worker's
+  functions were); an oriented real file (the tests' picture is turned a quarter); a lens profile on a picture read
+  by parts (that branch of the rectangle's develop is the loupe's, unchanged, and no test picture has a profile);
+  a painted mask, a model's (subject, sky, a person), a colour range and the depth effects on one (they are made
+  from the overview and read by place, as before, untested at this size; a gradient's is tested); a Lightroom panorama's JPEG XL tiles read by parts (the reading is shared with the whole decode,
+  the placing is tested on Tonalité's own tiles only); a machine short of memory really fitting a merge to it (the
+  arithmetic is tested).
+- **Not done:** a JPEG, HEIC or TIFF longer than a texture; the preview of an editor without WebGPU zoomed in past
+  the overview; the phone's words (PEER S-47).
+
 ## A choice after the first render (2026-12-23), branch `panorama-agree`
 
 The owner, that day: "I want the best quality possible, so if the phone is limited to what was done tonight, that's
@@ -185,10 +248,8 @@ cost of compute that not everyone can afford". The ways, the measurements and wh
   `Cutting seams`); the page's smoke test has no panorama in it (`push-smoke.mjs`); a merge refused for
   memory on a machine that is really short (the refusal is tested with a stand-in, and by its arithmetic); the
   phone's side, which does not send a package yet.
-- **Waiting on the owner:** (1) **Full size.** Every way is held to 16 384 pixels on its longer side, because the
-  editor opens a longer picture averaged down by a whole factor (the research section, "The limit is the editor's"):
-  the 44-frame package could be 25 633 × 16 310 and is written at 16 384 × 10 425. Lifting it means the editor
-  drawing a picture in tiles, which is work on the editor, not on the merge. (2) **Which picture is the better one**,
+- **Waiting on the owner:** (1) **Full size**: answered ("Yes", 2026-12-23) and done on the branch `full-size`
+  ("Pictures larger than a texture", above). (2) **Which picture is the better one**,
   by eye. This server's own merge cut through something that moved in the 17-frame package where the phone's method
   cut around it; that is mended (`Tonalité pano 2`: its seams are cut around what moved, by the phone's cut, and a
   frame is kept out of the blend where it differs; the research section, "The server's own seams"). What is left

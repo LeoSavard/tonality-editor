@@ -794,8 +794,20 @@ fn larger_is_as_large_as_the_limits_allow() {
     assert_eq!(r.len(), 2 + 4 * 1252);
     assert_eq!(cut.cells[0] + cut.cells[1], 1969 * 1252);
     assert!(super::Seams::labels(r, 1969 * 1253).is_some());
-    // The editor's textures: 16384 / 15354 = 1.067.
-    let (edge, by) = decided.larger(&Limits::EDITOR).unwrap();
+    // The editor's limits leave it its frames' own scale: 416 million pixels.
+    let (whole, by) = decided.larger(&Limits::EDITOR).unwrap();
+    assert!((by - 1.0 / 0.6).abs() < 1e-12);
+    assert_eq!(
+        (whole.solution.width, whole.solution.height),
+        (25590, 16283)
+    );
+    // A longest side: 16384 / 15354 = 1.067.
+    let (edge, by) = decided
+        .larger(&Limits {
+            max_pixels: 0,
+            max_edge: 16_384,
+        })
+        .unwrap();
     assert!((by - 16384.0 / 15354.0).abs() < 1e-12);
     assert_eq!((edge.solution.width, edge.solution.height), (16384, 10425));
     assert_eq!(edge.solution.seams.as_ref().unwrap().cell, 9);

@@ -115,7 +115,7 @@ pub fn pano_way(out: &Path, folder: &Path, way: &str) -> Result<()> {
     };
     let t0 = std::time::Instant::now();
     let (limits, memory) = (ways::Limits::EDITOR, ways::free_memory());
-    for o in ways::offers(folder, &limits).map_err(anyhow::Error::msg)? {
+    for o in ways::offers(folder, &limits, memory).map_err(anyhow::Error::msg)? {
         println!(
             "  {}: {}{}, needs about {:.1} GB",
             o.way.name(),

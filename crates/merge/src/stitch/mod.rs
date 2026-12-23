@@ -271,9 +271,9 @@ impl Decided {
 }
 
 /// How large a picture this machine may be asked for: the phone's own limit is its memory (`Options::max_pixels`,
-/// 150 million); a server's are its editor's. Tonalité's editor opens a picture whose longer side is over its
-/// graphics card's textures (16,384 pixels) averaged down by a whole factor, so a picture of 16,385 pixels is
-/// shown at 8,193: longer than that is worse, not better, until the editor draws in tiles.
+/// 150 million); a server's are its file's and its editor's. Tonalité's editor shows and exports a picture of any
+/// size at its own pixels (one larger than a graphics card's texture in tiles, `tonality-worker`'s `regions`), so
+/// what is left is what the files hold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
     /// The most pixels, 0 for any.
@@ -283,10 +283,12 @@ pub struct Limits {
 }
 
 impl Limits {
-    /// The editor's: its textures' side, and as many pixels as that allows.
+    /// The editor's: 600 million pixels, which as the half floats of a linear DNG are 3.6 GB before their
+    /// compression, under the 4 GB a classic TIFF's offsets reach (`tonality_raw::dng_write`); and 65,535 pixels a
+    /// side, the most a JPEG export has. A machine's memory may hold a picture to less (`ways`).
     pub const EDITOR: Limits = Limits {
-        max_pixels: 0,
-        max_edge: 16_384,
+        max_pixels: 600_000_000,
+        max_edge: 65_535,
     };
 }
 
@@ -404,7 +406,7 @@ pub fn drawn_larger(
     fits(decided, &frames)?;
     let (larger, by) = decided
         .larger(limits)
-        .ok_or("the picture is as large as its frames, or as this editor opens whole, already")?;
+        .ok_or("the picture is as large as its frames, or as the limits allow, already")?;
     let mut merged = drawn_as(frames, &larger, None, progress)?;
     merged.larger = Some(by);
     Ok(merged)

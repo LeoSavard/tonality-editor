@@ -39,8 +39,9 @@ use crate::export::Kit;
 /// (`panoramas.merge` in `/api/device/capabilities`). True once the stitch is in.
 pub const BUILT: bool = true;
 
-/// What a merged picture is held to here: the editor opens a DNG whole up to its longest texture (16,384 pixels a
-/// side, `tonality_raw::linear_dng::decode_with`), and averages a longer one down by a whole factor.
+/// What a merged picture is held to here: what its file holds and a JPEG export's longest side
+/// (`Limits::EDITOR`). The editor shows and exports a DNG of any size at its own pixels, one larger than a texture
+/// in tiles (`crate::regions`).
 pub const LIMITS: Limits = Limits::EDITOR;
 
 /// The ways this worker merges a package, as `/v1/capabilities` says them (`panoramaWays`).
@@ -388,9 +389,10 @@ pub struct WaysRequest {
 }
 
 /// What each way would make of the package in `dir` within `limits`, with `free` bytes of memory to give: `{ free,
-/// ways: [offer + fits] }`, `fits` whether what it needs is free (unknown counts as free: the merge itself asks again).
+/// ways: [offer + fits] }`. The larger and the server's own are offered as large as the memory free now allows;
+/// `fits` whether what a way needs is free (unknown counts as free: the merge itself asks again).
 fn offered(dir: &FsPath, limits: &Limits, free: Option<u64>) -> Result<serde_json::Value, String> {
-    let ways: Vec<serde_json::Value> = ways::offers(dir, limits)?
+    let ways: Vec<serde_json::Value> = ways::offers(dir, limits, free)?
         .into_iter()
         .map(|o| {
             let mut v = serde_json::to_value(&o).unwrap_or_default();
@@ -557,7 +559,9 @@ mod tests {
     }
 
     /// What each way would make of a package (the contract's, two frames the phone has not merged) is said with
-    /// what it needs and whether that is free here: all of them when the machine doesn't say what is free.
+    /// what it needs and whether that is free here: all of them when the machine doesn't say what is free. The
+    /// server's own is offered as large as what is free allows, and does not fit only where there is not room for
+    /// what it holds before its first pixel.
     #[test]
     fn the_ways_are_offered_with_whether_their_memory_is_free() {
         let tmp = tempfile::tempdir().unwrap();
@@ -573,10 +577,19 @@ mod tests {
         );
         assert_eq!(
             (ways[0]["fits"].as_bool(), ways[1]["fits"].as_bool()),
-            (Some(true), Some(false)),
+            (Some(true), Some(true)),
             "{v}"
         );
-        assert!(ways[1]["needs"].as_u64().unwrap() > 2_000_000_000);
+        let needs = ways[1]["needs"].as_u64().unwrap();
+        assert!((1_900_000_000..=2_000_000_000).contains(&needs), "{v}");
+        let short = offered(tmp.path(), &LIMITS, Some(1_000_000_000)).unwrap();
+        let ways = short["ways"].as_array().unwrap();
+        assert_eq!(
+            (ways[0]["fits"].as_bool(), ways[1]["fits"].as_bool()),
+            (Some(true), Some(false)),
+            "{short}"
+        );
+        assert!(ways[1]["needs"].as_u64().unwrap() > 1_000_000_000);
         let unknown = offered(tmp.path(), &LIMITS, None).unwrap();
         assert!(unknown["free"].is_null());
         assert!(

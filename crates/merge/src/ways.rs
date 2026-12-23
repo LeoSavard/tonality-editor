@@ -127,6 +127,30 @@ fn decided(folder: &Path, package: &Package) -> Option<Decided> {
     })
 }
 
+/// `limits`, held also to the picture the phone's method can draw from `frames` pixels in all with `memory` bytes to
+/// give (`needs`, turned about): a picture this machine cannot hold at its frames' own size now is drawn as large as
+/// it can, not refused. `None` asks nothing of the memory.
+pub fn fitted(limits: &Limits, frames: u64, memory: Option<u64>) -> Limits {
+    let Some(free) = memory else {
+        return *limits;
+    };
+    let most = ((free / 7 * 6).saturating_sub(300_000_000 + frames * 71 / 10) / 12).max(1) as usize;
+    Limits {
+        max_pixels: if limits.max_pixels > 0 {
+            limits.max_pixels.min(most)
+        } else {
+            most
+        },
+        ..*limits
+    }
+}
+
+/// The most pixels this server's own solve's picture may have before it is cut, for `frames` pixels in all and
+/// `memory` bytes to give (`needs_own`, turned about).
+pub fn fitted_own(frames: u64, memory: u64) -> u64 {
+    (memory / 7 * 6).saturating_sub(1_000_000_000 + frames * 67 / 10) / 42
+}
+
 /// The picture a limit allows of `pixels`: all of them, or as many as a square of its longest side.
 fn within(limits: &Limits, pixels: u64) -> u64 {
     let mut most = pixels;
@@ -139,16 +163,19 @@ fn within(limits: &Limits, pixels: u64) -> u64 {
     most
 }
 
-/// What each way would make of the package in `folder`, within `limits`: the phone's always, the larger where
-/// the phone decided and the picture can be larger, the server's own always. Nothing is merged; the record and
-/// what the phone decided are read. An error for a folder whose record does not read.
-pub fn offers(folder: &Path, limits: &Limits) -> Result<Vec<Offer>, String> {
+/// What each way would make of the package in `folder`, within `limits` and with `memory` bytes to give (`None`
+/// asks nothing of it): the phone's always, the larger where the phone decided and the picture can be larger, the
+/// server's own always. The larger and the server's own are as large as the memory allows where their frames' own
+/// size needs more (`fitted`). Nothing is merged; the record and what the phone decided are read. An error for a
+/// folder whose record does not read.
+pub fn offers(folder: &Path, limits: &Limits, memory: Option<u64>) -> Result<Vec<Offer>, String> {
     let package = Package::read(folder)?;
     let frames: u64 = package
         .frames
         .iter()
         .map(|f| (f.width * f.height) as u64)
         .sum();
+    let limits = &fitted(limits, frames, memory);
     let decided = decided(folder, &package);
     let mut out = vec![];
     match &decided {
@@ -198,6 +225,11 @@ pub fn offers(folder: &Path, limits: &Limits) -> Result<Vec<Offer>, String> {
             (w * h * by * by * OWN_CANVAS).round() as u64
         }
         None => within(limits, frames),
+    };
+    // Its own memory's: 42 bytes a pixel where the phone's method takes 12 (`own::stitch` makes it so).
+    let canvas = match memory {
+        Some(free) => canvas.min(fitted_own(frames, free).max(1)),
+        None => canvas,
     };
     out.push(Offer {
         way: Way::Server,
@@ -288,6 +320,8 @@ pub fn merge_package(
             notes: vec![format!("method: {}", pano::METHOD)],
         });
     }
+    // As large as this machine's memory allows now, where the frames' own size needs more.
+    let limits = &fitted(limits, frames, memory);
     let found = decided(folder, &package);
     let larger = found.as_ref().and_then(|d| d.larger(limits));
     // Before a frame is developed: what the picture will take.
@@ -300,7 +334,7 @@ pub fn merge_package(
         }
         (Way::Larger, Some(_), None) => {
             return Err(
-                "The phone's picture is as large as its frames, or as this server's editor opens whole, already."
+                "The phone's picture is as large as its frames, or as this server's files and memory allow, already."
                     .into(),
             );
         }
@@ -398,7 +432,12 @@ mod tests {
             let ratio = needed as f64 / measured;
             assert!((1.0..1.4).contains(&ratio), "{needed} for {measured}");
         }
-        assert_eq!(within(&Limits::EDITOR, 1 << 40), 16_384 * 16_384);
+        assert_eq!(within(&Limits::EDITOR, 1 << 40), 600_000_000);
+        let edge = Limits {
+            max_pixels: 0,
+            max_edge: 16_384,
+        };
+        assert_eq!(within(&edge, 1 << 40), 16_384 * 16_384);
         assert_eq!(within(&Limits::EDITOR, 1000), 1000);
     }
 
@@ -452,7 +491,7 @@ mod tests {
         std::fs::copy(&record, tmp.path().join(crate::package::FILE)).unwrap();
         let frames = 2 * 4224 * 3024;
 
-        let alone = offers(tmp.path(), &Limits::EDITOR).unwrap();
+        let alone = offers(tmp.path(), &Limits::EDITOR, None).unwrap();
         assert_eq!(
             alone.iter().map(|o| o.way).collect::<Vec<_>>(),
             [Way::Phone, Way::Server]
@@ -470,7 +509,7 @@ mod tests {
             .unwrap()
         };
         write(&decided);
-        let all = offers(tmp.path(), &Limits::EDITOR).unwrap();
+        let all = offers(tmp.path(), &Limits::EDITOR, None).unwrap();
         assert_eq!(all.iter().map(|o| o.way).collect::<Vec<_>>(), Way::ALL);
         assert_eq!((all[0].width, all[0].height), (Some(4000), Some(2000)));
         assert_eq!(
@@ -502,6 +541,7 @@ mod tests {
                 max_pixels: 0,
                 max_edge: 5000,
             },
+            None,
         )
         .unwrap();
         assert_eq!((held[1].width, held[1].times), (Some(5000), Some(1.25)));
@@ -516,10 +556,33 @@ mod tests {
                 max_pixels: 0,
                 max_edge: 4000,
             },
+            None,
         )
         .unwrap();
         assert_eq!(
             none.iter().map(|o| o.way).collect::<Vec<_>>(),
+            [Way::Phone, Way::Server]
+        );
+        // Memory under what the frames' own size needs holds the larger picture, and the server's own, to what
+        // it allows: offered at that size, which then fits; with room for all of it, as with nothing said.
+        let room = needs(frames, 5000 * 2500);
+        let fit = offers(tmp.path(), &Limits::EDITOR, Some(room)).unwrap();
+        let (w, h) = (fit[1].width.unwrap(), fit[1].height.unwrap());
+        assert!((4990..=5000).contains(&w) && h * 2 == w, "{w} × {h}");
+        assert!(fit[1].needs <= room);
+        // The server's own needs a gigabyte before its first pixel: it is offered at its least, and does not fit.
+        assert!(fit[2].needs < all[2].needs && fit[2].needs > room);
+        let own = needs_own(frames, 4000 * 2000);
+        let fit = offers(tmp.path(), &Limits::EDITOR, Some(own)).unwrap();
+        assert!(fit[2].needs <= own && fit[2].needs > own / 10 * 9);
+        assert_eq!(
+            offers(tmp.path(), &Limits::EDITOR, Some(1 << 40)).unwrap(),
+            all
+        );
+        // With next to none, no larger picture is offered: the merge itself says what it needs.
+        let little = offers(tmp.path(), &Limits::EDITOR, Some(1 << 20)).unwrap();
+        assert_eq!(
+            little.iter().map(|o| o.way).collect::<Vec<_>>(),
             [Way::Phone, Way::Server]
         );
 
@@ -527,8 +590,8 @@ mod tests {
         let mut other = decided.clone();
         other.solution.frames[1].name = "003-main.dng".into();
         write(&other);
-        assert_eq!(offers(tmp.path(), &Limits::EDITOR).unwrap(), alone);
+        assert_eq!(offers(tmp.path(), &Limits::EDITOR, None).unwrap(), alone);
 
-        assert!(offers(&tmp.path().join("nothing"), &Limits::EDITOR).is_err());
+        assert!(offers(&tmp.path().join("nothing"), &Limits::EDITOR, None).is_err());
     }
 }

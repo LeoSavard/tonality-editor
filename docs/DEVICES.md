@@ -613,8 +613,9 @@ never in its place: `merged_<package>_larger.dng` and `merged_<package>_server.d
 
 - `larger`: what the phone decided, drawn at the frames' own scale. The phone writes 150 million pixels at most, so
   a large panorama's picture is smaller than its frames; this is the same picture with every pixel the frames
-  have, up to 16,384 on its longer side (what Tonalité's editor opens whole). Offered only where the phone decided
-  and the picture can be larger by a fiftieth or more.
+  have, up to 600 million pixels and 65,535 a side (what its file holds; Tonalité's editor shows and exports a
+  picture of any size at its own pixels), or as large as the worker's free memory allows where that is less.
+  Offered only where the phone decided and the picture can be larger by a fiftieth or more.
 - `server`: this server's own merge of the same frames (its own matching, its seams cut around what moved between
   frames and blended in bands, cut to a rectangle, in the camera's own colour). Another picture, not the phone's
   made finer: the frames are matched and placed again, so its framing and its seams are its own, and it takes two
@@ -634,10 +635,12 @@ ways; `made` is that picture's `{ width, height, method }`.
 Asking: `POST …/panoramas/{id}/merge` with `{ "way": "larger" }` or `{ "way": "server" }` (no body, `{}` or `{ "way":
 "phone" }` is the first merge, as before): `202` and the package, the way `queued`. `409` with a sentence before the
 first merge is filed, while it is merging or merged that way, or when there is nothing larger to make; `422` for a
-way this server does not know; `503` when its worker does not answer. Nothing is refused for `fits: false`: the
-estimate runs high, and the merge itself asks again, of the picture it will really make, before it holds any of it
-("This server's own merge of it needs about 19 GB of memory for a picture of 16384 × 10296; 12 GB is free."), ending
-`failed` with that sentence and nothing written. `DELETE …/merge?way=larger` gives one way's merge up; without `way`,
+way this server does not know; `503` when its worker does not answer. The `larger` way and the server's own are
+offered, and made, as large as the memory free allows where their frames' own size needs more, so the `width` and
+`height` offered can change with what is free. Nothing is refused for `fits: false`: the estimate runs high, and
+the merge itself asks again, of the picture it will really make, before it holds any of it; one that has no room
+even for a picture of a million pixels ends `failed` with a sentence ("This server's own merge of it needs about
+18 GB of memory for a picture of 20864 × 12160; 1 GB is free.") and nothing written. `DELETE …/merge?way=larger` gives one way's merge up; without `way`,
 every merge of the package under way.
 
 | Method | Path | Purpose |
