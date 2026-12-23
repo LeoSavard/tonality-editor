@@ -45,7 +45,7 @@ consistent", a user getting "the exact same result on both platforms". The serve
 - **Checked:** `cargo fmt --all --check`; Clippy with warnings denied on the three crates, core and with every module
   of theirs on; the two contract tests, first writing the file, then holding it, then with a tampered copy and a
   made-up phone file (both fail naming the keys); the colour crate's and `tonality-dev`'s tests; `npm test`.
-- **The phone:** PEER.md S-41 (the file's shape, and the ask: its `ContractTests` reading the server's copy in place
+- **The phone:** PEER.md S-42 (the file's shape, and the ask: its `ContractTests` reading the server's copy in place
   of the hard-coded 14, and its own `contract/phone/pipeline.json`).
 - **Not done:** constants outside `params.rs` that also shape pixels are not in the file yet (`jmh.rs`'s vibrance
   and gamut mapping, `depth.rs`'s blur and haze reach, `spline::LUT_SIZE`, `tone.rs`'s headroom); the shaders'
