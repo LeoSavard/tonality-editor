@@ -239,16 +239,43 @@ struct Contract {
 struct Case {
     name: String,
     notes: Vec<String>,
-    /// What the merge decided, as a `merge.json` has it, but for its seams' runs.
+    /// What the merge decided, as a `merge.json` has it, but for its seams' runs and, until `unpacked`, its frames'
+    /// warps.
     solution: Solution,
     /// The seams' runs (`Cut::runs`) in one line, a space between two numbers.
     seams: Option<String>,
+    /// Each frame's warp (`Placed::warp`) in one line, a space between two numbers, and nothing for a frame that
+    /// has none: a frame moved to meet its neighbours has 1 682 numbers (`meet`).
+    #[serde(default)]
+    warps: Option<Vec<Option<String>>>,
     /// The merged picture at eight places across and six down (red, green, blue each, 1 the file's white).
     probes: Vec<Vec<f32>>,
     /// Where the picture is whole, as the phone found it (`Stitcher.Result.whole`): x0, y0, x1, y1 in its
     /// pixels; left out where that is all of it.
     #[serde(default)]
     whole: Option<Vec<usize>>,
+}
+
+impl Case {
+    /// As a merge has it: the frames' warps put back into `solution` from their lines.
+    fn unpacked(mut self) -> Case {
+        if let Some(warps) = self.warps.take() {
+            assert_eq!(
+                warps.len(),
+                self.solution.frames.len(),
+                "{}: a warp's line a frame",
+                self.name
+            );
+            for (frame, line) in self.solution.frames.iter_mut().zip(warps) {
+                frame.warp = line.map(|line| {
+                    line.split(' ')
+                        .map(|n| n.parse().expect("a number"))
+                        .collect()
+                });
+            }
+        }
+        self
+    }
 }
 
 /// Whether a picture is whole where the phone's is: the same rectangle, to two pixels a side (a pixel at the very
@@ -526,7 +553,8 @@ fn the_merge_is_the_phones() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../contract/phone/panorama-merge.json");
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    let contract: Contract = serde_json::from_str(&text).expect("the contract reads");
+    let mut contract: Contract = serde_json::from_str(&text).expect("the contract reads");
+    contract.cases = contract.cases.into_iter().map(Case::unpacked).collect();
     assert_eq!(
         contract.method,
         super::METHOD,

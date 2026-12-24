@@ -34,6 +34,9 @@ machine without a GPU encoder catches the contract's machine-dependent values (b
 2026-12-22).
 
 **Landed since 2026-12-21** (newest first; PEER.md has the details the phone needs):
+- **The phone's method makes the frames meet along the seams, here too** (branch `panorama-seams-meet`, stacked on
+  `panorama-light-change`, not merged; PEER S-56; "Frames made to meet along the seams", below): `Tonalité stitch
+  3`, `stitch::meet`, a frame's warp a grid of any side. To land with the phone's branch of the same name.
 - **A frame taken when the light had changed is brought to the others, by both merges** (branch
   `panorama-light-change`, from main, not merged; PEER S-55; "A frame taken when the light had changed", below):
   the phone's method is its 2 here too (`Tonalité stitch 2`: gains levelled on their middle one, a colour a frame,
@@ -156,7 +159,7 @@ renders to be the same, or have both versions coexist in peace." What was built 
 phone's side is its branch of the same name (tonalite-ios, docs/PANORAMA.md, "The same merge on the server").
 
 - **Built, in `tonality-merge`:** `stitch`, the phone's merge written again file for file (`METHOD`, "Tonalité
-  stitch 1" then; 2 since `panorama-light-change`, above); `stitch::Decided` and `stitch::drawn`, a picture drawn from what a merge decided (the package's
+  stitch 1" then; 2 since `panorama-light-change` and 3 since `panorama-seams-meet`, above); `stitch::Decided` and `stitch::drawn`, a picture drawn from what a merge decided (the package's
   `merge.json`, which the phone's merge now writes); `stitch::editor` (feature `editor`), the editor's ingest and DNG
   writer around it: `merge_package(gpu, ingest, folder, out, software, options, progress)` is a folder in and the
   merged file out. `pano::METHOD` names the server's own solve.
@@ -190,6 +193,39 @@ phone's side is its branch of the same name (tonalite-ios, docs/PANORAMA.md, "Th
   offers more ("A choice after the first render", next).
 - **Waiting on the owner:** whether the software renderer's ingest of clipped highlights is looked at (the research
   section, "What is not known", 3).
+
+## Frames made to meet along the seams (2026-12-24), branch `panorama-seams-meet`
+
+Stacked on `panorama-light-change`; not merged, no pull request. The phone's side is its branch of the same name
+(tonalite-ios, docs/PANORAMA.md, "Seams", step 5, and "Frames made to meet"; PEER P-59), and **the two land
+together**, after `panorama-light-change` on both sides: between them a phone's `merge.json` is another method's
+here. What it is for and what was measured:
+[research/multi-frame-and-denoise.md](research/multi-frame-and-denoise.md), "Frames made to meet along the seams".
+
+- **Built, in `stitch`** (`METHOD`, "Tonalité stitch 3"): `meet` (new), the phone's `Meet.swift` line for line:
+  `run` measures the two frames of each seam against each other along it and fits each frame's warp, three times
+  over; `Options` are the phone's (29 points a side, a search of 48 pixels, a place every 18). `lens::Warp` is a
+  square grid of any side (`Warp::new`, `side`, `side_of`; its fields are private now), which `adjust`, `fits` and
+  `drawn_as` follow. `finish` has the step ("Closing seams", after "Cutting seams"), softens the seams again for
+  the frames as they end (`Seams::decided`) and adds the note. `Options::meet` (true) turns it off for a merge
+  decided here. `contract::Case` reads the contract's `warps` (a frame's warp on one line) back into the solution.
+  `contract/phone/panorama-merge.json` is the phone's new one, copied by hand as before (`SOURCE` says its commit).
+- **Measured** on the NVIDIA card, on the capture of the section below (read where it is, nothing of it here):
+  drawn as the phone decided, the phone's picture but for 0.0095 % of its values, in 9 s; decided here in 12 s,
+  the two frames of a seam 10.3 pixels apart at the middle place before and 0.7 after (the phone's own: 9.8, then
+  0.7).
+- **Checks run:** `./dev/run ./dev/ci-checks` whole on the software renderer, after a `fetch` in this worktree:
+  all eleven steps passed (core 574 tests, full 784). In them: the merge crate's 55 (`stitch::contract` against
+  the phone's new file, every number 0.0 apart, decided here and drawn as decided; `meet`'s own two, the phone's
+  of the same names). On the card, `tonality-dev pano-package … --way phone` and `--solve` on the capture.
+- **Not checked, and what it leaves:** (1) Nothing was driven in a browser or through the worker's job: the
+  worker passes the step's name on as it does the others'. (2) This server's own solve (`pano`, the `server` and
+  `cylinder` ways) has no such step: on a capture taken at arm's length its seams still show things twice, and it
+  places fewer frames than the phone's method to begin with (the section below, "Not checked", 2). The same step
+  would serve it; not built. (3) Where a seam crosses the edge of a thing in front of something far, the edge
+  still steps: a seam that knew where the frames could not be made to meet would go around more of those; not
+  built on either side.
+- **For the phone:** PEER S-56. Nothing to change there beyond its own branch.
 
 ## A frame taken when the light had changed (2026-12-24), branch `panorama-light-change`
 
