@@ -497,6 +497,7 @@ mod history {
                 checkpoint: false,
                 session: Some("tab"),
                 user: None,
+                by: None,
                 resolves: None,
             },
             &[],
@@ -531,6 +532,7 @@ mod history {
                             checkpoint: false,
                             session: None,
                             user: Some("Léo"),
+                            by: None,
                             resolves: None,
                         },
                         "sha",
@@ -569,6 +571,118 @@ mod history {
             edits[2],
             "sc:Edit is still the current edit on its own"
         );
+    }
+
+    /// Where each save came from (`by`) survives the file, and is what `last_edit` gives back; a node from before
+    /// it was kept, without one, still reads; a photo never edited has no last edit.
+    #[test]
+    fn where_a_save_came_from_round_trips_through_the_sidecar_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let roots = [tmp.path().canonicalize().unwrap()];
+        let original = fixture(tmp.path(), "IMG_1.HEIC");
+        assert!(
+            SidecarDoc::load(&original)
+                .unwrap()
+                .last_edit(None)
+                .is_none()
+        );
+        let mut heads = Vec::new();
+        for (e, by) in [(ev(0.25), "device:abc123"), (ev(0.5), "web")] {
+            let base = SidecarDoc::load(&original).unwrap().history().head;
+            update(&original, &roots, |d| {
+                heads.push(
+                    d.commit(
+                        &Commit {
+                            edit: &e,
+                            base: &base,
+                            checkpoint: false,
+                            session: Some("tab"),
+                            user: None,
+                            by: Some(by),
+                            resolves: None,
+                        },
+                        "sha",
+                    )?
+                    .head,
+                );
+                Ok(())
+            })
+            .unwrap();
+        }
+        let doc = SidecarDoc::load(&original).unwrap();
+        let h = doc.history();
+        assert_eq!(h.node(ORIGINAL).unwrap().by, None);
+        assert_eq!(
+            h.node(&heads[0]).unwrap().by.as_deref(),
+            Some("device:abc123")
+        );
+        assert_eq!(h.node(&heads[1]).unwrap().by.as_deref(), Some("web"));
+        let last = doc.last_edit(None).unwrap();
+        assert_eq!(
+            (last.id.as_str(), last.by.as_deref()),
+            (heads[1].as_str(), Some("web"))
+        );
+
+        // A history written before `by`: its nodes read, without it.
+        update(&original, &roots, |d| {
+            for n in d.sidecar["history"]["nodes"].as_array_mut().unwrap() {
+                n.as_object_mut().unwrap().remove("by");
+            }
+            Ok(())
+        })
+        .unwrap();
+        let doc = SidecarDoc::load(&original).unwrap();
+        let last = doc.last_edit(None).unwrap();
+        assert_eq!((last.id.as_str(), last.by), (heads[1].as_str(), None));
+        assert_eq!(doc.history().nodes.len(), 3);
+
+        // Back at the original: nothing to say.
+        update(&original, &roots, |d| d.checkout(ORIGINAL, "sha")).unwrap();
+        assert!(
+            SidecarDoc::load(&original)
+                .unwrap()
+                .last_edit(None)
+                .is_none()
+        );
+    }
+
+    /// A save that merges records where it came from on both nodes it makes, and `by` plays no part in whether
+    /// two saves merge, fork or amend.
+    #[test]
+    fn where_a_save_came_from_is_only_recorded() {
+        let commit = |h: &mut History, edit: &EditParams, base: &str, by: &str| {
+            h.commit(
+                &Commit {
+                    edit,
+                    base,
+                    checkpoint: true,
+                    session: Some("phone"),
+                    user: None,
+                    by: Some(by),
+                    resolves: None,
+                },
+                &[],
+            )
+            .unwrap()
+        };
+        let mut h = History::begin(&EditParams::default());
+        let a = commit(&mut h, &ev(0.5), ORIGINAL, "web").head;
+        // The same session's checkpoint amends, whatever `by` says.
+        let a2 = commit(&mut h, &ev(0.75), &a, "web").head;
+        assert_eq!(a, a2);
+        let b = save(&mut h, &ev(1.0), &a).head;
+        assert_ne!(b, a);
+        let mut late = ev(0.75);
+        late.saturation = 20.0;
+        let done = commit(&mut h, &late, &a, "device:p1");
+        let merged = done.merged.expect("different settings merge");
+        let node = h.node(&merged.node).unwrap();
+        assert_eq!(node.by.as_deref(), Some("device:p1"));
+        assert_eq!(
+            h.node(&merged.from[1]).unwrap().by.as_deref(),
+            Some("device:p1")
+        );
+        assert_eq!(h.node(&b).unwrap().by, None);
     }
 
     /// A version that drops something an earlier one had — the geometry reset, the last mask removed — comes
@@ -644,6 +758,7 @@ mod history {
                     checkpoint: false,
                     session: Some("phone"),
                     user: None,
+                    by: None,
                     resolves: None,
                 },
                 &[],
@@ -657,6 +772,7 @@ mod history {
                     checkpoint: false,
                     session: Some("desk"),
                     user: None,
+                    by: None,
                     resolves: None,
                 },
                 &[],
@@ -679,6 +795,7 @@ mod history {
                 checkpoint: false,
                 session: Some(session),
                 user: None,
+                by: None,
                 resolves: None,
             },
             &[],
@@ -772,6 +889,7 @@ mod history {
                     checkpoint: false,
                     session: Some("desk"),
                     user: None,
+                    by: None,
                     resolves: Some(&conflict.yours),
                 },
                 &[],
@@ -800,6 +918,7 @@ mod history {
                     checkpoint: false,
                     session: Some("desk"),
                     user: None,
+                    by: None,
                     resolves: Some(&conflict.yours),
                 },
                 &[],
@@ -918,6 +1037,7 @@ mod history {
                     checkpoint: true,
                     session: Some(session),
                     user: None,
+                    by: None,
                     resolves: None,
                 },
                 &[],
@@ -959,6 +1079,7 @@ mod history {
                     checkpoint: true,
                     session: Some("tab"),
                     user: None,
+                    by: None,
                     resolves: None,
                 },
                 &[],
@@ -999,6 +1120,7 @@ mod history {
                     checkpoint: true,
                     session: Some("tab"),
                     user: None,
+                    by: None,
                     resolves: None,
                 },
                 &[],
@@ -1054,6 +1176,7 @@ mod history {
                     checkpoint: true,
                     session: Some("t"),
                     user: None,
+                    by: None,
                     resolves: None,
                 },
                 &[],
@@ -1067,6 +1190,7 @@ mod history {
                 checkpoint: true,
                 session: Some("t"),
                 user: None,
+                by: None,
                 resolves: None,
             },
             &exported,
@@ -1087,6 +1211,7 @@ mod history {
                     checkpoint: true,
                     session: Some("t"),
                     user: None,
+                    by: None,
                     resolves: None,
                 },
                 &[],
@@ -1100,6 +1225,7 @@ mod history {
                 checkpoint: true,
                 session: Some("t"),
                 user: None,
+                by: None,
                 resolves: None,
             },
             &[],
@@ -1158,6 +1284,7 @@ mod history {
                     checkpoint: false,
                     session: None,
                     user: None,
+                    by: None,
                     resolves: None,
                 },
                 "sha",
@@ -1192,6 +1319,7 @@ mod history {
                         checkpoint: false,
                         session: None,
                         user: None,
+                        by: None,
                         resolves: None,
                     },
                     &exported,
@@ -1232,6 +1360,7 @@ mod history {
                     checkpoint: false,
                     session: None,
                     user: None,
+                    by: None,
                     resolves: None,
                 },
                 &[],
@@ -1268,6 +1397,7 @@ mod history {
                             checkpoint: false,
                             session: None,
                             user: None,
+                            by: None,
                             resolves: None,
                         },
                         "sha",
@@ -1453,6 +1583,7 @@ mod history {
                         checkpoint: false,
                         session: None,
                         user: None,
+                        by: None,
                         resolves: None,
                     },
                     "sha",
@@ -1561,6 +1692,7 @@ fn settings_left_out_at_zero_are_turned_off_in_the_file_and_the_history() {
                         checkpoint: false,
                         session: None,
                         user: None,
+                        by: None,
                         resolves: None,
                     },
                     "sha",

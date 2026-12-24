@@ -1342,6 +1342,238 @@ pub(crate) mod tests {
         assert_eq!(listed["timelines"][0]["name"], "Cut");
     }
 
+    /// Every save records where it came from (`by`: `web` from the browser, `device:<id>` from a paired phone), and
+    /// Recent says each photo's last edit from the asker's side: the device by its current name, `self` for the one
+    /// asking, no name once it is removed; nothing for a photo never edited, no `by` for a save from before it was
+    /// recorded.
+    #[tokio::test]
+    async fn recent_says_where_each_photo_was_last_edited() {
+        let tmp = tempfile::tempdir().unwrap();
+        let photos = tmp.path().join("photos");
+        std::fs::create_dir_all(&photos).unwrap();
+        let mut config = crate::config::Config::default();
+        config.server.state_dir = tmp.path().join("state");
+        config
+            .roots
+            .push(crate::config::Root::new("Photos", &photos));
+        let app = App::new(config).unwrap();
+        let routes = routes(&app).merge(
+            Router::new()
+                .route(
+                    "/api/assets/{key}/edit",
+                    axum::routing::put(crate::put_edit),
+                )
+                .route("/api/recent", get(crate::recent))
+                .layer(axum::middleware::from_fn_with_state(app.clone(), layer))
+                .with_state(app.clone()),
+        );
+        let mut phones = Vec::new();
+        for name in ["Phone A", "Phone B"] {
+            let c = code(&routes).await;
+            let v = json(
+                routes
+                    .clone()
+                    .oneshot(request(
+                        "POST",
+                        PAIR,
+                        None,
+                        Some(serde_json::json!({ "code": c, "name": name })),
+                    ))
+                    .await
+                    .unwrap(),
+            )
+            .await;
+            let (token, id) = (
+                v["token"].as_str().unwrap().to_string(),
+                v["deviceId"].as_str().unwrap().to_string(),
+            );
+            let open = request(
+                "PUT",
+                &format!("/api/devices/{id}/grants"),
+                None,
+                Some(serde_json::json!({ "library": true })),
+            );
+            assert_eq!(
+                routes.clone().oneshot(open).await.unwrap().status(),
+                StatusCode::OK
+            );
+            phones.push((token, id));
+        }
+        // Five photos: saved by phone A, by the browser, by phone B (removed later), before `by`, and never.
+        let names = ["a.dng", "web.dng", "b.dng", "old.dng", "never.dng"];
+        let keys: Vec<String> = (0..names.len())
+            .map(|i| char::from(b'a' + i as u8).to_string().repeat(40))
+            .collect();
+        for (key, name) in keys.iter().zip(names) {
+            let path = photos.join(name);
+            std::fs::write(&path, b"raw").unwrap();
+            app.store
+                .put(
+                    "assets",
+                    key,
+                    &crate::AssetRecord {
+                        path,
+                        file_name: name.into(),
+                    },
+                )
+                .await
+                .unwrap();
+        }
+        app.store
+            .update("desk", &person::id(), |_: Option<crate::Desk>| {
+                crate::Desk {
+                    recent: keys
+                        .iter()
+                        .zip(names)
+                        .map(|(k, n)| crate::RecentItem {
+                            asset_key: k.clone(),
+                            file_name: n.into(),
+                            opened_at: "2026-12-24T10:00:00Z".into(),
+                        })
+                        .collect(),
+                    settings: crate::Settings::default(),
+                }
+            })
+            .await
+            .unwrap();
+        let mut edit = serde_json::to_value(tonality_color::EditParams::default()).unwrap();
+        edit["exposure"]["ev"] = serde_json::json!(0.5);
+        let save = |key: &str, device: bool, token: Option<&str>| {
+            let at = if device {
+                format!("/api/device/library/assets/{key}/edit")
+            } else {
+                format!("/api/assets/{key}/edit")
+            };
+            request(
+                "PUT",
+                &at,
+                token,
+                Some(serde_json::json!({ "edit": edit, "base": "original", "session": "tab" })),
+            )
+        };
+        for req in [
+            save(&keys[0], true, Some(&phones[0].0)),
+            save(&keys[1], false, None),
+            save(&keys[2], true, Some(&phones[1].0)),
+        ] {
+            let resp = routes.clone().oneshot(req).await.unwrap();
+            assert_eq!(resp.status(), StatusCode::OK);
+        }
+        let by = |i: usize| {
+            tonality_xmp::SidecarDoc::load(&photos.join(names[i]))
+                .unwrap()
+                .last_edit(None)
+                .unwrap()
+                .by
+        };
+        assert_eq!(by(0), Some(format!("device:{}", phones[0].1)));
+        assert_eq!(by(1).as_deref(), Some("web"));
+        assert_eq!(by(2), Some(format!("device:{}", phones[1].1)));
+        // A save from before `by` was kept.
+        let roots = [photos.canonicalize().unwrap()];
+        tonality_xmp::update(&photos.join(names[3]), &roots, |d| {
+            let mut e = tonality_color::EditParams::default();
+            e.exposure.ev = 0.25;
+            d.commit(
+                &tonality_xmp::Commit {
+                    edit: &e,
+                    base: "original",
+                    checkpoint: false,
+                    session: None,
+                    user: None,
+                    by: None,
+                    resolves: None,
+                },
+                &keys[3],
+            )
+            .map(|_| ())
+        })
+        .unwrap();
+
+        let recent = |token: Option<String>| {
+            let routes = routes.clone();
+            async move {
+                let at = if token.is_some() {
+                    "/api/device/library/recent"
+                } else {
+                    "/api/recent"
+                };
+                let resp = routes
+                    .oneshot(request("GET", at, token.as_deref(), None))
+                    .await
+                    .unwrap();
+                assert_eq!(resp.status(), StatusCode::OK);
+                json(resp).await
+            }
+        };
+        let who = |v: &serde_json::Value| -> Vec<serde_json::Value> {
+            v.as_array()
+                .unwrap()
+                .iter()
+                .map(|e| {
+                    e["lastEdit"]
+                        .get("by")
+                        .cloned()
+                        .unwrap_or(serde_json::Value::Null)
+                })
+                .collect()
+        };
+        let a = serde_json::json!({ "kind": "device", "name": "Phone A" });
+        let a_self = serde_json::json!({ "kind": "device", "name": "Phone A", "self": true });
+        let b = serde_json::json!({ "kind": "device", "name": "Phone B" });
+        let b_self = serde_json::json!({ "kind": "device", "name": "Phone B", "self": true });
+        let web = serde_json::json!({ "kind": "web" });
+        let null = serde_json::Value::Null;
+
+        let from_a = recent(Some(phones[0].0.clone())).await;
+        assert_eq!(
+            who(&from_a),
+            [a_self, web.clone(), b.clone(), null.clone(), null.clone()]
+        );
+        let entries = from_a.as_array().unwrap();
+        for e in &entries[..4] {
+            assert!(e["lastEdit"]["at"].as_str().unwrap().ends_with('Z'), "{e}");
+        }
+        assert!(
+            entries[3]["lastEdit"].is_object(),
+            "edited, from before `by`"
+        );
+        assert!(entries[3]["lastEdit"].get("by").is_none());
+        assert!(entries[4].get("lastEdit").is_none(), "never edited");
+        assert_eq!(entries[4]["fileName"], "never.dng");
+        assert_eq!(entries[0]["openedAt"], "2026-12-24T10:00:00Z");
+        assert_eq!(
+            who(&recent(Some(phones[1].0.clone())).await),
+            [a.clone(), web.clone(), b_self, null.clone(), null.clone()]
+        );
+        assert_eq!(
+            who(&recent(None).await),
+            [a.clone(), web.clone(), b, null.clone(), null.clone()]
+        );
+
+        // Phone B removed: its save is still a device's, without a name.
+        let gone = request(
+            "DELETE",
+            &format!("/api/devices/{}", phones[1].1),
+            None,
+            None,
+        );
+        assert_eq!(
+            routes.clone().oneshot(gone).await.unwrap().status(),
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(
+            who(&recent(None).await),
+            [
+                a,
+                web,
+                serde_json::json!({ "kind": "device" }),
+                null.clone(),
+                null
+            ]
+        );
+    }
+
     /// The library is closed to a device until its person opens it, and only its person can; closed again, it is
     /// refused at once.
     #[tokio::test]

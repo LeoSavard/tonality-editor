@@ -1,0 +1,31 @@
+[
+  {
+    "assetKey": "0123456789abcdef0123456789abcdef01234567",
+    "fileName": "DSC_0001.NEF",
+    "lastEdit": {
+      "at": "<varies>",
+      "by": {
+        "kind": "device",
+        "name": "Contract phone",
+        "self": true
+      }
+    },
+    "openedAt": "<varies>"
+  },
+  {
+    "assetKey": "1111111111111111111111111111111111111111",
+    "fileName": "DSC_0002.NEF",
+    "lastEdit": {
+      "at": "<varies>",
+      "by": {
+        "kind": "web"
+      }
+    },
+    "openedAt": "<varies>"
+  },
+  {
+    "assetKey": "2222222222222222222222222222222222222222",
+    "fileName": "DSC_0003.NEF",
+    "openedAt": "<varies>"
+  }
+]
