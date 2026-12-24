@@ -43,6 +43,7 @@ pub mod render;
 pub mod rotation;
 pub mod seams;
 pub mod steady;
+mod tones;
 pub mod whole;
 
 use crate::{burst, package};
@@ -62,7 +63,11 @@ use std::path::Path;
 ///
 /// 3 (2026-12-24): once the seams are cut, the frames are made to meet along them (`meet`); a frame's warp is a
 /// grid as fine as whoever fitted it made it, 8 × 8 points or 29 × 29.
-pub const METHOD: &str = "Tonalité stitch 3";
+///
+/// 4 (2026-12-24): the fits read the dark places two frames share, each believed by its light, where they read
+/// only what is over a hundredth of white; the tone smoothing gives way to what moved and is held less; the seams
+/// take the noise of a dark place for detail no more (`colours::Sight::weight`, `tones`, `seams::Look::light`).
+pub const METHOD: &str = "Tonalité stitch 4";
 
 /// The exposure Tonalité's editor shows a camera's mosaic DNG at, whatever the file's own BaselineExposure: a
 /// merge of the camera's frames is written to open as bright as its middle frame does in the editor.
@@ -76,7 +81,7 @@ const STEEP: f64 = 60.0 * std::f64::consts::PI / 180.0;
 /// What a merge may leave out, and how large it may be.
 #[derive(Clone, Debug)]
 pub struct Options {
-    /// The tone smoothing pass (`Photometric::smoothed`).
+    /// The tone smoothing pass (`Photometric::smoothed_at`).
     pub smooth_tones: bool,
     /// Each place taken from one frame, the seams cut where the frames agree.
     pub cut_seams: bool,
@@ -978,9 +983,9 @@ fn finish(
     step("Matching exposures")?;
     // `level`: frames that are one camera's, of one exposure or each brought to the first's (a panorama): their
     // gains are levelled on the middle one, and each has its colour found.
-    let mut photometric = Photometric::fit(&frames, report.root, level);
+    let sights = colours::sights(&frames, 2500);
+    let mut photometric = Photometric::fit(&frames, &sights, report.root, level);
     if level || smooth_tones {
-        let sights = colours::sights(&frames, 2500);
         if level {
             step("Matching colours")?;
             photometric = photometric.coloured(&frames, &sights);
