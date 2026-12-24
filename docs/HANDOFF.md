@@ -135,7 +135,8 @@ one, with **flat (straight lines kept) as the default** of the server's own merg
 choose flat as the default"); pull requests #58 and #60 fixed and merged after the Beelink passes, #59 reworked as a
 planner on top of `dev/ci-checks`. 2026-12-24 (S12): `panorama-light-change` (stitch 2, pano 3) lands, live on the
 server the same day the phone's branch of the same name merges, as their merge methods must match; `panorama-seams-meet` (stitch 3) the same way, after it (S13). Then `panorama-even-light` (stitch 4, S14) and `panorama-each-exposure` (stitch 5, S15), each pair
-live on both sides the same day, method 5 only once the phone reports it working on the phone. The golden renders
+live on both sides the same day, method 5 only once the phone reports it working on the phone. The owner tested methods 4 and 5 on the phone ("they work well") and said to land
+`panorama-finished` (S16) and `panorama-wide-flat`, method 6 (S17), in that order: the whole chain landed the same day. The golden renders
 were blessed on 2026-12-22.
 
 **From the phone:** S-10 was answered by P-11 (absent grade fields read as 0); the phone writes process version 14
