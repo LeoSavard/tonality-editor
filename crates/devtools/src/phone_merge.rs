@@ -105,13 +105,13 @@ fn write_picture(path: &Path, p: &Picture) -> Result<()> {
     Ok(std::fs::write(path, bytes)?)
 }
 
-/// `pano-package <out.dng> <folder> --way phone|larger|server`: the package merged one of the three ways a server
+/// `pano-package <out.dng> <folder> --way phone|larger|server|cylinder`: the package merged one of the ways a server
 /// offers (`tonality_merge::ways`), exactly as the worker's job merges it: within the editor's limits, refused
 /// where this machine's free memory is under what the way needs. What each way would make is printed first.
 pub fn pano_way(out: &Path, folder: &Path, way: &str) -> Result<()> {
     use tonality_merge::ways::{self, Way};
     let Some(way) = Way::parse(way) else {
-        bail!("--way is phone, larger or server; what is {way}?")
+        bail!("--way is phone, larger, server or cylinder; what is {way}?")
     };
     let t0 = std::time::Instant::now();
     let (limits, memory) = (ways::Limits::EDITOR, ways::free_memory());

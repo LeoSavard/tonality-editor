@@ -62,6 +62,9 @@ export type CameraColor = {
 	profile?: { name: string } | null;
 };
 
+/** A crop a file asks for (`tonality_raw::UserCrop`): what an edit's `geometry.crop` holds. */
+export type UserCrop = { left: number; top: number; right: number; bottom: number };
+
 export type Meta = {
 	assetKey: string;
 	fileName: string;
@@ -100,6 +103,12 @@ export type Meta = {
 		sourceKind?: SourceKind;
 		/** The file carries its own tone map (Apple's ProRAW), which an edit turns on or off (`cameraToneMap`). */
 		cameraToneMap?: boolean;
+		/**
+		 * The crop the file asks an editor to start with, as shares of the upright picture (a DNG's `DefaultUserCrop`:
+		 * a merged panorama's file says where its picture is whole). A photo never edited opens cropped to it, and
+		 * the crop tool's Reset shows the rest. Absent when the file asks for all of its picture.
+		 */
+		userCrop?: UserCrop | null;
 	};
 };
 

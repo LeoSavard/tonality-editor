@@ -589,18 +589,19 @@ async fn thumb(State(app): State<Arc<App>>, Path(key): Path<String>) -> Response
     else {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
-    // A photo not edited is shown by Immich's own thumbnail where Immich has one (`immich_copies`).
+    let unedited =
+        !for_copy && tonality_xmp::etag_of(&edit) == tonality_xmp::etag_of(&EditParams::default());
+    // A photo not edited is shown by Immich's own thumbnail where Immich has one (`immich_copies`), but for a
+    // file that asks for a crop to start with: Immich would show all of it (`unedited_tile`).
     #[cfg(feature = "immich")]
-    if !for_copy
-        && tonality_xmp::etag_of(&edit) == tonality_xmp::etag_of(&EditParams::default())
+    if unedited
+        && !asks_for_a_crop(&rec.path).await
         && let Some(a) = crate::immich_copies::asset_of(&app, &rec.path, None).await
         && let Some(r) = crate::immich_copies::thumbnail(&app, &rec.path, &a, THUMB_EDGE).await
     {
         return r;
     }
-    #[cfg(not(feature = "immich"))]
-    let _ = for_copy;
-    let mut out = render_thumb(&app, &key, &rec.path, &edit, THUMB_EDGE).await;
+    let mut out = render_thumb(&app, &key, &rec.path, &edit, unedited, THUMB_EDGE).await;
     if out.status().is_success() {
         out.headers_mut().insert(
             header::CACHE_CONTROL,
@@ -612,11 +613,26 @@ async fn thumb(State(app): State<Arc<App>>, Path(key): Path<String>) -> Response
 
 /// A photo the worker knows rendered through `edit` at `edge`, as JPEG; the grey tile for an edit this install
 /// can't render completely.
+/// Whether the file at `path` asks an editor to start cropped (a merged panorama's DNG, saying where its picture
+/// is whole): its tile is then this server's own, cropped so, and not another program's thumbnail of all of it.
+/// The start of the file is read, off the routes' threads.
+#[cfg(feature = "immich")]
+pub(crate) async fn asks_for_a_crop(path: &std::path::Path) -> bool {
+    let path = path.to_path_buf();
+    tokio::task::spawn_blocking(move || tonality_raw::linear_dng::asks_for_a_crop(&path))
+        .await
+        .unwrap_or(false)
+}
+
+/// A photo's tile, `edit` developed by the worker. `unedited`: the photo was never edited (`edit` is the default
+/// one, not a virtual copy's), and the worker draws it as the editor opens it where its file asks for a crop
+/// (the owner, 2026-12-23: a merged panorama's tile without its black rim).
 pub(crate) async fn render_thumb(
     app: &App,
     key: &str,
     path: &std::path::Path,
     edit: &EditParams,
+    unedited: bool,
     edge: u32,
 ) -> Response {
     let req = serde_json::json!({
@@ -624,6 +640,7 @@ pub(crate) async fn render_thumb(
         "path": path,
         "edit": edit,
         "longEdge": edge,
+        "unedited": unedited,
     });
     let out = relay(
         app.http

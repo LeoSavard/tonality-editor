@@ -34,6 +34,22 @@ machine without a GPU encoder catches the contract's machine-dependent values (b
 2026-12-22).
 
 **Landed since 2026-12-21** (newest first; PEER.md has the details the phone needs):
+- **The server's own merge keeps all of its picture, and a photo never edited is drawn cropped as its file asks**
+  (branch `own-merge-whole`, stacked on `flat-by-default`, not merged; PEER S-54; "The server's own merge, whole",
+  below): `server` and `cylinder` cut nothing and say where the picture is whole, as `phone` and `larger` do; a
+  library's tile and an export of a photo never opened follow that crop.
+- **Flat is the server's own merge's default; the cylinder is the way to ask for** (branch `flat-by-default`,
+  stacked on `merge-crop`, not merged; PEER S-53; "Flat by default", below): `straight-lines-option` had it the
+  other way round, which the owner corrected. `server` keeps straight lines straight wherever the phone's merge
+  does, and `cylinder` replaces `straight` as the fourth way.
+- **A merge's file says where its picture is whole** (branch `merge-crop`, stacked on `straight-lines-option`, not
+  merged; PEER S-52; "A merge's file says where its picture is whole", below): `phone` and `larger` cut nothing,
+  write the largest rectangle the frames fill as the DNG's `DefaultUserCrop`, and the editor opens a photo never
+  edited cropped to it, Reset in the crop tool giving the rest back.
+- **A panorama's fourth way** (branch `straight-lines-option`, stacked on `denoise-zero-gain`, not merged; PEER
+  S-51; "The server's own merge with its lines kept straight, a way to ask for", below): a choice between this
+  server's own merge flat and on a cylinder where they differ. Which of the two is the default was turned about
+  by `flat-by-default`, above.
 - **Pictures larger than a texture** (branch `full-size`, stacked on `panorama-agree`, not merged; PEER S-47;
   "Pictures larger than a texture", below): the editor's loupe and export draw a linear DNG of any size at its own
   pixels, and a merged panorama is no longer held to 16,384 pixels a side.
@@ -93,7 +109,11 @@ owner now goes): `video-prores-raw` into `main`, yes; pull requests #58 to #60 r
 posts no status for a commit it can't check (`dev/beelink-ci`); unused Docker images removed (the installer's rollback
 image kept); the work below in the order listed; the icon's H raised toward 1.98; the ProRes RAW decoder not published
 yet (the patent questions are open); the phone wires panorama sending now (PEER S-48); the `full-size` branch landed
-once it passes every check. The golden renders were blessed on 2026-12-22.
+once it passes every check (live since 54d0449; `main` = pull request #64). Later the same day: the fork's panorama
+stack above `full-size` (`own-straight-lines`, `denoise-zero-gain`, `straight-lines-option`, `merge-crop`) lands as
+one, with **flat (straight lines kept) as the default** of the server's own merge and the choice still offered ("I did
+choose flat as the default"); pull requests #58 and #60 fixed and merged after the Beelink passes, #59 reworked as a
+planner on top of `dev/ci-checks`. The golden renders were blessed on 2026-12-22.
 
 **From the phone:** S-10 was answered by P-11 (absent grade fields read as 0); the phone writes process version 14
 (P-37) and plays the Level slider while it moves (P-38), on its branch `web-ui-port`. Answered in S-38: P-23,
@@ -165,6 +185,255 @@ phone's side is its branch of the same name (tonalite-ios, docs/PANORAMA.md, "Th
 - **Waiting on the owner:** whether the software renderer's ingest of clipped highlights is looked at (the research
   section, "What is not known", 3).
 
+## The server's own merge, whole (2026-12-23), branch `own-merge-whole`
+
+Stacked on `flat-by-default`; not merged, no pull request. `merge-crop` (two sections down) left two things: this
+server's own merge still cut its picture for good, and the tile of a merge never edited showed all of it, black
+rim included. Asked whether the own merge should keep all of its picture too, with tiles and exports of a photo
+never edited following the file's crop, the owner, 2026-12-23: "I agree with your suggestion".
+
+- **The own merge cuts nothing** (`own::Rim::Kept`, the default of `own::Shape`): the picture is the whole
+  canvas, and its file says where it is whole (`DefaultUserCrop`, the rectangle it was cut to before, found the
+  same way). `tonality-dev pano` and `pano-package --own` take the same default; `--cut` cuts as before and
+  `--no-crop` keeps all and says nothing. The picture is no longer copied before it is written, where the cut
+  made a second one.
+- **A picture of more than 600 million pixels is made smaller, not refused** (`own::stitch`, `MOST_PIXELS`). The
+  layout refused one outright, which only a capture far larger than any here met while the default was a
+  cylinder; a wide capture drawn flat is several times its frames.
+- **A photo never edited is drawn as the editor opens it, where its file asks for a crop.** The worker's
+  `/v1/preview` and `/v1/render` take `unedited`, and `export::Rendering::starting` adds the file's crop to an
+  edit without geometry. The routes say it where the stored edit is the default one and not a virtual copy's:
+  both tile routes (`render_thumb`) and an export (`export::create`). The crop alone: the lens correction and the
+  camera's exposure stay the editor's to show and save, so a tile is otherwise as it was.
+- **Immich's own thumbnail is not taken for such a file** (module `immich`): the tile routes read the start of a
+  DNG never edited (`linear_dng::asks_for_a_crop`, off the routes' threads) and render it here when it asks for a
+  crop. Other files keep Immich's thumbnail.
+- **Measured** on the NVIDIA card. The 44-frame capture, `server`: 28,672 × 17,280 in 61 s with 24.5 GB held, a
+  file of 717 MB (22,464 × 11,736 and 581 MB when cut: the same memory, the same time, a quarter more file; its
+  whole part is 53 % of the picture). `cylinder`: 20,864 × 12,160, 509 MB (460 cut). The 17-frame one 16,384 ×
+  12,800, 402 MB (326); the 10-frame one 13,184 × 8,448, 243 MB (225), its whole part 12,248 × 7,208. **The owner
+  was told "a file about 10 % larger", measured on the cylinder before `flat-by-default`: drawn flat it is 8 to 23
+  %, and the picture the editor opens is up to 1.9 times the pixels.**
+- **Checks run:** the merge crate's tests, `tonality-raw`'s writer test (the tag told from the file's start), the
+  worker's `a_file_that_says_where_it_is_whole_starts_cropped_to_it` (an export of the default edit said to be
+  nobody's is the cropped picture to the value; said outright, all of it stays all of it), the routes'
+  `a_tile_of_a_photo_never_edited_says_so`. `./dev/ci-checks` whole on the software renderer: ten steps passed
+  and `test-full` ended once in a segmentation fault inside the worker's tests, with no test failed (the crash
+  seen once before on this renderer, 2026-12-23, before these branches); run again three times, it passed each
+  time. In a browser,
+  against a dev server of this branch on the NVIDIA card, the 10-frame and the 44-frame captures sent from Send
+  footage: the ways in order (`phone`, `server`, `cylinder`, `larger` for the wide one, 29 and 18 GB said),
+  `server` made (495 million pixels in 73 s for the wide one); never opened, its tile by both routes and a JPEG
+  export of it cropped to the whole part (the export of the large one in tiles, 20 s); opened, cropped and
+  nothing saved; the crop tool showing the ragged picture; Reset, then the tile all of the picture.
+- **Not checked, and what it leaves:** (1) module `immich` with an Immich that has the file (the test server has
+  none: the check of the file's start ran, the thumbnail it stands in for did not). (2) A tile of a photo with a
+  crop is drawn from a proxy of 2,048 pixels and comes back about 1,700 wide where 256 were asked for: so for any
+  cropped photo before this, and now for a merge never opened (`preview`'s sizes). (3) A photo on a video
+  timeline, and the phone's own renders of a server's photo, are as `merge-crop` left them. (4) A browser with
+  WebGPU on a real display.
+- **For the phone:** PEER S-54. Nothing to change there: it reads `info.userCrop` already (its P-53).
+
+## Flat by default (2026-12-23), branch `flat-by-default`
+
+Stacked on `merge-crop`; not merged, no pull request. `straight-lines-option` (two sections down) read the owner's
+"I much prefer flat, but the memory budget is quite significant. I would once again give the option to the user.
+Keep straight lines, more memory, more storage." as: a cylinder stays the rule past 100°, and flat is the way to
+ask for. Asked by the session that lands these branches whether to land them although the first two "make flat
+the default, which you didn't choose", the owner, 2026-12-23: "Yes, and I did choose flat as the default in that
+session, which is why you didn't see it." So the rule is `own-straight-lines`' again, and the choice offered is
+the other picture.
+
+- **`server` is flat wherever the phone's merge is.** `own::Shape::lines` is `Lines::Straight` by default: where
+  the solve by itself takes a cylinder (`pano::layout`, from 100° across or up, unchanged) and no solved frame
+  reaches further than 57° from the middle (`pano::flat_reach`; the phone's 55° and 2° for what the solve moves a
+  frame by), the layout is asked for a flat picture. Wider than that, the solve's own. Nothing is refused.
+- **The fourth way is `cylinder`** (`ways::Way::Cylinder`, `own::Lines::Cylinder`; filed as
+  `merged_<package>_cylinder.dng`), in place of `straight`: the solve's own cylinder, for less memory and a
+  smaller file. Offered where `straight` was (the phone decided a flat picture 90° or more across or up,
+  `ways::wide_and_flat`). Asked for where the solve is flat by itself, it writes nothing and ends with "This
+  server's own merge of it is flat without being asked, its view narrow enough: on a cylinder it would save
+  nothing."; where the frames reach too far for `server` to be flat, with a sentence saying the picture would be
+  the same.
+- **What each is said to need** is turned about with them: `server` the flat picture's (29.1 GB said for the
+  widest capture, 24.5 taken), `cylinder` the smaller one's (17.9 said, 15.0 taken).
+- **The routes and the page.** `capabilities.panoramas.ways` and the worker's `panoramaWays` end in `cylinder`;
+  `POST …/merge { "way": "cylinder" }`; `straight` is no longer a way (`422`). Nothing was released or deployed
+  with `straight`. Send footage shows *This server's own merge, on a cylinder* where *…, its lines kept straight*
+  was, saying that it takes less memory, is a smaller file, and bows lines other than verticals. The examples
+  `contract/server/capabilities-panoramas.json` and `panorama-ways.json` are written again (the second now has
+  `server` needing more than is free and `cylinder` fitting, which is what the choice is for).
+- **Measured** on the NVIDIA card, `tonality-dev pano-package --way`: the 44-frame capture `server` 22,464 ×
+  11,736 in 62 s with 24.5 GB held (581 MB), `cylinder` 17,912 × 11,192 in 52 s with 15.0 GB (460 MB). The pair
+  of ultra-wide frames, 105° up and down: 3,008 × 4,208 and 2,408 × 3,088. The 10- and 17-frame captures and a
+  pair of main-lens frames: `server` as before, `cylinder` not offered, and refused in under 3 s when asked
+  anyway.
+- **Not changed:** `tonality-dev pano` and `pano-package --own` take `own::Shape`'s default, so they are flat
+  under the same rule now; `--projection` still says otherwise.
+- **For the phone:** PEER S-53; its `PanoramaWay.straight`, already in its `main`, becomes `cylinder` on its
+  branch `panorama-cylinder` (its P-54).
+
+## A merge's file says where its picture is whole (2026-12-23), branch `merge-crop`
+
+Stacked on `straight-lines-option`; not merged, no pull request. The phone's merge, and this server's drawing of
+it (`phone`, `larger`), leave the picture's rim black where no frame looked (a quarter of the widest capture's
+picture). Asked whether the phone's merge should be cut to a rectangle, with a crop the editor can undo as the
+suggestion, the owner, 2026-12-23: "Go with your suggestion, also implement this on the server".
+
+- **Nothing is cut from the file.** While the picture is drawn, `stitch::whole` finds the largest rectangle every
+  pixel of which some frame saw (a row at a time: the largest rectangle under the heights of the seen columns,
+  the first met of two as large), `Rendered::whole`. `stitch::editor::write` says it in the DNG as
+  `DefaultUserCrop` (tag 51125: top, left, bottom, right as exact fractions of the picture's pixels;
+  `DngNotes::default_user_crop`), the DNG specification's tag for the crop a file asks an editor to start with.
+  No tag where frames saw all of the picture or none. `merge.json`, `Merge.method` and the routes are as they
+  were. The phone's `Stitch/Whole.swift` is the same loop: both tests give one checksum over the same 400
+  made-up pictures, and `contract/phone/panorama-merge.json` has each case's `whole`, which this merge meets
+  exactly (the test allows 2 pixels a side).
+- **Read back.** `linear_dng::info` reads the tag into `RawInfo::user_crop` (`UserCrop`: left, top, right, bottom
+  as shares of the upright picture, turned as the file's orientation says), the meta's `info.userCrop`, absent
+  where the file asks for none. Only this reader has it: a DNG LibRaw unpacks does not. `META_REVISION` is 7, so
+  cached metadata is read again once.
+- **The editor.** A photo never edited (its history at the original, no geometry, no draft brought back, not
+  read-only) whose file asks for a crop opens with that crop as its geometry (`edit-view.ts` `startingGeometry`,
+  `edit-session.svelte.ts` `begin` and `cropDefaulted`): shown, not saved, until the first change or an export,
+  as the file's lens correction and the camera's exposure are. The crop tool shows all of the picture with the
+  crop on it. For such a photo Reset, and a geometry brought back to nothing, leave **an identity geometry said
+  outright** (`editor.svelte.ts` `resetGeometry`, `setGeometry`) where any other photo is left with none: an edit
+  equal to the original is not kept as a version ("Nothing changed since the base"), and the photo would open
+  cropped again. Reset is offered while the geometry does anything (`CropSection.svelte`).
+- **The worker.** `Rendering::unedited` has the crop too (`Rendering::user_crop`), beside the lens correction and
+  the exposure.
+- **Measured** on the NVIDIA card, `tonality-dev pano-package --way`: the 44-frame capture drawn `larger`, 25,629
+  × 16,308, in 21 s with 8.7 GB held, as before the change (21 s); its file asks for 21,128 × 11,759, 59 % of
+  the picture. The 10-frame one drawn `phone`, 12,828 × 8,260 in 5 s: 12,221 × 7,094, 82 %. `server`'s file has
+  no tag: this server's own merge cuts its own picture, as it did.
+- **Checks run:** `tonality-raw`'s writer tests (the tag's bytes, read back, a file LibRaw opens at its full size
+  still, a rectangle outside the picture not written); `tonality-merge`'s (the rectangle against every rectangle
+  of 400 pictures, the contract's two panoramas, a merge drawn twice); the worker's
+  `a_file_that_says_where_it_is_whole_starts_cropped_to_it` (a file turned a quarter: the unedited export is that
+  part of the whole export to the value, and an identity geometry exports the whole); `./dev/ci-checks` whole on
+  the software renderer. In a browser, against a dev server of this branch on the NVIDIA card: a 10-frame
+  package sent from Send footage and merged, opened cropped with nothing saved; the crop tool showing the whole
+  picture; Reset saved as a version with the identity geometry; the page loaded again showing the whole picture.
+- **Not checked, and what it leaves** ((1) and (5) are done since, on `own-merge-whole`, above): (1) **a tile in
+  the library, and the proxy a phone asks for, of a merge never edited show all of the picture**, rim and all,
+  until its first save: they render `EditParams::default()`, as they do before the file's lens correction is
+  saved. (2) History's *Original* is all of the picture; opened
+  and the page loaded again, the photo counts as never edited and opens cropped. (3) A look pasted with its crop
+  from a photo with none can bring the starting crop back the same way. (4) A still on a video timeline does not
+  apply geometry, so `unedited`'s crop does nothing there. (5) This server's own merge (`server`, `straight`) is
+  cut as it was, not tagged. It draws all of its picture before it cuts (`own::stitch`), so keeping it all would
+  cost a file a tenth larger and nothing else; whether it should, with (1) put right in the same change, is
+  asked of the owner (2026-12-23). (6) A browser with WebGPU on a real display, and a phone: its app side builds
+  on the Mac and Core Image does not apply the tag itself (its P-53), but nothing of it has run on a phone.
+- **For the phone:** PEER S-52; its side is on its branch `merge-crop` (2ce9a0b, its P-53).
+
+## The server's own merge with its lines kept straight, a way to ask for (2026-12-23), branch `straight-lines-option`
+
+**Turned about the same day** (`flat-by-default`, above): the owner had chosen flat as the default, and the
+choice to offer is the cylinder. What follows is this branch as it was; of it the offer's condition, the estimates
+and the measurements stand, under the other way's name.
+
+Stacked on `denoise-zero-gain`; not merged, no pull request. `own-straight-lines` (two sections down) had made a
+flat picture the rule wherever the phone draws one. The owner, 2026-12-23, shown the widest capture both ways and
+what each takes: "I much prefer flat, but the memory budget is quite significant. I would once again give the
+option to the user. Keep straight lines, more memory, more storage."
+
+- **The rule is as it was.** `pano::layout` chooses flat under 100° each way and a cylinder beyond; the 55° rule
+  of `own-straight-lines` is gone from it (`FLAT_REACH` and `pano::flat_reach` stay, for the way below).
+- **A fourth way, `straight`** (`ways::Way::Straight`, `own::Shape::straight`; filed as
+  `merged_<package>_straight.dng`): this server's own merge drawn flat where it would be a cylinder. Offered only
+  where it would be another picture than `server`: where the phone decided a flat picture 90° or more across or
+  up (`ways::wide_and_flat`). Asked for where the solve's own picture turns out flat, it writes nothing and ends
+  with "This server's own merge of it keeps its lines straight already: the picture would be the same."; where a
+  solved frame reaches further than 57° from the middle, with a sentence saying the view is too wide.
+- **What `server` is said to need** was the flat picture's memory even where it draws a cylinder (29.1 GB said for
+  the widest capture, 15.1 taken, since `full-size`). It is now a cylinder's there (17.9 said), and the flat size
+  is `straight`'s (29.1 said, 24.5 taken).
+- **The routes and the page.** `capabilities.panoramas.ways` and the worker's `panoramaWays` gain `straight`; a
+  package's `ways` lists it last where the worker offers it; `POST …/merge { "way": "straight" }`, `409` with a
+  sentence where there is none to make (DEVICES.md, "Three ways"). Send footage's *Panoramas here* shows *This
+  server's own merge, its lines kept straight* right after *This server's own merge* (`push.ts`, `shownWays`; a
+  way the page does not know now comes last instead of first). The examples
+  `contract/server/capabilities-panoramas.json` and `panorama-ways.json` are written again.
+- **Measured** on the NVIDIA card, `tonality-dev pano-package --way`, the six real packages: two are offered it.
+  The 44-frame one: `server` 17,912 × 11,192 in 53 s with 15.1 GB held (a file of 460 MB), `straight` 22,464 ×
+  11,736 in 62 s with 24.5 GB (581 MB). A pair of ultra-wide frames, 105° up and down: 2,408 × 3,088 and 3,008 ×
+  4,208, each in under 10 s with 1.4 GB. The other four are not offered it; the 17-frame one asked anyway is
+  refused in 3 s with the sentence above.
+- **Checks run:** `tonality-merge`'s tests (50: a row of 104° says how far it reaches and is flat when asked; the
+  way is offered for a wide flat picture and a tall one, not for a narrow one or one the phone drew as a cylinder,
+  with a cylinder's memory for `server`); the worker's and the routes' panorama tests with the way in them;
+  `./dev/ci-checks` whole on the software renderer, its 11 steps pass (`svelte-check` among them). In a browser,
+  against a dev server of this branch on the NVIDIA card: the 44-frame package's lines on Send footage in their
+  order, `straight` on offer with "about 29 GB of memory; 126 GB is free now", *Make it*, made in 66 s (22,464 ×
+  11,736), filed beside the others and opened in the editor.
+- **Not checked:** a server short of memory for the flat picture (it is then drawn smaller, as any way's is, by
+  the code `server` uses); the `failed` sentence for a capture the solve finds flat, through the routes (it was
+  seen from `tonality-dev` only, the routes offering the way for no such package here); a phone asking for it.
+- **For the phone:** PEER S-51; its side is on its branch `panorama-agree` (its P-52), the screen not compiled.
+
+## Noise reduction on a picture whose noise does not grow with the light (2026-12-23), branch `denoise-zero-gain`
+
+Stacked on `own-straight-lines`; not merged, no pull request. The owner, 2026-12-23, to "fix noise reduction turning
+a picture black when its noise does not grow with brightness, on its own branch": "Go with your suggestion".
+
+- **The fault.** Noise reduction runs under the generalized Anscombe transform of the photo's measured noise,
+  σ² = gain·y + read. As the papers write it, 2·√(y/gain + ⅜ + read/gain²), it adds read/gain² to every pixel.
+  Where the fitted gain is nothing (`noise::fit` gives 0 when the slope it finds is negative: a picture developed
+  already, one merged from many frames, a made-up one) the shaders held it at 10⁻¹², the term was about 10¹⁹, and a
+  32-bit float had nothing left for the picture: the luminance slider alone, or the colour one, gave a picture
+  black but for its brightest part.
+- **The fix.** The same transform less its value at no light, (2/gain)·(√(gain·y + z) − √z) with z = ⅜·gain² + read,
+  computed as 2·y / (√(gain·y + z) + √z), and Mäkitalo and Foi's inverse with its large terms cancelled on paper
+  (`shaders/detail/to_opponent.wgsl`, `from_opponent.wgsl`; `tonality_color::noise::forward`, `inverse`). Every
+  pass between the two reads differences of the stabilized value, so moving it by a constant changes nothing
+  else. With no gain it is y/√read, a Gaussian's. For a model with a gain it is the papers' transform to a
+  32-bit float's rounding (held to their forms in double precision by a test), so no process version: an edit
+  renders as it did, and the pictures that came out black come out as pictures.
+- **Checks run:** `tonality-color`'s `noise` tests (the papers' forms; a model with no gain there and back within
+  a hundred-thousandth); the engine's `detail` tests on the software renderer (flat noise over eight levels: each
+  level's mean kept, its noise brought to 9 to 13 % alike, with the gain as measured, at nothing, and the true
+  model; the same test against the old shaders fails); the worker's
+  `noise_reduction_keeps_a_picture_whose_noise_does_not_grow_with_the_light` (a linear DNG that measures gain 0,
+  read 8.7 × 10⁻⁶, exported with each slider: 0.5 % of the full scale from the picture on average, where it was
+  black); `./dev/ci-checks` whole on the software renderer, its 11 steps pass.
+- **Not checked:** in a browser (it runs the same two shaders, copied by `npm run shaders`; parity passes on
+  photos whose models have a gain); a real photo that measures with no gain (none was looked for in the
+  library).
+- **For the phone:** its `Detail.metal` and `Detail.swift` wrote the transform the same way (PEER S-50); the same
+  change is on its branch `denoise-zero-gain` (its P-51), the Metal not compiled yet.
+
+## The server's own merge keeps its lines straight (2026-12-23), branch `own-straight-lines`
+
+Stacked on `full-size`; not merged, no pull request. The owner, 2026-12-23, having looked at three captures merged
+the phone's way and this server's own: "I prefer the server's implementation with the crop already done. I wonder
+if it keeps lines straight? If so, that's the clear winner for me."
+
+**Taken back in part the same day** (`straight-lines-option`, above), **and restored** (`flat-by-default`, further
+above): the owner had chosen flat as the rule, as this section has it. The rule now lives in `own::Shape`
+(`Lines::Straight`), not in `pano::layout`, and the cylinder is a way to ask for.
+
+- **It did on two of the three, and now does on the third.** `pano::layout` drew a flat picture (straight lines
+  straight) under 100° each way and a cylinder beyond; the phone's merge is flat while every corner is within 55°
+  of the middle. So the widest of the three captures, a little over 100° across, was flat from the phone and a
+  cylinder from here. The layout is now flat too wherever no frame reaches further than 55° from the middle across
+  or up (`FLAT_REACH`); what was flat before is flat still, since the old rule stands beside the new.
+- **Measured** on the NVIDIA card, the six real packages of the research section: the three of two frames are flat
+  (one was a cylinder: 3,072 × 4,224 where it was 2,432 × 4,224), the 10- and 17-frame ones as they were (12,248 ×
+  7,208 in 12 s with 6.3 GB; 12,200 × 11,072 in 19 s with 11.2 GB), the 44-frame one 22,464 × 11,736 flat in 62 s
+  with 24.5 GB held, where the cylinder was 17,912 × 11,192 in 55 s with 15.1 GB: a flat picture's canvas grows
+  with the tangent (28,672 × 17,280 before the cut, 20,864 × 12,160 as a cylinder).
+- **The order on the page.** *This server's own merge* is listed before *The same picture, larger*
+  (`push.ts`, `shownWays`); the wire's order is `Way::ALL`'s, unchanged. The phone's screen does the same (its
+  `PanoramaWay.shownOrder`, branch `panorama-agree`).
+- **Checks run:** `tonality-merge`'s tests (the new one lays out rows of 104°, 113° and a lopsided 87°);
+  `./dev/ci-checks` whole on the software renderer, its 11 steps pass; `svelte-check` on the page, no errors.
+- **Not checked:** the page in a browser (the order is one sort; no smoke test has a panorama in it); a capture
+  between 100° and 110° on a server short of memory (the merge is then drawn smaller, `own::stitch`, as for any
+  picture that does not fit).
+- **For the owner, by eye:** the widest capture both ways, flat and as a cylinder (the questions' document, P3).
+
 ## Pictures larger than a texture (2026-12-23), branch `full-size`
 
 Stacked on `panorama-agree` (82361bb); not merged, no pull request. The owner's answer that day to "whether to lift
@@ -203,18 +472,13 @@ needs is PEER S-47.
   tiles follow the loupe. On the tests' picture of 2,200 pixels the two exports are 0.2 % of the full scale apart
   at most, 0.04 % on average, with Texture, Clarity, Dehaze, noise reduction and sharpening together. (An earlier
   note here said 10 % on average: that was measured on a picture the fault below had blacked out.)
-- **A fault found on the way, not fixed (it is the engine's, and was there before):** noise reduction makes a
-  picture black, or nearly, when its measured noise does not grow with the light (`NoiseModel` with `gain` 0 and
-  `read` above 0, which `noise::fit` gives when the fitted slope is negative). The generalized Anscombe transform
-  (`shaders/detail/to_opponent.wgsl`, `from_opponent.wgsl`, `tonality_color::noise::forward` and `inverse`) then
-  holds the gain at 10⁻¹² and adds `read / gain²`, about 10¹⁹, to every pixel: a 32-bit float has nothing left for
-  the picture. Seen on this branch's first test picture (the same noise at every level: `gain` 0, `read` 8.7 × 10⁻⁶;
-  the luminance or the chroma slider alone took the export's mean from about 0.65 to 0.04, in the whole-picture
-  export too), which is why the test picture's noise now grows with its light. Not seen on the real merged pictures
-  (`gain` 2.9 × 10⁻²³ with `read` 0 on one, where the arithmetic holds; no model on the other, so the fixed
-  transform); whether a photo in the library measures that way was not looked for. The transform can be written
-  without the large term (subtract its value at zero light: `2·lum / (√(gain·lum + c) + √c)` with
-  `c = ⅜·gain² + read`, and the inverse to match); not done here.
+- **A fault found on the way** (the engine's, there before, and mended since on the branch `denoise-zero-gain`,
+  above): noise reduction made a picture black, or nearly, when its measured noise did not grow with the light
+  (`NoiseModel` with `gain` 0 and `read` above 0). Seen on this branch's first test picture (the same noise at
+  every level: `gain` 0, `read` 8.7 × 10⁻⁶; the luminance or the chroma slider alone took the export's mean from
+  about 0.65 to 0.04, in the whole-picture export too), which is why the test picture's noise grows with its
+  light. Not seen on the real merged pictures (`gain` 2.9 × 10⁻²³ with `read` 0 on one, where the arithmetic
+  held; no model on the other, so the fixed transform).
 - **Not checked:** the page and the loupe in a browser on such a picture (the routes were not run, the worker's
   functions were); an oriented real file (the tests' picture is turned a quarter); a lens profile on a picture read
   by parts (that branch of the rectangle's develop is the loupe's, unchanged, and no test picture has a profile);
@@ -276,7 +540,8 @@ cost of compute that not everyone can afford". The ways, the measurements and wh
   memory on a machine that is really short (the refusal is tested with a stand-in, and by its arithmetic); the
   phone's side, which does not send a package yet.
 - **Waiting on the owner:** (1) **Full size**: answered ("Yes", 2026-12-23) and done on the branch `full-size`
-  ("Pictures larger than a texture", above). (2) **Which picture is the better one**,
+  ("Pictures larger than a texture", above). (2) **Which picture is the better one**: answered, 2026-12-23, this
+  server's own ("The server's own merge keeps its lines straight", above). What was asked, as it stood:
   by eye. This server's own merge cut through something that moved in the 17-frame package where the phone's method
   cut around it; that is mended (`Tonalité pano 2`: its seams are cut around what moved, by the phone's cut, and a
   frame is kept out of the blend where it differs; the research section, "The server's own seams"). What is left

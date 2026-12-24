@@ -3,12 +3,12 @@ Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality
 The phone's panoramas kept on this server (`tonality_api::panoramas`; docs/DEVICES.md, "Panoramas"; docs/UI.md, "Send
 footage"), on the Send footage page: each package with where its merge stands, and, once that first picture (the one
 the phone made, or would make) is filed, the choice of more from the same frames: the same picture at the frames' own
-size, and this server's own merge, each said with the memory it needs before it is asked for. Each is a photo of its
-own beside the first; nothing is replaced. -->
+size, this server's own merge (flat, its lines kept straight, wherever your phone's is), and that merge on a cylinder
+where the flat picture is wide, each said with the memory it needs before it is asked for. Each is a photo of its own beside the first; nothing is replaced. -->
 <script lang="ts">
 	import { onDestroy } from 'svelte';
 	import Button from '$lib/ui/kit/Button.svelte';
-	import { mergePanorama, panorama, panoramas, size, stopPanorama, type Panorama, type PanoramaWay, type WayName } from './push';
+	import { mergePanorama, panorama, panoramas, shownWays, size, stopPanorama, type Panorama, type PanoramaWay, type WayName } from './push';
 
 	/** Changed by the page when something was sent: the panoramas are read again. */
 	let { arrivals = 0 }: { arrivals?: number } = $props();
@@ -74,7 +74,8 @@ own beside the first; nothing is replaced. -->
 	const names: Record<WayName, string> = {
 		phone: 'As your phone merges it',
 		larger: 'The same picture, larger',
-		server: "This server's own merge"
+		server: "This server's own merge",
+		cylinder: "This server's own merge, on a cylinder"
 	};
 
 	/** What a way is, or would be, in a sentence. */
@@ -89,7 +90,10 @@ own beside the first; nothing is replaced. -->
 			return `The same merge drawn from the frames at their own size${dims(w) ? `: ${dims(w)}` : ''}${times ? `, ${times}` : ''}.${memory ? ` It takes ${memory}.` : ''}`;
 		}
 		if (made) return dims(w);
-		return `The same frames matched again by this server, its seams cut around what moved and blended across, and the picture cut to a rectangle: another picture, to compare with your phone's. It takes several times the memory and the time${memory ? `: ${memory}${free}` : ''}.`;
+		if (w.way === 'cylinder') {
+			return `This server's own merge on a cylinder: it takes less memory and its picture is a smaller file, but lines other than verticals bow toward the picture's edges, where the merge above keeps them straight${memory ? `. It takes ${memory}${free}` : ''}.`;
+		}
+		return `The same frames matched again by this server, its seams cut around what moved and blended across: another picture, to compare with your phone's. It takes several times the memory and the time${memory ? `: ${memory}${free}` : ''}.`;
 	}
 
 	/** Where a way's merge is, while it is under way. */
@@ -120,7 +124,7 @@ own beside the first; nothing is replaced. -->
 					<p class="text-xs text-muted">{headline(p)}</p>
 					{#if p.state === 'failed' && !p.ways.length}<p class="mt-2 text-sm text-danger">{p.error}</p>{/if}
 					<ul class="mt-2 divide-y divide-line">
-						{#each p.ways as w (w.way)}
+						{#each shownWays(p.ways) as w (w.way)}
 							{@const busy = asking[`${p.id}/${w.way}`]}
 							<li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2" data-testid="way" data-way={w.way} data-state={w.state}>
 								<div class="min-w-0 flex-1 basis-64">

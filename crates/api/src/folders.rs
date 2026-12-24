@@ -218,10 +218,13 @@ pub async fn thumb(
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
     let edit_tag = tonality_xmp::etag_of(&edit);
+    let unedited =
+        edit_tag == tonality_xmp::etag_of(&tonality_color::params::EditParams::default());
     // Not edited: Immich's own thumbnail, where Immich has the photo. Asked again each time as the render is (its
-    // ETag the file's time), so the tile of a photo edited since isn't Immich's from a cache.
+    // ETag the file's time), so the tile of a photo edited since isn't Immich's from a cache. Not for a file that
+    // asks for a crop to start with (a merged panorama's): Immich would show all of it (`crate::render_thumb`).
     #[cfg(feature = "immich")]
-    if edit_tag == tonality_xmp::etag_of(&tonality_color::params::EditParams::default()) {
+    if unedited && !crate::asks_for_a_crop(&path).await {
         let modified = std::fs::metadata(&path)
             .and_then(|m| m.modified())
             .ok()
@@ -263,7 +266,7 @@ pub async fn thumb(
     {
         return (StatusCode::NOT_MODIFIED, [(header::ETAG, tag)]).into_response();
     }
-    let mut out = crate::render_thumb(&app, &key, &path, &edit, edge).await;
+    let mut out = crate::render_thumb(&app, &key, &path, &edit, unedited, edge).await;
     if out.status().is_success() {
         let h = out.headers_mut();
         h.insert(
@@ -359,6 +362,67 @@ mod tests {
             "a link out of the root"
         );
         assert!(inside(&root.mount, "missing").is_none());
+    }
+
+    /// The tile of a photo never edited tells the worker so, which draws it as the editor opens it where its file
+    /// asks for a crop (`crate::render_thumb`); once the photo has an edit, the tile is that edit's and nothing
+    /// more.
+    #[tokio::test]
+    async fn a_tile_of_a_photo_never_edited_says_so() {
+        use axum::routing::post;
+        use std::sync::Mutex;
+        let tmp = tempfile::tempdir().unwrap();
+        let lib = tmp.path().canonicalize().unwrap().join("lib");
+        std::fs::create_dir_all(&lib).unwrap();
+        let photo = lib.join("a.dng");
+        std::fs::write(&photo, b"raw").unwrap();
+        // A worker that knows any file by one key and keeps what each tile asked of it.
+        let asked: Arc<Mutex<Vec<serde_json::Value>>> = Default::default();
+        let keep = asked.clone();
+        let r = axum::Router::new()
+            .route(
+                "/v1/ingest",
+                post(|| async { Json(serde_json::json!({ "assetKey": "a".repeat(40) })) }),
+            )
+            .route(
+                "/v1/preview",
+                post(move |Json(b): Json<serde_json::Value>| {
+                    keep.lock().unwrap().push(b);
+                    async { "a tile" }
+                }),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut config = crate::config::Config::default();
+        config.server.worker_url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, r).await });
+        config.server.state_dir = tmp.path().join("state");
+        config.roots = vec![Root::new("Lib", lib.clone())];
+        let app = App::new(config).unwrap();
+        let tile = || {
+            thumb(
+                State(app.clone()),
+                Path(0),
+                Query(ThumbQuery {
+                    path: "a.dng".into(),
+                    long_edge: None,
+                }),
+                HeaderMap::new(),
+            )
+        };
+        assert_eq!(tile().await.status(), StatusCode::OK);
+        let mut edit = tonality_color::params::EditParams::default();
+        edit.exposure.ev = 0.7;
+        tonality_xmp::update(&photo, std::slice::from_ref(&lib), |d| {
+            d.set_edit(&edit, "aaaa")
+        })
+        .unwrap();
+        assert_eq!(tile().await.status(), StatusCode::OK);
+        let asked = asked.lock().unwrap();
+        assert_eq!(asked.len(), 2);
+        assert_eq!(asked[0]["unedited"], true, "{}", asked[0]);
+        assert_eq!(asked[0]["longEdge"], TILE_EDGE);
+        assert_eq!(asked[1]["unedited"], false, "{}", asked[1]);
+        assert_eq!(asked[1]["edit"]["exposure"]["ev"], 0.7);
     }
 
     /// With sign-in (module `immich`): a folder Immich holds is not browsable, a per-person one is narrowed to the

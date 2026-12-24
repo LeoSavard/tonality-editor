@@ -167,8 +167,24 @@ function patch(id: string, offset: number, blob: Blob, onprogress: (n: number) =
 }
 
 /** A way a panorama's package is merged here (`tonality_merge::ways::Way`): the phone's picture, which is the first;
- * the same picture at the frames' own size; this server's own merge. */
-export type WayName = 'phone' | 'larger' | 'server';
+ * the same picture at the frames' own size; this server's own merge, which keeps straight lines straight wherever
+ * the phone's does; and that merge on a cylinder, where the flat picture is wide and costly. */
+export type WayName = 'phone' | 'larger' | 'server' | 'cylinder';
+
+/** The order the ways are shown in: the first merge, then this server's own and the same on a cylinder, then the
+ * first drawn larger (the owner, 2026-12-23: of those that can be asked for, the server's own is
+ * the better picture). The server lists them as `tonality_merge::ways::Way::ALL` does, which the wire keeps; a way
+ * this page doesn't know comes last. */
+const SHOWN_ORDER: string[] = ['phone', 'server', 'cylinder', 'larger'];
+const shown = (way: string) => {
+	const at = SHOWN_ORDER.indexOf(way);
+	return at < 0 ? SHOWN_ORDER.length : at;
+};
+
+/** A package's ways in the order they are shown. */
+export function shownWays<T extends { way: WayName }>(ways: T[]): T[] {
+	return [...ways].sort((a, b) => shown(a.way) - shown(b.way));
+}
 
 /** Where a package stands (`tonality_api::panoramas::Standing`). */
 export type PanoramaState = 'receiving' | 'ready' | 'queued' | 'merging' | 'merged' | 'failed' | 'cancelled';

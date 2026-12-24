@@ -6,7 +6,7 @@ colour packer — so this section only asks for changes; the crop itself is draw
 	import Help from '$lib/ui/kit/Help.svelte';
 	import Slider from '$lib/ui/Slider.svelte';
 	import { signed } from '$lib/ui/format';
-	import { NO_GEOMETRY } from '$lib/state/edit-view';
+	import { NO_GEOMETRY, isNoGeometry } from '$lib/state/edit-view';
 	import type { EditParams, Geometry } from '$lib/types';
 
 	type Props = {
@@ -53,7 +53,7 @@ colour packer — so this section only asks for changes; the crop itself is draw
 </script>
 
 {#snippet resetButton()}
-	<button type="button" disabled={readOnly || !edit.geometry} class="ml-auto inline-flex min-h-control min-w-control items-center justify-center rounded-control bg-raised px-2.5 py-1 text-fg-2 disabled:opacity-40" onclick={onreset}>Reset</button>
+	<button type="button" disabled={readOnly || (isNoGeometry(edit.geometry) && !edit.geometry?.ratio)} class="ml-auto inline-flex min-h-control min-w-control items-center justify-center rounded-control bg-raised px-2.5 py-1 text-fg-2 disabled:opacity-40" onclick={onreset}>Reset</button>
 {/snippet}
 
 <div class="grid gap-2">

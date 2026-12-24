@@ -234,6 +234,31 @@ struct Case {
     seams: Option<String>,
     /// The merged picture at eight places across and six down (red, green, blue each, 1 the file's white).
     probes: Vec<Vec<f32>>,
+    /// Where the picture is whole, as the phone found it (`Stitcher.Result.whole`): x0, y0, x1, y1 in its
+    /// pixels; left out where that is all of it.
+    #[serde(default)]
+    whole: Option<Vec<usize>>,
+}
+
+/// Whether a picture is whole where the phone's is: the same rectangle, to two pixels a side (a pixel at the very
+/// edge of a frame may be seen on one machine and not on another).
+fn whole_as(
+    theirs: &Option<Vec<usize>>,
+    ours: Option<super::whole::Rectangle>,
+) -> Result<(), String> {
+    let ours = ours.map(|r| vec![r.x0, r.y0, r.x1, r.y1]);
+    let near = match (theirs, &ours) {
+        (None, None) => true,
+        (Some(t), Some(o)) => t.len() == 4 && t.iter().zip(o).all(|(a, b)| a.abs_diff(*b) <= 2),
+        _ => false,
+    };
+    if near {
+        Ok(())
+    } else {
+        Err(format!(
+            "whole where the phone's is {theirs:?}, here {ours:?}"
+        ))
+    }
 }
 
 /// What differs between the phone's merge of a case and this one's, beyond what two machines' own rounding of a
@@ -537,6 +562,17 @@ fn the_merge_is_the_phones() {
             "{name}: the picture's size"
         );
         assert!(!merged.as_decided);
+        // Whole where the phone's is, so that its file starts with the same crop.
+        whole_as(&case.whole, merged.picture.whole).unwrap_or_else(|e| panic!("{name}: {e}"));
+        println!(
+            "  whole at {:?}, the phone's at {:?}",
+            merged.picture.whole.map(|r| r.corners()),
+            case.whole
+        );
+        assert!(
+            case.whole.is_some(),
+            "{name}: the contract says where it is whole"
+        );
 
         // Drawn as the phone decided, from what its `merge.json` would say: the phone's picture, nothing searched.
         let mut decided = Decided {
@@ -577,6 +613,8 @@ fn the_merge_is_the_phones() {
             "{name}: drawn as the phone decided, the picture is not the phone's: {}",
             apart.join("; ")
         );
+        whole_as(&case.whole, again.picture.whole)
+            .unwrap_or_else(|e| panic!("{name}: drawn as the phone decided, {e}"));
         // And what this merge writes of its own decisions draws its own picture again, to the last value.
         let own = merged.decided();
         let text = serde_json::to_string(&own).unwrap();
@@ -591,6 +629,7 @@ fn the_merge_is_the_phones() {
             twice.picture.baseline_exposure,
             merged.picture.baseline_exposure
         );
+        assert_eq!(twice.picture.whole, merged.picture.whole);
     }
 }
 

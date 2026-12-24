@@ -40,6 +40,12 @@ export const isIdentityCurve = (c: [number, number][] | undefined) => !c || c.le
 
 export const NO_GEOMETRY: Geometry = { rotate: 0, flip: false, angle: 0, vertical: 0, horizontal: 0, aspect: 0, crop: { left: 0, top: 0, right: 1, bottom: 1 }, ratio: 0 };
 
+/** The geometry a photo never edited starts with where its file asks for a crop (`Meta.info.userCrop`): the crop
+ * alone, nothing turned or straightened. */
+export function startingGeometry(crop: { left: number; top: number; right: number; bottom: number }): Geometry {
+	return { ...NO_GEOMETRY, crop: { left: crop.left, top: crop.top, right: crop.right, bottom: crop.bottom } };
+}
+
 /** Whether a geometry does nothing (the ratio lock alone is a preference, not a change to the picture). */
 export function isNoGeometry(g: Geometry | undefined): boolean {
 	if (!g) return true;

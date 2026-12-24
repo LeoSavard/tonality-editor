@@ -261,6 +261,33 @@ pub fn is_supported(path: &Path) -> bool {
     layout(&head).is_some_and(|l| decodable(&l.main))
 }
 
+/// The crop a DNG's picture directory asks an editor to start with (`RawInfo::user_crop`), upright.
+fn user_crop(l: &Layout) -> Option<crate::UserCrop> {
+    // In the picture's own directory, as DNG says and both of Tonalité's writers do.
+    l.main
+        .get(&crate::dng_write::DEFAULT_USER_CROP)
+        .and_then(|f| {
+            crate::UserCrop::from_stored(&f.values, first(&l.ifd0, 274).unwrap_or(1.0) as i64)
+        })
+}
+
+/// Whether the DNG at `path` is one this module decodes that asks an editor to start cropped
+/// (`RawInfo::user_crop`: a merged panorama saying where its picture is whole). Read from the start of the file,
+/// as `is_supported` reads it: for a route that has the file alone and must not open the photo to know (a
+/// library's tile, which is someone else's thumbnail where the photo was never edited).
+pub fn asks_for_a_crop(path: &Path) -> bool {
+    if !path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("dng"))
+    {
+        return false;
+    }
+    let Ok(head) = read_head(path, 1 << 20) else {
+        return false;
+    };
+    layout(&head).is_some_and(|l| decodable(&l.main) && user_crop(&l).is_some())
+}
+
 fn read_head(path: &Path, n: usize) -> std::io::Result<Vec<u8>> {
     use std::io::Read;
     let mut buf = Vec::with_capacity(n);
@@ -429,6 +456,7 @@ pub fn info(path: &Path, exif: &crate::decoded::Exif) -> Result<RawInfo, LinearD
         source_space: None,
         crop: None,
         camera_tone_map: camera_tone_map(&l, w as usize, h as usize).is_some(),
+        user_crop: user_crop(&l),
     })
 }
 

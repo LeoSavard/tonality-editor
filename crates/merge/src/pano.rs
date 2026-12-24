@@ -1402,9 +1402,39 @@ fn round_up(v: usize, m: usize) -> usize {
     v.div_ceil(m) * m
 }
 
+/// How far from the picture's middle, across and up, a frame may reach for the picture to be drawn flat when that
+/// is asked for (`flat_reach`, `own::Shape::straight`), in degrees: what Tonalité for iPhone's own merge allows
+/// (`stitch`'s `shape`), so a capture the phone draws with its straight lines straight can be drawn so here. A
+/// flat picture stretches by 1 / cos² of that angle at its edge: three times at 55°.
+pub const FLAT_REACH: f64 = 55.0;
+
+/// The furthest any frame reaches from the picture's middle (the world's z), across or up, in degrees: what a flat
+/// picture of them stretches by. Infinite where a frame sees behind the middle, which no flat picture holds.
+pub fn flat_reach(sol: &Solution, sizes: &[(usize, usize)]) -> f64 {
+    let lens = &sol.lens;
+    let mut reach = 0.0f64;
+    for (i, r) in sol.rotations.iter().enumerate() {
+        let Some(r) = r else { continue };
+        let (w, h) = sizes[i];
+        for d in frame_directions(lens, r, &Sensor::new(w, h, &lens.optics), 33) {
+            if d[2] <= 0.0 {
+                return f64::INFINITY;
+            }
+            reach = reach.max((d[0].abs().max(d[1].abs()) / d[2]).atan());
+        }
+    }
+    reach.to_degrees()
+}
+
 /// Choose the projection (when not given), the plane's extent and the canvas's size. `scale` 1 keeps the
 /// reference frame's full resolution at the panorama's centre. `sphere` asks for the whole sphere whatever the
 /// frames cover — an HDRI's 2 : 1 equirectangular canvas, uncovered directions black.
+///
+/// The projection chosen is flat (straight lines stay straight) while the frames cover under 100° across and
+/// under 100° up; wider, a cylinder (verticals stay straight, other lines bow) up to 65° above and below level; a
+/// sphere beyond. A wider picture is drawn flat where that is asked for (`Some(Projection::Rectilinear)`; the
+/// owner, 2026-12-23: "Keep straight lines, more memory, more storage", as a choice), which `flat_reach` says the
+/// cost of.
 pub fn layout(
     sol: &Solution,
     sizes: &[(usize, usize)],
@@ -3037,6 +3067,56 @@ mod tests {
             sol.rms,
             worst(&sol.rotations)
         );
+    }
+
+    /// A row of frames a little wider than 100° is a cylinder when nothing is asked, as it was, and says how far
+    /// it reaches from its middle: within 55°, the phone's own limit, it can be asked for flat, its straight lines
+    /// straight, and the flat picture holds all the frames saw.
+    #[test]
+    fn a_row_says_how_far_it_reaches_and_is_flat_when_asked() {
+        let mut lens = truth().lens;
+        lens.k1 = 0.0;
+        let (w, h) = (720, 480);
+        let sol = |yaws: &[f64]| Solution {
+            lens: lens.clone(),
+            rotations: yaws.iter().map(|y| Some(rot(*y, 0.0, 0.0))).collect(),
+            gains: vec![1.0; yaws.len()],
+            reference: 0,
+            links: Vec::new(),
+            rms: 0.0,
+            focal_initial: lens.focal,
+            placed: Vec::new(),
+        };
+        let lay = |yaws: &[f64], projection| {
+            layout(
+                &sol(yaws),
+                &vec![(w, h); yaws.len()],
+                projection,
+                0.5,
+                50_000_000,
+                false,
+            )
+            .unwrap()
+        };
+        let reach = |yaws: &[f64]| flat_reach(&sol(yaws), &vec![(w, h); yaws.len()]);
+        // A frame is 55° wide: 104° across, 52° either side of the middle.
+        let wide = [-24.5, 0.0, 24.5];
+        assert_eq!(lay(&wide, None).projection, Projection::Cylindrical);
+        assert!((reach(&wide) - 51.97).abs() < 0.05, "{}", reach(&wide));
+        assert!(reach(&wide) < FLAT_REACH);
+        let flat = lay(&wide, Some(Projection::Rectilinear));
+        // Twice the tangent of 52° wide, at half the frames' size.
+        let across = 2.0 * 51.97f64.to_radians().tan() * lens.focal * 0.5 * (360f64.hypot(240.0));
+        assert!(
+            (flat.w as f64 - across).abs() < 40.0,
+            "{} for {across:.0}",
+            flat.w
+        );
+        // 113° across, 56.5° either side: past the limit.
+        assert!(reach(&[-29.0, 0.0, 29.0]) > FLAT_REACH);
+        // 87° across, flat without asking; a frame that looks behind the middle has no flat picture.
+        assert_eq!(lay(&[-32.0, 0.0], None).projection, Projection::Rectilinear);
+        assert!(reach(&[-75.0, 0.0, 75.0]).is_infinite());
     }
 
     /// A table from above: two frames straight down with nothing in them to match, a sixth of a radian apart

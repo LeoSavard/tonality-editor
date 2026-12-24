@@ -100,6 +100,54 @@ pub struct RawInfo {
     /// off (`EditParams::camera_tone_map`). False, and left out, for every other file.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub camera_tone_map: bool,
+    /// The crop the file asks an editor to start with: a DNG's `DefaultUserCrop`, which a merged panorama's file
+    /// says where its picture is whole (the phone's merge keeps the parts no frame saw around it). A photo never
+    /// edited opens cropped to it, and the crop tool's Reset shows the rest (the owner, 2026-12-23: a crop that
+    /// can be undone). Read from the linear DNGs this reads itself; `None`, and left out, for every other file
+    /// and where the file asks for all of its picture.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_crop: Option<UserCrop>,
+}
+
+/// A crop a file asks for, as shares of the upright picture's width and height: what an edit's crop holds
+/// (`tonality_color::geometry::Crop`) where nothing else of its geometry is set.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct UserCrop {
+    pub left: f64,
+    pub top: f64,
+    pub right: f64,
+    pub bottom: f64,
+}
+
+impl UserCrop {
+    /// From DNG's `DefaultUserCrop` (top, left, bottom, right as shares of the picture as stored), turned as
+    /// TIFF's `orientation` (1 to 8) turns the picture. `None` unless it is four shares in order within the
+    /// picture and less than all of it.
+    pub fn from_stored(v: &[f64], orientation: i64) -> Option<Self> {
+        let &[t, l, b, r] = v else { return None };
+        let inside =
+            v.iter().all(|x| x.is_finite()) && t >= 0.0 && l >= 0.0 && b <= 1.0 && r <= 1.0;
+        if !inside || !(t < b && l < r) || (t == 0.0 && l == 0.0 && b == 1.0 && r == 1.0) {
+            return None;
+        }
+        let (left, top, right, bottom) = match orientation {
+            2 => (1.0 - r, t, 1.0 - l, b),
+            3 => (1.0 - r, 1.0 - b, 1.0 - l, 1.0 - t),
+            4 => (l, 1.0 - b, r, 1.0 - t),
+            5 => (t, l, b, r),
+            6 => (1.0 - b, l, 1.0 - t, r),
+            7 => (1.0 - b, 1.0 - r, 1.0 - t, 1.0 - l),
+            8 => (t, 1.0 - r, b, 1.0 - l),
+            _ => (l, t, r, b),
+        };
+        Some(Self {
+            left,
+            top,
+            right,
+            bottom,
+        })
+    }
 }
 
 /// A DNG's `DefaultCrop`: the rectangle of the visible sensor area that is the picture, before orientation. The
@@ -388,6 +436,7 @@ impl RawFile {
             source_space: None,
             crop,
             camera_tone_map: false,
+            user_crop: None,
         }
     }
 

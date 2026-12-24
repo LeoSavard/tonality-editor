@@ -8,9 +8,9 @@ import { listen } from '$lib/events';
 import { clearDraft, loadDraft, saveDraft, type Draft } from '$lib/state/drafts';
 import { reaction, type EditChanged } from '$lib/state/edit-events';
 import { mayKeepAlive, retryDelay } from '$lib/editor/save-status';
-import { PICKS } from '$lib/state/edit-view';
+import { PICKS, startingGeometry } from '$lib/state/edit-view';
 import { UndoStack } from '$lib/state/undo';
-import type { EditParams, HistoryState, LensProfile } from '$lib/types';
+import type { EditParams, HistoryState, LensProfile, UserCrop } from '$lib/types';
 
 /** What `GET`/`PUT …/edit` and a checkout answer. */
 /** Whether a sidecar can be written beside the photo, and why not (`tonality_xmp::WriteAccess`). */
@@ -102,6 +102,8 @@ export class EditSession {
 	private lensDefaulted = false;
 	/** The same for the exposure the camera intended (`info.exposureIntent`, Fujifilm's DR modes). */
 	private exposureDefaulted = false;
+	/** The same for the crop the file asks for (`info.userCrop`: where a merged panorama's picture is whole). */
+	private cropDefaulted = false;
 	/** Stops hearing the event stream (`listen`); set while listening. */
 	private stopHearing: (() => void) | undefined;
 
@@ -111,10 +113,10 @@ export class EditSession {
 	) {}
 
 	/**
-	 * Take the edit the server holds, or this device's unsaved draft of it, the file's own lens correction, and the
-	 * exposure the camera intended.
+	 * Take the edit the server holds, or this device's unsaved draft of it, the file's own lens correction, the
+	 * exposure the camera intended, and the crop the file asks for.
 	 */
-	async begin(state: EditState, lensProfile: LensProfile | null | undefined, exposureIntent?: number | null) {
+	async begin(state: EditState, lensProfile: LensProfile | null | undefined, exposureIntent?: number | null, userCrop?: UserCrop | null) {
 		this.edit = state.edit;
 		this.etag = state.etag;
 		this.head = state.head;
@@ -152,6 +154,13 @@ export class EditSession {
 		) {
 			this.edit!.exposure = { ...this.edit!.exposure, ev: Math.round(exposureIntent * 100) / 100 };
 			this.exposureDefaulted = true;
+		}
+		// A photo never edited whose file says where its picture is whole (a merged panorama's: the phone's merge keeps
+		// what no frame saw, black, around it) opens cropped to that (the owner, 2026-12-23: a crop that can be
+		// undone). A crop like any other from here on: the crop tool shows the rest, and its Reset gives it back.
+		if (userCrop && !this.edit!.geometry && this.head === 'original' && !this.restoredDraft && !this.readOnly) {
+			this.edit!.geometry = startingGeometry(userCrop);
+			this.cropDefaulted = true;
 		}
 		this.undoStack = new UndoStack($state.snapshot(this.edit));
 	}
@@ -244,6 +253,7 @@ export class EditSession {
 			this.savedFor = state.savedFor ?? null;
 			this.lensDefaulted = false;
 			this.exposureDefaulted = false;
+			this.cropDefaulted = false;
 			const unchanged = JSON.stringify($state.snapshot(this.edit)) === sent;
 			if (state.merged) {
 				this.merged = true;
@@ -360,6 +370,8 @@ export class EditSession {
 		this.copies = state.copies ?? this.copies;
 		this.lensDefaulted = false;
 		this.exposureDefaulted = false;
+		// Another device's save is what is shown now: no crop of the file's stands in for it any more.
+		this.cropDefaulted = false;
 		this.undoStack.reset($state.snapshot(this.edit));
 		this.syncUndo();
 		this.hooks.redraw();
@@ -412,6 +424,7 @@ export class EditSession {
 		// What's on screen is what gets exported: a correction switched on by default is saved first.
 		if (this.lensDefaulted && this.edit?.lens) this.dirty = true;
 		if (this.exposureDefaulted) this.dirty = true;
+		if (this.cropDefaulted && this.edit?.geometry) this.dirty = true;
 		// Always through the queue: a save already out has to land before its ETag is the one to pin.
 		await this.commit();
 		return this.dirty ? null : this.etag;
