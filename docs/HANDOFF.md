@@ -220,7 +220,9 @@ the finished panorama and its seam map instead of the original files." A package
   asked to; a burst's kept frames not waited for) and the example `contract/server/panorama-finished.json`.
 - **Not run:** a real phone's send, the page in a browser. The whole of `dev/ci-checks` passes.
 - **For the phone:** its branch `panorama-send-finished` (P-62), which looks at `capabilities.panoramas.finished` and
-  sends every file as before to a server without it. Either side can land first.
+  sends every file as before to a server without it. It offers to send the frames only of a panorama it drew smaller
+  than they allow (the owner: "only for panoramas that would get a different result on the computer than the phone"),
+  so most packages keep their `unsent`. Either side can land first.
 
 ## Frames each exposed on its own (2026-12-24), branch `panorama-each-exposure`
 

@@ -317,7 +317,8 @@ owner's call, and until then neither side changes to match the other.
   more memory; the owner: "I would once again give the option to the user"), and then *The same picture, larger* (the owner's order, 2026-12-23) each say in a sentence what they are and the
   memory they take, with *Make it*; made, each has its size and *Open*. Where the phone sent its own merge and not the
   frames, the line under the name is *Merged on your phone* and the day, and under the first merge the page says that
-  the frames are still on the phone, to be sent from there for the other ways. Each is a photo of its own: nothing
+  the frames are still on the phone, which offers to send them where it drew the picture smaller than they allow (the
+  owner, 2026-12-24: "only for panoramas that would get a different result on the computer than the phone"). Each is a photo of its own: nothing
   replaces the first. The phone offers the same by the same names (PEER.md, S-45, S-53).
 - **A merge opens cropped to where it is whole** (the owner, 2026-12-23: a crop that can be undone, "also
   implement this on the server"). A merged panorama's file keeps all of its picture, black rim included, and says

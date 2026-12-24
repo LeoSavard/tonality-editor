@@ -154,7 +154,7 @@ where the flat picture is wide, each said with the memory it needs before it is 
 						{/each}
 					</ul>
 					{#if p.unsent?.length && p.state === 'merged'}
-						<p class="mt-2 text-xs text-fg-2">Its frames are still on your phone. Send them from there to have this server draw it larger or merge it its own way.</p>
+						<p class="mt-2 text-xs text-fg-2">Your phone sent its picture, not its frames. Where it had to draw it smaller than they allow, it offers to send them too, and this server can then draw it larger.</p>
 					{/if}
 				</li>
 			{/each}
