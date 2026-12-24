@@ -20,6 +20,8 @@ const KEPT: usize = 4;
 
 /// What a frame costs a cell for each unit of the log of detail it lacks against the other (`Look::detail`).
 const SHARPNESS: f64 = 0.1;
+/// The level, of white 1, where the detail is believed by half (`Look::light`).
+const DIM: f32 = 0.01;
 
 pub struct Seams {
     /// Pixels of the plan a cell is wide and high.
@@ -254,6 +256,7 @@ pub(crate) fn laid(
     let mut laid_value = vec![0.0f32; gw * gh];
     let mut laid_inner = vec![0.0f32; gw * gh];
     let mut laid_detail = vec![0.0f32; gw * gh];
+    let mut laid_light = vec![0.0f32; gw * gh];
     let mut cost: i64 = 0;
     let mut shared = 0usize;
     for (step, &k) in order.iter().enumerate() {
@@ -274,6 +277,7 @@ pub(crate) fn laid(
                     laid_value[g] = look.value[at];
                     laid_inner[g] = look.inner[at];
                     laid_detail[g] = look.detail[at];
+                    laid_light[g] = look.light[at];
                 } else {
                     node[at] = cells.len() as i32;
                     cells.push((x, y));
@@ -300,8 +304,10 @@ pub(crate) fn laid(
                 // A frame near its own edge is a little worse (its fall-off, its lens's softness).
                 let mut keep = 0.05 * (1.0 - laid_inner[g]) as f64;
                 let mut take = 0.05 * (1.0 - look.inner[i]) as f64;
-                // A frame blurred where the other is sharp is worse, by how much detail it lacks.
-                let sharper = (look.detail[i] - laid_detail[g]).min(2.0).max(-2.0) as f64;
+                // A frame blurred where the other is sharp is worse, by how much detail it lacks. Only where there
+                // is light: in a dark scene the cut ran along the frames' very ends, where their noise is most.
+                let sharper = ((look.detail[i] - laid_detail[g]).min(2.0).max(-2.0)
+                    * look.light[i].min(laid_light[g])) as f64;
                 if sharper > 0.0 {
                     keep += SHARPNESS * sharper;
                 } else {
@@ -354,6 +360,7 @@ pub(crate) fn laid(
                 laid_value[g] = look.value[i];
                 laid_inner[g] = look.inner[i];
                 laid_detail[g] = look.detail[i];
+                laid_light[g] = look.light[i];
             }
         }
         if !progress(0.1 + 0.8 * (step + 1) as f64 / order.len() as f64) {
@@ -424,6 +431,9 @@ pub(crate) struct Look {
     /// its finest level, over the cell and the cells around. Where two frames see the same, the one with less is
     /// blurred: shaken, or out of focus.
     pub(crate) detail: Vec<f32>,
+    /// How far that is to be believed, up to 1: in the dark the noise is what is fine, and the frame with more of
+    /// it is the worse one.
+    pub(crate) light: Vec<f32>,
 }
 
 impl Look {
@@ -490,6 +500,7 @@ fn look(
         value: vec![0.0; lw * lh],
         inner: vec![-1.0; lw * lh],
         detail: vec![],
+        light: vec![0.0; lw * lh],
     };
     // The level whose pixels are nearest a cell's size in the frame: the frame's pixels a plan pixel, at its
     // middle.
@@ -526,6 +537,7 @@ fn look(
             let k = (cy - y0) * lw + (cx - x0);
             look.value[k] = steady::lnf(l.max(1e-4) / photometric.factor(i, v, p.0, p.1));
             look.inner[k] = (edge / half).min(1.0) as f32;
+            look.light[k] = l * l / (l * l + DIM * DIM);
             // The detail: the Laplacian at the finest level, at points a pixel or more apart across the cell.
             let (fx, fy) = (
                 (p.0 + 0.5) / fine.scale - 0.5,

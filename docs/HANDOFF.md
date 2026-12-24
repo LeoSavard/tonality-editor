@@ -34,6 +34,9 @@ machine without a GPU encoder catches the contract's machine-dependent values (b
 2026-12-22).
 
 **Landed since 2026-12-21** (newest first; PEER.md has the details the phone needs):
+- **The phone's method reads the dark, here too** (branch `panorama-even-light`, from main, not merged; PEER S-57;
+  "The phone's method in a dark scene", below): `Tonalité stitch 4`, `stitch::tones`, the exposure, colour and tone
+  fits weighed by light, the seams' preference for detail too. To land with the phone's branch of the same name.
 - **The phone's method makes the frames meet along the seams, here too** (branch `panorama-seams-meet`, stacked on
   `panorama-light-change`, not merged; PEER S-56; "Frames made to meet along the seams", below): `Tonalité stitch
   3`, `stitch::meet`, a frame's warp a grid of any side. To land with the phone's branch of the same name.
@@ -161,7 +164,8 @@ renders to be the same, or have both versions coexist in peace." What was built 
 phone's side is its branch of the same name (tonalite-ios, docs/PANORAMA.md, "The same merge on the server").
 
 - **Built, in `tonality-merge`:** `stitch`, the phone's merge written again file for file (`METHOD`, "Tonalité
-  stitch 1" then; 2 since `panorama-light-change` and 3 since `panorama-seams-meet`, above); `stitch::Decided` and `stitch::drawn`, a picture drawn from what a merge decided (the package's
+  stitch 1" then; 2 since `panorama-light-change`, 3 since `panorama-seams-meet` and 4 since `panorama-even-light`,
+  above); `stitch::Decided` and `stitch::drawn`, a picture drawn from what a merge decided (the package's
   `merge.json`, which the phone's merge now writes); `stitch::editor` (feature `editor`), the editor's ingest and DNG
   writer around it: `merge_package(gpu, ingest, folder, out, software, options, progress)` is a folder in and the
   merged file out. `pano::METHOD` names the server's own solve.
@@ -195,6 +199,34 @@ phone's side is its branch of the same name (tonalite-ios, docs/PANORAMA.md, "Th
   offers more ("A choice after the first render", next).
 - **Waiting on the owner:** whether the software renderer's ingest of clipped highlights is looked at (the research
   section, "What is not known", 3).
+
+## The phone's method in a dark scene (2026-12-24), branch `panorama-even-light`
+
+From main; not merged, no pull request. The phone's side is its branch of the same name (tonalite-ios 04641a4,
+docs/PANORAMA.md, "In a dark scene"; PEER P-60), and **the two land together**: between them a phone's `merge.json`
+is another method's here. The owner, of a guided panorama: "the guided panorama's end result got worse … there are a
+lot of different colour patches". What was wrong and what was measured:
+[research/multi-frame-and-denoise.md](research/multi-frame-and-denoise.md), "The fits read the dark".
+
+- **Built, in `stitch`** (`METHOD`, "Tonalité stitch 4"): `colours::Sight::weight` (a place two frames share is
+  believed by its light) and small pictures of 200 pixels; `photometric::fit(frames, sights, reference, level)` on
+  those same places, by the reweighted least squares the colours had (`settle`); `tones` (new), the phone's
+  `Tones.swift`: the tone grids' least squares as blocks, solved by conjugate gradients in `f64`, at most two stops;
+  `seams::Look::light`, by which a frame's lack of detail counts. `smoothed` is gone; `smoothed_at` is the only one.
+  `contract/phone/panorama-merge.json` is the phone's new one, copied by hand as before (`SOURCE` says its commit).
+  What a `merge.json` carries has the same shape as method 3's.
+- **Measured** on the NVIDIA card, on the two captures the phone's branch was made for (read where they are, nothing
+  of them here): decided here, every gain within 0.01 stop of the phone's (37 frames, 18 s); drawn as the phone
+  decided, the phone's picture but for 0.0056 % of its values, by 0.00024 of white at the farthest (13 s). Looked at
+  opened four stops: no patches.
+- **Checks run:** `./dev/run ./dev/ci-checks` whole on the software renderer, after a `fetch` in this worktree: all
+  eleven steps passed. In them, `stitch::contract` against the phone's new file, every number 0.0 apart, and
+  `colours`' new one, the phone's of the same name. On the card, `tonality-dev pano-package … --solve` on both
+  captures and `--way phone` on one.
+- **Not checked, and what it leaves:** (1) Nothing through the worker's job or in a browser. (2) This server's own
+  solve (`pano`, the `server` and `cylinder` ways) still reads its gains, colours and tones as it did: on a dark
+  capture it is likely to show the same patches; not looked at.
+- **For the phone:** PEER S-57. Nothing to change there beyond its own branch.
 
 ## Frames made to meet along the seams (2026-12-24), branch `panorama-seams-meet`
 

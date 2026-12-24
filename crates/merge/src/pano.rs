@@ -2424,6 +2424,8 @@ impl Canvas {
             value: vec![0.0; lw * lh],
             inner: vec![-1.0; lw * lh],
             detail: vec![0.0; lw * lh],
+            // No detail is read here, and so none is weighed.
+            light: vec![0.0; lw * lh],
         };
         for v in 0..lh {
             let py = ((y0 + v) * cell + cell / 2).min(lay.h - 1);
