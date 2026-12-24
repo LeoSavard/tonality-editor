@@ -26,6 +26,7 @@
 
 pub mod adjust;
 pub mod align;
+pub mod colours;
 #[cfg(test)]
 mod contract;
 #[cfg(feature = "editor")]
@@ -54,7 +55,10 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 /// The method's name and number, the last of every merge's notes: the phone's `Merge.method`.
-pub const METHOD: &str = "Tonalité stitch 1";
+///
+/// 2 (2026-12-24): the frames' gains are levelled on the middle one of them, not on the frame the others are
+/// placed from; each frame has a colour; the tone smoothing is of red, green and blue each (`photometric`).
+pub const METHOD: &str = "Tonalité stitch 2";
 
 /// The exposure Tonalité's editor shows a camera's mosaic DNG at, whatever the file's own BaselineExposure: a
 /// merge of the camera's frames is written to open as bright as its middle frame does in the editor.
@@ -139,8 +143,11 @@ pub struct Placed {
     /// The frame's warp: every node's displacement across, then every node's down.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub warp: Option<Vec<f32>>,
-    /// The log of what its picture is divided by, and its tone grid's.
+    /// The log of what its picture is divided by; what its red, green and blue are each divided by besides; and
+    /// its three tone grids', red's, green's then blue's.
     pub gain: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colour: Option<Vec<f64>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tone: Option<Vec<f32>>,
 }
@@ -360,7 +367,7 @@ fn fits(decided: &Decided, frames: &[Frame]) -> Result<(), String> {
     }
     let (nodes, grid) = (
         2 * lens::Warp::NODES * lens::Warp::NODES,
-        photometric::TONE_GRID * photometric::TONE_GRID,
+        3 * photometric::NODES,
     );
     let whole = s.frames.len() == frames.len()
         && s.frames.iter().zip(frames).all(|(p, f)| {
@@ -368,6 +375,7 @@ fn fits(decided: &Decided, frames: &[Frame]) -> Result<(), String> {
                 && p.rotation.len() == 9
                 && p.stand.as_ref().is_none_or(|v| v.len() == 3)
                 && p.warp.as_ref().is_none_or(|v| v.len() == nodes)
+                && p.colour.as_ref().is_none_or(|v| v.len() == 3)
                 && p.tone.as_ref().is_none_or(|v| v.len() == grid)
         })
         && s.middle.len() == 9
@@ -466,6 +474,17 @@ fn drawn_as(
             .filter(|(_, v)| v.len() >= 3)
             .map(|(lens, v)| (lens.clone(), v[2]))
             .collect(),
+        colour: if s.frames.iter().all(|p| p.colour.is_some()) {
+            s.frames
+                .iter()
+                .map(|p| {
+                    let c = p.colour.as_deref().unwrap_or(&[0.0; 3]);
+                    [c[0], c[1], c[2]]
+                })
+                .collect()
+        } else {
+            vec![]
+        },
         tone: if s.frames.iter().all(|p| p.tone.is_some()) {
             s.frames
                 .iter()
@@ -810,6 +829,7 @@ pub fn panorama(
         options.cut_seams.then_some(2_000_000),
         options.adjust.then(adjust::Options::default),
         Some(&motion),
+        true,
         progress,
     )
 }
@@ -926,6 +946,7 @@ fn finish(
     seam_cells: Option<usize>,
     adjust: Option<adjust::Options>,
     motion: Option<&[Rotation]>,
+    level: bool,
     progress: &Progress,
 ) -> Result<Merged, String> {
     let step = |name: &str| -> Result<(), String> {
@@ -943,10 +964,19 @@ fn finish(
         adjusted = Some(adjust::run(&mut frames, report.root, motion, options));
     }
     step("Matching exposures")?;
-    let mut photometric = Photometric::fit(&frames, report.root);
-    if smooth_tones {
-        step("Smoothing tones")?;
-        photometric = photometric.smoothed(&frames);
+    // `level`: frames that are one camera's, of one exposure or each brought to the first's (a panorama): their
+    // gains are levelled on the middle one, and each has its colour found.
+    let mut photometric = Photometric::fit(&frames, report.root, level);
+    if level || smooth_tones {
+        let sights = colours::sights(&frames, 2500);
+        if level {
+            step("Matching colours")?;
+            photometric = photometric.coloured(&frames, &sights);
+        }
+        if smooth_tones {
+            step("Smoothing tones")?;
+            photometric = photometric.smoothed_at(&frames, &sights);
+        }
     }
     let plan = make_plan(&frames);
     let mut seams = None;
@@ -995,6 +1025,14 @@ fn finish(
         photometric.samples,
         photometric.residual
     ));
+    if !photometric.colour.is_empty() {
+        let most = photometric
+            .colour
+            .iter()
+            .flatten()
+            .fold(0.0f64, |m, c| m.max(c.abs()));
+        lines.push(format!("colours matched, at most {:.2} stops", most / ln2));
+    }
     if !photometric.tone.is_empty() {
         let most = photometric
             .tone
@@ -1082,6 +1120,7 @@ fn draw(
                     .as_ref()
                     .map(|w| w.dx.iter().chain(&w.dy).copied().collect()),
                 gain: photometric.gains[i],
+                colour: photometric.colour.get(i).map(|c| c.to_vec()),
                 tone: photometric.tone.get(i).cloned(),
             })
             .collect(),

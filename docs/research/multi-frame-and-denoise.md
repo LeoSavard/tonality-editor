@@ -77,7 +77,9 @@ which every open stitcher descends from:
 6. **Seams** (graph cut, or a cheaper dynamic-programming seam) to route around moving things, then
    **multi-band blending** (Burt & Adelson) on the shared pyramid. Built in two steps: first each direction from
    the frame whose axis is nearest, blended ("Tonalité pano 1"); since 2026-12-23 the seams are cut first where
-   the frames agree ("Tonalité pano 2": "The server's own seams", under "Three ways" below).
+   the frames agree ("Tonalité pano 2": "The server's own seams", under "Three ways" below); since 2026-12-24 each
+   frame has a colour and one no matches join has its gain from its neighbours ("Tonalité pano 3": "The server's
+   own exposure and colour", there).
 7. **Output:** the linear float DNG, with an optional crop to the largest rectangle.
 
 Licences: OpenCV's `stitching` module is Apache-2.0 and an allowed reference (but a heavy C++ dependency, and
@@ -247,9 +249,10 @@ differs). Two methods give two pictures. So the phone's is now here too, and is 
 (`align`, `matches`, `adjust`, `lens`, `photometric`, `seams`, `maxflow`, `render`, `picture`, `mosaic` and the
 top-level `merge`), in the phone's order and at its precision: `f32` where it has `Float`, sums added in the same
 sequence, the first of equals where it takes the first; what runs on every core is what gives the same answer in any
-order. `stitch::METHOD` ("Tonalité stitch 1") is the phone's `Merge.method`: the last of a merge's notes before the
-picture's size, so in the merged file's description. The solve of the section above stays, for any camera's frames
-(`pano`) and for a package by `pano-package --own`, and says `method: Tonalité pano 2` in what it makes. The
+order. `stitch::METHOD` ("Tonalité stitch 2"; 1 until 2026-12-24, "A frame taken when the light had changed" below)
+is the phone's `Merge.method`: the last of a merge's notes before the picture's size, so in the merged file's
+description. The solve of the section above stays, for any camera's frames
+(`pano`) and for a package by `pano-package --own`, and says `method: Tonalité pano 3` in what it makes. The
 package's numbers are read to the last digit (`serde_json`'s `float_roundtrip`, in this crate's manifest): without it
 a rotation's sixteenth digit came out one off.
 
@@ -270,11 +273,46 @@ the phone's test writes the same contract either way. A 44-frame package takes a
 13.5 s drawing as decided, on the card).
 
 **A contract.** `contract/phone/panorama-merge.json`, made by the phone's tests, holds what its merge decides of two
-made-up panoramas (each frame's rotation, focal length, lens, stand, warp, gain and tones, the fall-off, the plan,
-the seams, the headroom, and the picture at 48 places). Their pictures are drawn with additions, multiplications,
+made-up panoramas (each frame's rotation, focal length, lens, stand, warp, gain, colour and tones, the fall-off,
+the plan, the seams, the headroom, and the picture at 48 places). Their pictures are drawn with additions, multiplications,
 divisions and square roots alone, which every machine rounds alike; `stitch::contract` draws them again to the bit,
 merges them, and is held to the file: on Linux the two agree on every number to the last digit. When the phone's
 method changes, its `Merge.method` and the file change and the test here fails until `stitch` follows.
+
+**A frame taken when the light had changed (2026-12-24, `Tonalité stitch 2`).** The owner, of the phone's merges
+after its v0.2.5: "I'm not sure about the panorama results". One of the captures sent with that (21 frames, exposure
+and white balance held; read where it is, nothing of it in the repository) had the light change while it was taken:
+one frame read 1.4 stops lower than every neighbour for the same places, and of another colour. It was the frame the
+others are placed from, whose gain the fit held at 1: every other frame was brought down to it, the picture came out
+1.4 stops dark, and the frame stayed a patch of another colour, a gain being one number for red, green and blue. The
+phone's method changed (its docs/PANORAMA.md, "The merge", step 4, and "On real captures"; PEER P-57) and `stitch`
+with it, file for file:
+
+- **Levelled on the middle one.** `Photometric::fit(…, level)`: a panorama's gains have the middle one of them
+  (the median, of the frames that share a place with another) taken from each. No frame is the right one more than
+  its neighbours.
+- **A colour a frame.** `Photometric::coloured`: three more log gains, red's, green's and blue's, fitted on what the
+  gains and the fall-off leave at the places two frames share. The places are read on small pictures of the frames
+  (`stitch::colours`, the phone's `Colours.swift`: halved until 400 pixels on the long side, about 2 500 places a
+  pair). Least squares twelve times over, each place weighed by how near the fit before it is (Cauchy's weight, from
+  no colour at all; Holland and Welsch, "Robust regression using iteratively reweighted least-squares",
+  Communications in Statistics 6, 1977); the middle one of each colour keeps none. (A gain an image and no image the
+  reference is Brown and Lowe's §6.)
+- **Tones of red, green and blue each.** `Photometric::smoothed` fits three grids a frame on those same places,
+  where it fitted one on the luminance.
+- **Drawn.** `render` divides red, green and blue each by its own (`Curve::factors`); the seams still look at the
+  luminance (`Photometric::factor`).
+- **What was decided.** A frame of `merge.json` may carry `colour` (three numbers) and its `tone` is 108 numbers
+  where it was 36 (`Placed`, `fits`). A package decided by method 1 is another method's: it is decided again here,
+  and has no `larger`.
+
+Held to the phone by the contract, written again by its tests with a frame half as bright and of another colour in
+its first case: every number 0.0 apart on the first run, decided here and drawn as decided. On the capture, on the
+card: drawn here as the phone decided, the same size and 0.0095 % of the values differing (by 0.00006 of white on
+average, 0.0004 at the farthest), as method 1 measured below; decided here, 16 926 × 8 560 for the phone's 16 942 ×
+8 558, every gain within 0.01 stop of the phone's and the colours at most 0.50 stops for its 0.51 (9 s as decided,
+11 s deciding). The patch is gone and the picture is as bright as its frames (looked at on a 2 100-pixel view and
+at the place, at full size).
 
 **What was decided goes with the package.** One method is not enough for one picture. The develop is the editor's
 ingest on each side's own graphics hardware, and the phone's and this server's results differ in 0.001 to 0.016 % of
@@ -413,6 +451,49 @@ too (`pano::Canvas::cut`), before any frame is blended and from what the solve a
   does on the 17-frame package, behind what moved, as it did before elsewhere). On a full turn the grid does not
   wrap: the seams are cut everywhere but across the column where the canvas's edges meet. The frames are compared
   by luminance alone: something that moved and is as bright as what is behind it is not seen to have moved.
+
+**The server's own exposure and colour (2026-12-24, `Tonalité pano 3`).** The capture whose light changed ("A
+frame taken when the light had changed", above) showed the fault here another way. The picture was as bright as its
+frames, the reference being another frame; but the frame taken in the other light stayed a darker patch of another
+colour, its edges softened by the blend. Twelve of the capture's 21 frames found no matches (taken at arm's length
+with things near: this solve turns frames about one point) and stood by the device's word. The exposure solve's
+rows are of matched pairs, so those frames had none and kept the gain their settings give, 1: the settings do not
+say that the light changed. Three things changed in `pano`:
+
+- **A frame no matches join has its gain from what it shares** (`unmatched`). It stands where the device said, to
+  a degree or two, so what it shares with its neighbours is known about that well. The proxies are averaged to 400
+  pixels across (a pixel a sixth of a degree for a phone's main camera), about 2 500 places are read for each two
+  frames that share any, and each such frame's gain is fitted on them by `settle`: least squares twelve times over
+  with Cauchy's weights, as the phone's colour fit, from the middle one of what its places say. A fit that looks
+  for what most places say is what a place not quite shared asks for. The matched frames' gains and the vignetting
+  stay as they were found.
+- **A colour a frame** (`colours`): one more gain for each of red, green and blue, fitted the same way on what the
+  gains and the vignetting leave, over every two placed frames, from no colour at all; the middle one of each keeps
+  none. It needs each frame's colours, small (`Input::colour`, `pano::Small`): `own::stitch` gives them from the
+  proxy it already reads; `tonality-dev pano`, whose directions are brackets merged, gives none and has no colours.
+- **Levelled on the middle one** (`Solution::level`), where the frames are of one exposure (what their settings let
+  in within 1 % of each other, as a phone's package): `own::stitch` takes the middle one of the gains from each, so
+  that the picture is as bright as most of its frames whichever is the reference. Frames of several exposures keep
+  the reference's, as before.
+
+The canvas multiplies red, green and blue each by its gain and colour; the seams' cut sees a frame's luminance with
+its colour's mean; the file's `LinearResponseLimit` is the least of gain × colour.
+
+- **Measured.** On a made-up scene (`a_frame_taken_when_the_light_had_changed_is_brought_to_the_others`): a frame
+  0.4 as bright as the others and tinted (1.2, 1, 0.7), no match joining it. Placed where it was, its three
+  multipliers come out within 0.03 % of what undoes the change, and the canvas is the scene in red, green and blue
+  (the error's median 0.02 %, its 95th centile 1.2 %); placed a degree off, within 0.7 %. On the capture, on the
+  card: that frame has a gain of +1.23 EV and a colour of −0.29, +0.10, +0.60 where it had +0.00 and none, the three
+  frames before it +0.20, +0.28 and +0.39 (the phone's method finds 0.10, 0.20 and 0.32 there), and two matched
+  frames after it a colour of about +0.3 and +0.2 in all three, which is brightness the matched pairs' rows had not
+  found. The patch is gone to the eye (a 2 352-pixel view, and the place itself), in the same size (18 816 ×
+  8 960) and the same time (25 s). Three earlier packages (10, 17 and 44 frames): colours at most 0.06 EV, gains
+  within 0.09, and 13, 20 and 64 s.
+- **What it does not do.** A frame placed by the device's word is still placed to a degree or two: on this capture
+  edges show twice along the seams of the twelve, which is the solve's (one point to turn about, no place for where
+  the camera stood), not the exposure's. No tone is smoothed within a frame, as the phone's method does: the blend
+  hides what is left across a seam. And the gain and the colour are split by how they were found, not by what they
+  are: a matched frame's brightness that its matched rows missed is in its colour, three times over.
 
 **Where the two still differ to the eye.** `server` is another picture, not the phone's made finer: its frames are
 matched and placed again (other framing, by a few pixels to a few tens), it was cut to a rectangle (it keeps

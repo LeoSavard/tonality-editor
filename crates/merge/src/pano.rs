@@ -20,7 +20,11 @@
 //! 4. **Exposure:** raw is linear, so each frame differs from the reference by one gain, exactly — solved by
 //!    least squares on log luminance sampled across every overlap, together with the lens's vignetting when no
 //!    profile gives it (Goldman and Chen, "Vignette and exposure calibration and compensation", ICCV 2005,
-//!    with the falloff as an even polynomial in radius).
+//!    with the falloff as an even polynomial in radius). The light itself may change between two frames, in
+//!    colour as in brightness: so each frame has a colour besides, one more gain for each of red, green and
+//!    blue (`colours`; a gain an image and no image the reference, as Brown and Lowe's §6), and a frame no
+//!    matches join takes its gain from what it shares with its neighbours where the device put it
+//!    (`unmatched`).
 //! 5. **Seams and blending:** each direction is taken from the frame whose optical axis is nearest it — the
 //!    least lens aberration — and the seams are hidden by multi-band blending (Burt and Adelson, "A
 //!    multiresolution spline with application to image mosaics", ACM ToG 1983): every frequency band blended
@@ -50,8 +54,10 @@ use crate::stitch::seams::{self, Look};
 use rayon::prelude::*;
 
 /// This solve's name and number, said in what it makes: a phone's package merged by the phone's own method says
-/// `stitch::METHOD` instead. 2: the seams are cut around what moved (`Canvas::cut`).
-pub const METHOD: &str = "Tonalité pano 2";
+/// `stitch::METHOD` instead. 2: the seams are cut around what moved (`Canvas::cut`). 3 (2026-12-24): a frame no
+/// matches join has its gain from what it shares with its neighbours, each frame has a colour, and a package's
+/// gains are levelled on the middle one (`unmatched`, `colours`, `Solution::level`).
+pub const METHOD: &str = "Tonalité pano 3";
 
 /// The most cells the seams are cut on (`Canvas::cut`): as many as Tonalité for iPhone's merge cuts its own on.
 pub const SEAM_CELLS: usize = 2_000_000;
@@ -265,6 +271,67 @@ pub struct Input {
     /// The linear level above which the proxy is no longer trusted for the exposure solve: near the sensor's
     /// saturation for a single raw (0.6), the merged range's top for an HDR merge.
     pub ceiling: f32,
+    /// Its colours, small, every frame white-balanced alike: what each frame's colour is found on (`exposure`);
+    /// `None`, and no frame is given one.
+    pub colour: Option<Small>,
+}
+
+/// A frame's colours, small: linear red, green and blue a pixel, row-major. A pixel is the mean of a block of the
+/// frame's, which two frames a few pixels apart still share.
+#[derive(Clone, Debug)]
+pub struct Small {
+    pub w: usize,
+    pub h: usize,
+    pub rgb: Vec<f32>,
+}
+
+impl Small {
+    /// The longest side of one.
+    pub const LONG: usize = 400;
+
+    /// Of a picture `w` × `h` whose pixel `k`, row-major, is `at(k)`: each block of it averaged into one pixel,
+    /// the block the smallest that leaves at most `LONG` on the long side (what is left over at the right and the
+    /// bottom is left out).
+    pub fn averaged(w: usize, h: usize, at: impl Fn(usize) -> [f32; 3] + Sync) -> Small {
+        let block = w.max(h).div_ceil(Self::LONG).max(1);
+        let (sw, sh) = ((w / block).max(1), (h / block).max(1));
+        let mut rgb = vec![0f32; sw * sh * 3];
+        rgb.par_chunks_mut(sw * 3)
+            .enumerate()
+            .for_each(|(by, row)| {
+                for bx in 0..sw {
+                    let (mut sum, mut n) = ([0f32; 3], 0f32);
+                    for y in (by * block..(by + 1) * block).take_while(|y| *y < h) {
+                        for x in (bx * block..(bx + 1) * block).take_while(|x| *x < w) {
+                            let c = at(y * w + x);
+                            sum = [sum[0] + c[0], sum[1] + c[1], sum[2] + c[2]];
+                            n += 1.0;
+                        }
+                    }
+                    let n = n.max(1.0);
+                    row[bx * 3..bx * 3 + 3].copy_from_slice(&[sum[0] / n, sum[1] / n, sum[2] / n]);
+                }
+            });
+        Small { w: sw, h: sh, rgb }
+    }
+
+    /// Bilinear at `p`, in its own pixels, held within it.
+    fn at(&self, p: [f64; 2]) -> [f32; 3] {
+        let x = p[0].clamp(0.0, (self.w - 1) as f64);
+        let y = p[1].clamp(0.0, (self.h - 1) as f64);
+        let (x0, y0) = (
+            (x as usize).min(self.w.saturating_sub(2)),
+            (y as usize).min(self.h.saturating_sub(2)),
+        );
+        let (x1, y1) = ((x0 + 1).min(self.w - 1), (y0 + 1).min(self.h - 1));
+        let (fx, fy) = ((x - x0 as f64) as f32, (y - y0 as f64) as f32);
+        std::array::from_fn(|c| {
+            let v = |xx: usize, yy: usize| self.rgb[(yy * self.w + xx) * 3 + c];
+            let top = v(x0, y0) + (v(x1, y0) - v(x0, y0)) * fx;
+            let bot = v(x0, y1) + (v(x1, y1) - v(x0, y1)) * fx;
+            top + (bot - top) * fy
+        })
+    }
 }
 
 /// Matched sensor positions between two frames.
@@ -296,8 +363,10 @@ pub struct Solution {
     pub lens: Lens,
     /// World → camera, per input; `None` for a frame that joined nothing.
     pub rotations: Vec<Option<M3>>,
-    /// What multiplies each frame into the reference's radiance.
+    /// What multiplies each frame into the reference's radiance (`level`: into the middle frame's).
     pub gains: Vec<f64>,
+    /// What multiplies each frame's red, green and blue besides: 1 each where no colour was found.
+    pub colours: Vec<[f64; 3]>,
     pub reference: usize,
     pub links: Vec<Link>,
     /// Root-mean-square distance between matched rays after adjustment, in proxy pixels.
@@ -307,6 +376,26 @@ pub struct Solution {
     /// The frames no chain of matches joins to the reference: each stands where the device that took them said
     /// (`Priors`), a frame of a bare wall alone or a group that matches only within itself.
     pub placed: Vec<usize>,
+}
+
+impl Solution {
+    /// The gains over the middle one of them (the median of the frames that are placed), so that the picture is
+    /// as bright as most of its frames and not as the reference alone: for frames of one exposure, where a frame
+    /// that differs was taken when the light had changed, and the reference is no more the right one than its
+    /// neighbours.
+    pub fn level(&mut self) {
+        let logs: Vec<f64> = self
+            .gains
+            .iter()
+            .zip(&self.rotations)
+            .filter(|(_, r)| r.is_some())
+            .map(|(g, _)| g.log2())
+            .collect();
+        if let Some(m) = middle(logs) {
+            let k = (-m).exp2();
+            self.gains.iter_mut().for_each(|g| *g *= k);
+        }
+    }
 }
 
 /// What the device that took the frames said of them (a phone's motion and lens, `package`), to go with what
@@ -736,6 +825,20 @@ fn median(mut v: Vec<f64>) -> Option<f64> {
     }
     v.sort_by(f64::total_cmp);
     Some(v[v.len() / 2])
+}
+
+/// The middle one of `v`: of an even number, the mean of the two in the middle.
+fn middle(mut v: Vec<f64>) -> Option<f64> {
+    if v.is_empty() {
+        return None;
+    }
+    v.sort_by(f64::total_cmp);
+    let n = v.len();
+    Some(if n % 2 == 1 {
+        v[n / 2]
+    } else {
+        0.5 * (v[n / 2 - 1] + v[n / 2])
+    })
 }
 
 /// The frames that join the reference through trusted links, and a first rotation for each: a maximum
@@ -1204,6 +1307,246 @@ fn exposure(inputs: &[Input], sol: &mut Solution) {
     }
 }
 
+/// One place two frames both see, on their small pictures: the frames, where the place is in each (its small
+/// picture's pixels), and how far from the lens's middle (the vignetting's radius).
+struct Shared {
+    i: usize,
+    j: usize,
+    p: [f64; 2],
+    q: [f64; 2],
+    ra: f64,
+    rb: f64,
+}
+
+/// The places frames share, by where the solve put them: for every two placed frames `pair` wants, about `each`
+/// points over the first's small picture (`dims`, each frame's), kept where the second sees them too. In the
+/// frames' order, then row by row.
+fn shared(
+    sol: &Solution,
+    dims: &[(usize, usize)],
+    pair: &(dyn Fn(usize, usize) -> bool + Sync),
+    each: usize,
+) -> Vec<Shared> {
+    let (lens, optics) = (&sol.lens, &sol.lens.optics);
+    let pairs: Vec<(usize, usize)> = (0..dims.len())
+        .flat_map(|i| (i + 1..dims.len()).map(move |j| (i, j)))
+        .filter(|&(i, j)| sol.rotations[i].is_some() && sol.rotations[j].is_some() && pair(i, j))
+        .collect();
+    pairs
+        .into_par_iter()
+        .flat_map_iter(|(i, j)| {
+            let (si, sj) = (
+                Sensor::new(dims[i].0, dims[i].1, optics),
+                Sensor::new(dims[j].0, dims[j].1, optics),
+            );
+            let (ri, rj) = (sol.rotations[i].unwrap(), sol.rotations[j].unwrap());
+            let rit = linalg::transpose(&ri);
+            let step = (((si.w * si.h) as f64 / each as f64).sqrt() as usize).max(1);
+            let mut out = vec![];
+            for y in (step / 2..si.h).step_by(step) {
+                for x in (step / 2..si.w).step_by(step) {
+                    let p = [x as f64, y as f64];
+                    let ua = si.to_unit(p);
+                    let d = linalg::mulv(&rit, lens.ray(ua));
+                    let Some(ub) = lens.project(linalg::mulv(&rj, d), 1) else {
+                        continue;
+                    };
+                    let q = sj.to_pixel(ub);
+                    if !sj.inside(q, 0.0) {
+                        continue;
+                    }
+                    out.push(Shared {
+                        i,
+                        j,
+                        p,
+                        q,
+                        ra: ua[0].hypot(ua[1]),
+                        rb: ub[0].hypot(ub[1]),
+                    });
+                }
+            }
+            out
+        })
+        .collect()
+}
+
+/// Each frame an offset, from what pairs of frames differ by. A row `(a, b, d)` says x[a] − x[b] = d; `free` are
+/// the frames whose offset is looked for, the others keep theirs. Least squares twelve times over, each row
+/// weighed by how near the fit before it is (Cauchy's weight; its scale the middle error's size, 1.4826 times
+/// the median, held between 0.04 and 0.15 of a natural log), so that the fit settles on what most places say and
+/// a thing that moved, or a place two frames do not quite share, pulls it little (Holland and Welsch, "Robust
+/// regression using iteratively reweighted least-squares", Communications in Statistics 6, 1977). Each offset is
+/// held faintly where it was: a frame with no row keeps it.
+fn settle(x: &mut [f64], free: &[usize], rows: &[(usize, usize, f64)]) {
+    let n = free.len();
+    if n == 0 || rows.is_empty() {
+        return;
+    }
+    let mut col = vec![usize::MAX; x.len()];
+    for (k, &i) in free.iter().enumerate() {
+        col[i] = k;
+    }
+    let (lo, hi) = (0.04 / std::f64::consts::LN_2, 0.15 / std::f64::consts::LN_2);
+    for _ in 0..12 {
+        let errors: Vec<f64> = rows.iter().map(|&(a, b, d)| x[a] - x[b] - d).collect();
+        let scale = middle(errors.iter().map(|e| e.abs()).collect())
+            .map_or(lo, |m| (1.4826 * m).clamp(lo, hi));
+        let mut m = vec![vec![0.0; n]; n];
+        let mut v = vec![0.0; n];
+        for (&(a, b, d), e) in rows.iter().zip(&errors) {
+            let w = 1.0 / (1.0 + (e / scale) * (e / scale));
+            let (ca, cb) = (col[a], col[b]);
+            // What a frame that keeps its offset says goes to the right-hand side.
+            let rhs = d - if ca == usize::MAX { x[a] } else { 0.0 }
+                + if cb == usize::MAX { x[b] } else { 0.0 };
+            if ca != usize::MAX {
+                m[ca][ca] += w;
+                v[ca] += w * rhs;
+            }
+            if cb != usize::MAX {
+                m[cb][cb] += w;
+                v[cb] -= w * rhs;
+            }
+            if ca != usize::MAX && cb != usize::MAX {
+                m[ca][cb] -= w;
+                m[cb][ca] -= w;
+            }
+        }
+        for (k, &i) in free.iter().enumerate() {
+            m[k][k] += 1e-6;
+            v[k] += 1e-6 * x[i];
+        }
+        match linalg::solve(m, v) {
+            Some(found) => free.iter().zip(found).for_each(|(&i, f)| x[i] = f),
+            None => break,
+        }
+    }
+}
+
+/// The gains of the frames no matches join (`placed`). `exposure`'s rows are of matched pairs, so such a frame
+/// had none and kept the gain its settings give it; but the settings do not say that the light changed, and a
+/// frame taken when a lamp had dimmed stayed a darker patch in the picture. It stands where the device said, so
+/// what it shares with its neighbours is known to a degree or two: its gain is found there, on the proxies
+/// averaged to `Small::LONG` across (a pixel a sixth of a degree for a phone's main camera), by `settle`, which
+/// looks for what most of those places say. The other frames' gains and the vignetting stay as `exposure` found
+/// them.
+fn unmatched(inputs: &[Input], sol: &mut Solution) {
+    let free: Vec<usize> = sol
+        .placed
+        .iter()
+        .copied()
+        .filter(|&i| sol.rotations[i].is_some() && i != sol.reference)
+        .collect();
+    if free.is_empty() {
+        return;
+    }
+    let is_free = |i: usize| free.contains(&i);
+    let smalls: Vec<Grey> = inputs
+        .iter()
+        .map(|f| {
+            averaged(
+                &f.proxy,
+                f.proxy.w.max(f.proxy.h).div_ceil(Small::LONG).max(1),
+            )
+        })
+        .collect();
+    let dims: Vec<(usize, usize)> = smalls.iter().map(|g| (g.w, g.h)).collect();
+    let lens = &sol.lens;
+    let lo = (1.0f32 / 500.0).log2();
+    let rows: Vec<(usize, usize, f64)> = shared(sol, &dims, &|i, j| is_free(i) || is_free(j), 2500)
+        .iter()
+        .filter_map(|s| {
+            let hi = inputs[s.i].ceiling.min(inputs[s.j].ceiling).log2();
+            let (ya, yb) = (
+                sample_grey(&smalls[s.i], s.p),
+                sample_grey(&smalls[s.j], s.q),
+            );
+            if ya > hi || yb > hi || ya < lo || yb < lo {
+                return None;
+            }
+            // ya + gᵢ + v(ra) = yb + gⱼ + v(rb)
+            Some((
+                s.i,
+                s.j,
+                (yb as f64 + lens.flatten(s.rb).log2()) - (ya as f64 + lens.flatten(s.ra).log2()),
+            ))
+        })
+        .collect();
+    let mut x: Vec<f64> = sol.gains.iter().map(|g| g.log2()).collect();
+    // A first word for each, twice over (two such frames may share most of what they see with each other): the
+    // middle one of what its places say, the others as they stand. `settle` starts near, however far the light
+    // went.
+    for _ in 0..2 {
+        for &k in &free {
+            let said: Vec<f64> = rows
+                .iter()
+                .filter_map(|&(a, b, d)| match (a == k, b == k) {
+                    (true, false) => Some(d + x[b]),
+                    (false, true) => Some(x[a] - d),
+                    _ => None,
+                })
+                .collect();
+            if let Some(m) = middle(said) {
+                x[k] = m;
+            }
+        }
+    }
+    settle(&mut x, &free, &rows);
+    for &i in &free {
+        sol.gains[i] = x[i].exp2();
+    }
+}
+
+/// Each frame's colour: one more gain for each of red, green and blue, where every placed frame came with its
+/// small picture (`Input::colour`). A gain is one number for the three; the light that changed between two
+/// frames (a screen lighting a room, the sun behind a cloud) changed colour too, and the frame taken then was
+/// left a patch of another colour. Fitted on what the gains and the vignetting leave at the places frames share,
+/// for each of the three by `settle`, from no colour at all; the middle one of each keeps none. (A gain an
+/// image, no image the reference: Brown and Lowe, §6.)
+fn colours(inputs: &[Input], sol: &mut Solution) {
+    let placed = |i: usize| sol.rotations[i].is_some();
+    let all: Vec<usize> = (0..inputs.len()).filter(|&i| placed(i)).collect();
+    if all.len() < 2 || all.iter().any(|&i| inputs[i].colour.is_none()) {
+        return;
+    }
+    let small = |i: usize| inputs[i].colour.as_ref().unwrap();
+    let dims: Vec<(usize, usize)> = inputs
+        .iter()
+        .map(|f| f.colour.as_ref().map_or((0, 0), |c| (c.w, c.h)))
+        .collect();
+    let lens = &sol.lens;
+    let lo = 1.0f32 / 500.0;
+    // For each place, what the two frames' gains and vignetting leave between them, red, green and blue.
+    let left: Vec<(usize, usize, [f64; 3])> = shared(sol, &dims, &|_, _| true, 2500)
+        .iter()
+        .filter_map(|s| {
+            let hi = inputs[s.i].ceiling.min(inputs[s.j].ceiling);
+            let (a, b) = (small(s.i).at(s.p), small(s.j).at(s.q));
+            let dark = |c: [f32; 3]| c[0].min(c[1]).min(c[2]) < lo;
+            let bright = |c: [f32; 3]| (c[0] + c[1] + c[2]) / 3.0 > hi;
+            if dark(a) || dark(b) || bright(a) || bright(b) {
+                return None;
+            }
+            let model = (sol.gains[s.j].log2() + lens.flatten(s.rb).log2())
+                - (sol.gains[s.i].log2() + lens.flatten(s.ra).log2());
+            Some((
+                s.i,
+                s.j,
+                std::array::from_fn(|c| (b[c] as f64).log2() - (a[c] as f64).log2() + model),
+            ))
+        })
+        .collect();
+    for c in 0..3 {
+        let rows: Vec<(usize, usize, f64)> = left.iter().map(|&(i, j, d)| (i, j, d[c])).collect();
+        let mut x = vec![0.0; inputs.len()];
+        settle(&mut x, &all, &rows);
+        let m = middle(all.iter().map(|&i| x[i]).collect()).unwrap_or(0.0);
+        for &i in &all {
+            sol.colours[i][c] = (x[i] - m).exp2();
+        }
+    }
+}
+
 /// Solve a panorama: matches, focal length, rotations, the level horizon, the exposure. `focal` is a starting
 /// focal length in half-diagonals for when the homographies give none (from EXIF, say).
 pub fn solve(inputs: &[Input], optics: &Optics, focal: Option<f64>) -> Result<Solution, String> {
@@ -1338,6 +1681,7 @@ pub fn solve_primed(
         lens,
         rotations,
         gains: vec![1.0; inputs.len()],
+        colours: vec![[1.0; 3]; inputs.len()],
         reference,
         links: kept,
         rms,
@@ -1345,6 +1689,8 @@ pub fn solve_primed(
         placed,
     };
     exposure(inputs, &mut sol);
+    unmatched(inputs, &mut sol);
+    colours(inputs, &mut sol);
     Ok(sol)
 }
 
@@ -1753,6 +2099,7 @@ pub struct Canvas {
     lens: Lens,
     rotations: Vec<Option<M3>>,
     gains: Vec<f64>,
+    colours: Vec<[f64; 3]>,
     sizes: Vec<(usize, usize)>,
     feet: Vec<Option<Footprint>>,
     /// Per canvas pixel, the frame it comes from: the one whose optical axis is nearest, or the one the seams'
@@ -1838,6 +2185,7 @@ impl Canvas {
             lens,
             rotations: sol.rotations.clone(),
             gains: sol.gains.clone(),
+            colours: sol.colours.clone(),
             sizes: sizes.to_vec(),
             feet,
             best: vec![u16::MAX; w * h],
@@ -2064,7 +2412,9 @@ impl Canvas {
             as usize)
             .clamp(1, 32);
         let small = averaged(proxy, block);
-        let gain = self.gains[i].ln();
+        // The proxy's luminance is the mean of the three: so is what the frame's colour makes of it, nearly.
+        let colour = self.colours[i];
+        let gain = (self.gains[i] * (colour[0] + colour[1] + colour[2]) / 3.0).ln();
         let half = 0.5 * s.w.min(s.h) as f64;
         let mut look = Look {
             x0,
@@ -2119,7 +2469,7 @@ impl Canvas {
         let lens = &self.lens;
         let s = Sensor::new(self.sizes[i].0, self.sizes[i].1, &lens.optics);
         let (bw, bh) = ((f.x1 - f.x0) as usize, f.y1 - f.y0);
-        let gain = self.gains[i] as f32;
+        let gain: [f32; 3] = std::array::from_fn(|c| (self.gains[i] * self.colours[i][c]) as f32);
         let mut val = Plane::new(bw, bh, 3);
         let mut alpha = Plane::new(bw, bh, 1);
         let mut mask = Plane::new(bw, bh, 1);
@@ -2160,14 +2510,14 @@ impl Canvas {
                     if !mine && apart.is_some_and(|a| a.at(xx, cy)) {
                         continue;
                     }
-                    let flat = gain * lens.flatten(ug[0].hypot(ug[1])) as f32;
+                    let flat = lens.flatten(ug[0].hypot(ug[1])) as f32;
                     for ch in 0..3 {
                         let p = if ch == 1 {
                             pg
                         } else {
                             s.to_pixel(lens.project(c, ch).unwrap_or(ug))
                         };
-                        v[x * 3 + ch] = sample(p, ch) * flat;
+                        v[x * 3 + ch] = sample(p, ch) * flat * gain[ch];
                     }
                     a[x] = 1.0;
                     if mine {
@@ -2380,6 +2730,7 @@ mod tests {
                 up: [0.0, -1.0],
                 light: t.exposure[i],
                 ceiling: 0.6,
+                colour: None,
             })
             .collect();
         (inputs, frames)
@@ -2535,6 +2886,149 @@ mod tests {
         assert!((y0..y1).all(|y| (x0..x1).all(|x| seen[y * lay.w + x])));
     }
 
+    /// A frame taken when the light had changed, which no match joins: 0.4 as bright as its neighbours for the
+    /// same things and redder, with settings that say nothing of it. It stands by the device's word, a degree
+    /// off; its gain and its colour are found on what it shares with them. Placed where it was, the canvas then
+    /// shows the scene there as elsewhere, in red, green and blue; and the gains levelled are about their middle
+    /// one, whichever frame is the reference.
+    #[test]
+    fn a_frame_taken_when_the_light_had_changed_is_brought_to_the_others() {
+        let mut t = truth();
+        t.exposure = vec![1.0; 4];
+        t.falloff = 0.0;
+        let (w, h) = (720, 480);
+        let (odd, dim, tint) = (2usize, 0.4f32, [1.2f32, 1.0, 0.7]);
+        let frames: Vec<Vec<f32>> = (0..4)
+            .map(|i| {
+                let k = if i == odd {
+                    tint.map(|c| c * dim)
+                } else {
+                    [1.0; 3]
+                };
+                render(&t, i, w, h)
+                    .iter()
+                    .flat_map(|&v| [v * k[0], v * k[1], v * k[2]])
+                    .collect()
+            })
+            .collect();
+        let inputs: Vec<Input> = frames
+            .iter()
+            .map(|c| Input {
+                w,
+                h,
+                proxy: Grey::log_luminance(w, h, c.chunks(3).map(|c| (c[0] + c[1] + c[2]) / 3.0)),
+                up: [0.0, -1.0],
+                light: 1.0,
+                ceiling: 0.6,
+                colour: Some(Small::averaged(w, h, |k| {
+                    [c[k * 3], c[k * 3 + 1], c[k * 3 + 2]]
+                })),
+            })
+            .collect();
+        let solved = |off: M3, reference: usize| {
+            let mut sol = Solution {
+                lens: t.lens.clone(),
+                rotations: (0..4)
+                    .map(|i| {
+                        Some(if i == odd {
+                            linalg::mul(&off, &t.rot[i])
+                        } else {
+                            t.rot[i]
+                        })
+                    })
+                    .collect(),
+                gains: vec![1.0; 4],
+                colours: vec![[1.0; 3]; 4],
+                reference,
+                links: vec![],
+                rms: 0.0,
+                focal_initial: t.lens.focal,
+                placed: vec![odd],
+            };
+            exposure(&inputs, &mut sol);
+            unmatched(&inputs, &mut sol);
+            colours(&inputs, &mut sol);
+            sol
+        };
+        // What multiplies each frame's red, green and blue, against what would undo the light's change.
+        let worst = |sol: &Solution| {
+            (0..4)
+                .flat_map(|i| (0..3).map(move |c| (i, c)))
+                .map(|(i, c)| {
+                    let want = if i == odd {
+                        1.0 / (dim * tint[c]) as f64
+                    } else {
+                        1.0
+                    };
+                    (sol.gains[i] * sol.colours[i][c] / want - 1.0).abs()
+                })
+                .fold(0.0, f64::max)
+        };
+        let off = solved(rot(1.0, 0.5, 0.0), 1);
+        eprintln!(
+            "a degree off: gains {:?}, colours {:?}",
+            off.gains, off.colours
+        );
+        assert!(worst(&off) < 0.06, "{}", worst(&off));
+        let sol = solved(rot(0.0, 0.0, 0.0), 1);
+        eprintln!(
+            "where it was: gains {:?}, colours {:?}",
+            sol.gains, sol.colours
+        );
+        assert!(worst(&sol) < 0.02, "{}", worst(&sol));
+
+        let sizes = vec![(w, h); 4];
+        let lay = layout(
+            &sol,
+            &sizes,
+            Some(Projection::Cylindrical),
+            0.5,
+            50_000_000,
+            false,
+        )
+        .unwrap();
+        let mut canvas = Canvas::new(&sol, &sizes, lay.clone());
+        for (i, f) in frames.iter().enumerate() {
+            canvas.add(i, f);
+        }
+        let (img, seen) = canvas.finish();
+        let mut err = vec![];
+        for y in (0..lay.h).step_by(3) {
+            for x in (0..lay.w).step_by(3) {
+                if !seen[y * lay.w + x] {
+                    continue;
+                }
+                let at = |dx: f64, dy: f64| radiance(lay.direction(x as f64 + dx, y as f64 + dy));
+                let v = at(0.0, 0.0);
+                if [(-2.0, 0.0), (2.0, 0.0), (0.0, -2.0), (0.0, 2.0)]
+                    .iter()
+                    .any(|&(a, b)| (at(a, b) - v).abs() > 1e-6)
+                {
+                    continue;
+                }
+                for c in 0..3 {
+                    err.push((img[(y * lay.w + x) * 3 + c] as f64 / v as f64 - 1.0).abs());
+                }
+            }
+        }
+        err.sort_by(f64::total_cmp);
+        assert!(err.len() > 3000);
+        let (median, p95) = (err[err.len() / 2], err[err.len() * 95 / 100]);
+        eprintln!("{} values: median {median:.4}, p95 {p95:.4}", err.len());
+        assert!(median < 0.01 && p95 < 0.04, "median {median}, p95 {p95}");
+
+        // With the odd frame the reference, every other frame is brought down to it; levelled, they are not.
+        let mut dark = solved(rot(0.0, 0.0, 0.0), 0);
+        dark.gains = vec![0.4, 0.4, 1.0, 0.4];
+        dark.level();
+        assert!(
+            dark.gains
+                .iter()
+                .zip([1.0, 1.0, 2.5, 1.0])
+                .all(|(g, w)| (g / w - 1.0).abs() < 1e-12)
+        );
+    }
+
     /// Frames that agree everywhere are the scene as well with their seams cut as with the nearest frame's, and
     /// what is covered is the same.
     #[test]
@@ -2603,6 +3097,7 @@ mod tests {
                 up: [0.0, -1.0],
                 light: t.exposure[i],
                 ceiling: 0.6,
+                colour: None,
             })
             .collect();
         let mut cut = Canvas::new(&sol, &sizes, lay.clone());
@@ -2916,6 +3411,7 @@ mod tests {
                 up: [0.0, -1.0],
                 light: t.exposure[i],
                 ceiling: 0.6,
+                colour: None,
             })
             .collect();
         let truth: Vec<Option<M3>> = t.rot.iter().map(|r| Some(*r)).collect();
@@ -3008,6 +3504,7 @@ mod tests {
                 up: [0.0, -1.0],
                 light: t.exposure[i],
                 ceiling: 0.6,
+                colour: None,
             })
             .collect();
         assert!(solve(&inputs, &t.lens.optics, None).is_err());
@@ -3081,6 +3578,7 @@ mod tests {
             lens: lens.clone(),
             rotations: yaws.iter().map(|y| Some(rot(*y, 0.0, 0.0))).collect(),
             gains: vec![1.0; yaws.len()],
+            colours: vec![[1.0; 3]; yaws.len()],
             reference: 0,
             links: Vec::new(),
             rms: 0.0,
@@ -3134,6 +3632,7 @@ mod tests {
             up: [0.0, -1.0],
             light: 1.0,
             ceiling: 0.6,
+            colour: None,
         };
         for heading in [0.3f64, 1.9, 4.0] {
             for lean in [0.0f64, 1.3, 2.8, 4.6] {
@@ -3212,6 +3711,7 @@ mod tests {
                 up: [0.0, -1.0],
                 light: 1.0,
                 ceiling: 0.6,
+                colour: None,
             })
             .collect();
         assert!(solve(&inputs, &t.lens.optics, None).is_err());
@@ -3219,7 +3719,13 @@ mod tests {
         priors.focal = Some((t.lens.focal, 0.02));
         let sol = solve_primed(&inputs, &t.lens.optics, None, Some(&priors)).expect("solved");
         assert_eq!(sol.placed.len(), 2);
-        assert!(sol.rms == 0.0 && sol.lens.focal == t.lens.focal && sol.gains == [1.0; 3]);
+        assert!(sol.rms == 0.0 && sol.lens.focal == t.lens.focal);
+        // Their gains are measured on what they share (`unmatched`), and frames that show the same say 1.
+        assert!(
+            sol.gains.iter().all(|g| (g - 1.0).abs() < 1e-9),
+            "{:?}",
+            sol.gains
+        );
         let truth: Vec<Option<M3>> = t.rot.iter().map(|r| Some(*r)).collect();
         for (i, j) in [(0, 1), (1, 2)] {
             let off = degrees_apart(&turn(&sol.rotations, i, j), &turn(&truth, i, j));

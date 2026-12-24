@@ -71,6 +71,7 @@ fn picture(
     rotation: &Rotation,
     p: [f64; 3],
     gain: f64,
+    tint: [f64; 3],
     vignette: f64,
     bump: f64,
 ) -> Picture {
@@ -107,16 +108,17 @@ fn picture(
             let (dx, dy) = (x as f64 + 0.5 - cx, y as f64 + 0.5 - cy);
             let k = gain * (1.0 - vignette * (dx * dx + dy * dy) / half2) / 4.0;
             let i = (y * width + x) * 3;
-            rgb[i] = code((sum[0] * k) as f32);
-            rgb[i + 1] = code((sum[1] * k) as f32);
-            rgb[i + 2] = code((sum[2] * k) as f32);
+            rgb[i] = code((sum[0] * k * tint[0]) as f32);
+            rgb[i + 1] = code((sum[1] * k * tint[1]) as f32);
+            rgb[i + 2] = code((sum[2] * k * tint[2]) as f32);
         }
     }
     Picture::new(width, height, rgb)
 }
 
 /// One frame of a case: where the phone's motion said it looked (the sines of its yaw and pitch), how far from
-/// there it truly looked, where the camera stood, its exposure, and how far its middle is drawn aside.
+/// there it truly looked, where the camera stood, its exposure, what its red, green and blue are each multiplied by
+/// besides (the light's colour when it was taken), and how far its middle is drawn aside.
 #[derive(Clone, Copy)]
 struct Shot {
     yaw: f64,
@@ -124,6 +126,7 @@ struct Shot {
     off: (f64, f64),
     position: [f64; 3],
     gain: f64,
+    tint: [f64; 3],
     bump: f64,
 }
 
@@ -139,7 +142,8 @@ const WIDTH: usize = 384;
 const HEIGHT: usize = 288;
 
 /// Four frames, two over two, of a camera that only turned: each a little off where the motion said, the lens a
-/// hundredth longer than the frames say, each frame its own exposure, the corners darker.
+/// hundredth longer than the frames say, each frame its own exposure, the corners darker; the third taken when the
+/// light was half as bright, redder and less blue.
 fn turned() -> Scene {
     let shot = |yaw, pitch, off, gain| Shot {
         yaw,
@@ -147,6 +151,11 @@ fn turned() -> Scene {
         off,
         position: [0.0; 3],
         gain,
+        tint: if gain == 0.5 {
+            [1.125, 1.0, 0.75]
+        } else {
+            [1.0; 3]
+        },
         bump: 0.0,
     };
     Scene {
@@ -156,7 +165,7 @@ fn turned() -> Scene {
         shots: vec![
             shot(0.15, 0.11, (0.002, -0.001), 1.0),
             shot(-0.15, 0.11, (-0.003, 0.002), 1.08),
-            shot(0.15, -0.11, (0.001, 0.003), 0.94),
+            shot(0.15, -0.11, (0.001, 0.003), 0.5),
             shot(-0.15, -0.11, (-0.002, -0.002), 1.03),
         ],
     }
@@ -178,6 +187,7 @@ fn moved() -> Scene {
                     off: (0.0, 0.0),
                     position: [0.03 * step, 0.02 * step, 0.0],
                     gain: 1.0,
+                    tint: [1.0; 3],
                     bump: if k == 1 { 3.0 } else { 0.0 },
                 }
             })
@@ -199,6 +209,7 @@ fn frames(scene: &Scene) -> Vec<Frame> {
                 &rotation(s.yaw + s.off.0, s.pitch + s.off.1),
                 s.position,
                 s.gain,
+                s.tint,
                 scene.vignette,
                 s.bump,
             );
@@ -367,6 +378,17 @@ fn differences(
             "gain",
             &[f.gain],
             &[g.gain],
+            1e-6,
+            false,
+        );
+        if f.colour.is_some() != g.colour.is_some() {
+            same.push(format!("{name}: a colour on one side only"));
+        }
+        near(
+            format!("{name} colour"),
+            "colour",
+            f.colour.as_deref().unwrap_or(&[]),
+            g.colour.as_deref().unwrap_or(&[]),
             1e-6,
             false,
         );
