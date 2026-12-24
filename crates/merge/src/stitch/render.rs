@@ -211,7 +211,8 @@ pub fn render(
             (0.0, 0.0),
             (v.picture.width as f64 / 2.0, v.picture.height as f64 / 2.0),
         ] {
-            brightest = brightest.max(peak / photometric.factor(i, v, x, y));
+            let f = photometric.factors(i, v, x, y);
+            brightest = brightest.max(peak / f[0].min(f[1]).min(f[2]));
         }
     }
     let headroom = decided.unwrap_or(brightest * 1.02);
@@ -284,19 +285,17 @@ pub fn render(
                             };
                             let feather = (edge / (0.5 * w.min(h))).min(1.0) as f32;
                             let weight = feather * feather * v.priority;
-                            let factor = curves[i].factor(p.0, p.1, &tones);
-                            let k = weight / factor;
-                            sum[0] += c[0] * k;
-                            sum[1] += c[1] * k;
-                            sum[2] += c[2] * k;
+                            let factor = curves[i].factors(p.0, p.1, &tones);
+                            sum[0] += c[0] * (weight / factor[0]);
+                            sum[1] += c[1] * (weight / factor[1]);
+                            sum[2] += c[2] * (weight / factor[2]);
                             weights += weight;
                             if let Some(seams) = seams {
                                 let share = seams.share(i, x, y);
                                 if share > 0.0 {
-                                    let ks = share / factor;
-                                    cut_sum[0] += c[0] * ks;
-                                    cut_sum[1] += c[1] * ks;
-                                    cut_sum[2] += c[2] * ks;
+                                    cut_sum[0] += c[0] * (share / factor[0]);
+                                    cut_sum[1] += c[1] * (share / factor[1]);
+                                    cut_sum[2] += c[2] * (share / factor[2]);
                                     cut_weights += share;
                                 }
                             }

@@ -522,6 +522,7 @@ mod tests {
             stand: None,
             warp: None,
             gain: 0.0,
+            colour: None,
             tone: None,
         };
         Decided {

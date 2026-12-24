@@ -34,6 +34,12 @@ machine without a GPU encoder catches the contract's machine-dependent values (b
 2026-12-22).
 
 **Landed since 2026-12-21** (newest first; PEER.md has the details the phone needs):
+- **A frame taken when the light had changed is brought to the others, by both merges** (branch
+  `panorama-light-change`, from main, not merged; PEER S-55; "A frame taken when the light had changed", below):
+  the phone's method is its 2 here too (`Tonalité stitch 2`: gains levelled on their middle one, a colour a frame,
+  tones of red, green and blue each), and this server's own solve is `Tonalité pano 3` (a frame no matches join
+  has its gain from its neighbours, a colour a frame, a package's gains levelled). To land with the phone's branch
+  of the same name.
 - **The server's own merge keeps all of its picture, and a photo never edited is drawn cropped as its file asks**
   (branch `own-merge-whole`, stacked on `flat-by-default`, not merged; PEER S-54; "The server's own merge, whole",
   below): `server` and `cylinder` cut nothing and say where the picture is whole, as `phone` and `larger` do; a
@@ -113,7 +119,9 @@ once it passes every check (live since 54d0449; `main` = pull request #64). Late
 stack above `full-size` (`own-straight-lines`, `denoise-zero-gain`, `straight-lines-option`, `merge-crop`) lands as
 one, with **flat (straight lines kept) as the default** of the server's own merge and the choice still offered ("I did
 choose flat as the default"); pull requests #58 and #60 fixed and merged after the Beelink passes, #59 reworked as a
-planner on top of `dev/ci-checks`. The golden renders were blessed on 2026-12-22.
+planner on top of `dev/ci-checks`. 2026-12-24 (S12): `panorama-light-change` (stitch 2, pano 3) lands, live on the
+server the same day the phone's branch of the same name merges, as their merge methods must match. The golden renders
+were blessed on 2026-12-22.
 
 **From the phone:** S-10 was answered by P-11 (absent grade fields read as 0); the phone writes process version 14
 (P-37) and plays the Level slider while it moves (P-38), on its branch `web-ui-port`. Answered in S-38: P-23,
@@ -150,7 +158,7 @@ renders to be the same, or have both versions coexist in peace." What was built 
 phone's side is its branch of the same name (tonalite-ios, docs/PANORAMA.md, "The same merge on the server").
 
 - **Built, in `tonality-merge`:** `stitch`, the phone's merge written again file for file (`METHOD`, "Tonalité
-  stitch 1"); `stitch::Decided` and `stitch::drawn`, a picture drawn from what a merge decided (the package's
+  stitch 1" then; 2 since `panorama-light-change`, above); `stitch::Decided` and `stitch::drawn`, a picture drawn from what a merge decided (the package's
   `merge.json`, which the phone's merge now writes); `stitch::editor` (feature `editor`), the editor's ingest and DNG
   writer around it: `merge_package(gpu, ingest, folder, out, software, options, progress)` is a folder in and the
   merged file out. `pano::METHOD` names the server's own solve.
@@ -184,6 +192,52 @@ phone's side is its branch of the same name (tonalite-ios, docs/PANORAMA.md, "Th
   offers more ("A choice after the first render", next).
 - **Waiting on the owner:** whether the software renderer's ingest of clipped highlights is looked at (the research
   section, "What is not known", 3).
+
+## A frame taken when the light had changed (2026-12-24), branch `panorama-light-change`
+
+From main; not merged, no pull request. The phone's side is its branch of the same name (tonalite-ios 4685268,
+docs/PANORAMA.md, "The merge", step 4, and "On real captures"; PEER P-57), and **the two land together**: between
+them a phone's `merge.json` is another method's here. The owner, of the phone's merges after its v0.2.5: "I'm not
+sure about the panorama results". One of the two captures sent with that had the light change while it was taken;
+what it showed and what was measured is in
+[research/multi-frame-and-denoise.md](research/multi-frame-and-denoise.md), "A frame taken when the light had
+changed" (the phone's method here) and "The server's own exposure and colour" (this server's own solve).
+
+- **The phone's method, its 2** (`stitch::METHOD`, "Tonalité stitch 2"). `stitch::photometric`: `fit(…, level)`
+  takes the middle one of a panorama's gains from each; `coloured` gives each frame three more log gains;
+  `smoothed` fits three tone grids a frame. `stitch::colours` (new) is the phone's `Colours.swift`: the frames'
+  small pictures and the places two frames share. `render` divides red, green and blue each by its own.
+  `Placed.colour` (optional, three numbers) and a `tone` of 108 numbers are what a `merge.json` carries; one of
+  method 1 is decided again here. `contract/phone/panorama-merge.json` is the phone's new one (`SOURCE` says its
+  commit); the copy was made by hand, one file, as `merge-crop` did, and `dev/peer --contract` will find nothing
+  else to change once the phone's branch is in its main.
+- **This server's own solve, its 3** (`pano::METHOD`, "Tonalité pano 3"). `pano::unmatched`: a frame no matches
+  join has its gain from what it shares with its neighbours where the device put it. `pano::colours`: each frame a
+  colour, where the frames come with their small pictures (`Input::colour`, `pano::Small`; `own::stitch` gives
+  them). `Solution::level`, called by `own::stitch` for frames of one exposure: the gains over their middle one.
+  `Canvas` multiplies each of red, green and blue by gain × colour. Both fits are `pano::settle`, least squares
+  reweighted with Cauchy's weights.
+- **Measured** on the NVIDIA card, on the capture (21 frames; read where it is, nothing of it here). The phone's
+  method: drawn here as the phone decided, the phone's picture but for 0.0095 % of its values, a hair apart, in
+  9 s; decided here in 11 s, the gains within 0.01 stop of the phone's. This server's own solve: the frame taken in
+  the other light has +1.23 EV and a colour where it had nothing, and its patch is gone, in the same 25 s and the
+  same size. Three earlier packages by the own solve: colours at most 0.06 EV, the same times.
+- **Checks run:** `./dev/run ./dev/ci-checks` whole on the software renderer: every step passed (core 572 tests,
+  full 782; the two web steps on a second run, the worktree having had no `fetch`). In them: the merge crate's 53
+  (`stitch::contract` against the phone's new file, every number 0.0 apart; `colours`' own; `pano`'s new
+  `a_frame_taken_when_the_light_had_changed_is_brought_to_the_others`), the worker's and the routes'. One test of
+  `pano` was loosened: frames that show nothing had gains of exactly 1, and are now measured to be 1 within 10⁻⁹.
+  On the card, `tonality-dev pano-package … --way phone`, `--solve` and `--way server` on the capture, and `--way
+  server` on three earlier packages.
+- **Not checked, and what it leaves:** (1) Nothing was driven in a browser or through the worker's job on this
+  branch: `ways` and the worker only pass the method's name on, and their tests ran. (2) The own solve on this
+  capture places twelve of 21 frames by the device's word alone, and edges show twice along their seams: the
+  exposure is mended, that is not (a solve that turns frames about one point, frames taken at arm's length). (3)
+  The own solve's gain and colour are split by how they were found: a matched frame's brightness that its matched
+  pairs' rows missed ends in its colour, the same in all three. Fitting every frame's gain on the shared places
+  would say it in the gain; the picture would be the same. (4) `contract/server/panorama-ways.json` and DEVICES.md
+  still say "Tonalité stitch 1" in an example of `made`: a name in an example, left as it was.
+- **For the phone:** PEER S-55. Nothing to change there beyond its own branch.
 
 ## The server's own merge, whole (2026-12-23), branch `own-merge-whole`
 
