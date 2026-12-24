@@ -1,15 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
-//! What the colour fits read: Tonalité for iPhone's `Colours.swift` (Packages/TonaliteKit/Sources/Stitch), written
-//! again. Each frame's colours on a small picture, and the places two frames both see, with what each has there. A
-//! frame's gain and its lens's fall-off are fitted on its luminance (`Photometric::fit`); what they leave is fitted
-//! for red, green and blue each, on these.
+//! What the brightness and colour fits read: Tonalité for iPhone's `Colours.swift`
+//! (Packages/TonaliteKit/Sources/Stitch), written again. Each frame's colours on a small picture, and the places two
+//! frames both see, with what each has there and how far that is to be believed: less, the darker it is.
 //!
 //! The small pictures are made a row at a time on every core and the places gathered a pair of frames at a time,
 //! kept in the phone's order: the sums over them are the phone's sums.
 
 use super::frame::Frame;
-use super::picture::{Picture, value};
+use super::picture::{LUMA, Picture, value};
 use super::steady;
 use rayon::prelude::*;
 
@@ -24,8 +23,9 @@ pub struct Colours {
 }
 
 impl Colours {
-    /// The picture halved until at most `largest` on the long side: for a frame of the main camera, each pixel
-    /// the mean of 16 × 16, which two frames a few pixels apart still share.
+    /// The picture halved until at most `largest` on the long side: for a frame of the phone's (`LARGEST`), each
+    /// pixel the mean of 32 × 32, which two frames a few pixels apart still share, and whose noise is a thirtieth
+    /// of a pixel's: what is thousands of times under white can still be compared.
     pub fn new(p: &Picture, largest: usize) -> Colours {
         let mut f = 1usize;
         while p.width.max(p.height) / f > largest {
@@ -100,25 +100,63 @@ pub struct Sight {
 }
 
 impl Sight {
-    /// The log of what `a` has over what `b` has, for red (0), green (1) or blue (2).
+    /// The level of half belief, of white 1.
+    const FAINT: f64 = 8e-4;
+    /// The least a value is taken for: a log needs one.
+    const LEAST: f64 = 1e-5;
+
+    /// What `a` and `b` have, of red (0), green (1), blue (2) or the luminance (3).
+    #[inline(always)]
+    pub fn pair(&self, c: usize) -> (f64, f64) {
+        let value = |v: &[f32; 3]| -> f64 {
+            let [r, g, b] = [v[0] as f64, v[1] as f64, v[2] as f64];
+            match c {
+                0 => r,
+                1 => g,
+                2 => b,
+                _ => LUMA[0] as f64 * r + LUMA[1] as f64 * g + LUMA[2] as f64 * b,
+            }
+        };
+        (
+            value(&self.va).max(Self::LEAST),
+            value(&self.vb).max(Self::LEAST),
+        )
+    }
+
+    /// The log of what `a` has over what `b` has.
     #[inline(always)]
     pub fn apart(&self, c: usize) -> f64 {
-        steady::ln(self.va[c] as f64) - steady::ln(self.vb[c] as f64)
+        let (x, y) = self.pair(c);
+        steady::ln(x) - steady::ln(y)
+    }
+
+    /// How far the two's log is to be believed, up to 1: by half where the noise and what the sensor's black is
+    /// off by are as large as what two frames of a brighter place differ by anyway. By the two together, never by
+    /// each: a limit each must pass keeps, of the places near it, those where chance made both bright, and a frame
+    /// known by such places alone is given a gain that is chance's.
+    #[inline(always)]
+    pub fn weight(&self, c: usize) -> f64 {
+        let (x, y) = self.pair(c);
+        let level = x * y;
+        level / (level + Self::FAINT * Self::FAINT)
     }
 }
 
-/// Neither dark nor near white in any of the three, where a log means something.
+/// The long side the fits' small pictures are halved to, at most.
+const LARGEST: usize = 200;
+
+/// Not near white in any of the three, where a value is no longer the light's.
 #[inline(always)]
 fn usable(v: [f32; 3]) -> bool {
-    v[0].min(v[1]).min(v[2]) > 0.004 && v[0].max(v[1]).max(v[2]) < 0.8
+    v[0].max(v[1]).max(v[2]) < 0.8
 }
 
 /// The places frames share: for every two frames, about `each` points over the first's small picture, kept where
-/// the second sees them too. In the frames' order, then row by row.
+/// the second sees them too and there is light to tell anything by. In the frames' order, then row by row.
 pub fn sights(frames: &[Frame], each: usize) -> Vec<Sight> {
     let colours: Vec<Colours> = frames
         .iter()
-        .map(|f| Colours::new(&f.picture, 400))
+        .map(|f| Colours::new(&f.picture, LARGEST))
         .collect();
     let pairs: Vec<(usize, usize)> = (0..frames.len())
         .flat_map(|i| ((i + 1)..frames.len()).map(move |j| (i, j)))
@@ -146,14 +184,17 @@ pub fn sights(frames: &[Frame], each: usize) -> Vec<Sight> {
                     if !(usable(va) && usable(vb)) {
                         continue;
                     }
-                    out.push(Sight {
+                    let sight = Sight {
                         a: i,
                         b: j,
                         pa: (px, py),
                         pb: q,
                         va,
                         vb,
-                    });
+                    };
+                    if sight.weight(3) > 0.004 {
+                        out.push(sight);
+                    }
                 }
             }
             out
@@ -188,5 +229,23 @@ mod tests {
         // A picture already small is read as it is.
         let small = Colours::new(&Picture::new(4, 2, vec![code(0.5); 24]), 400);
         assert_eq!((small.width, small.height, small.scale), (4, 2, 1.0));
+    }
+    #[test]
+    fn a_dark_place_is_believed_by_its_light() {
+        let sight = |a: f32, b: f32| Sight {
+            a: 0,
+            b: 1,
+            pa: (0.0, 0.0),
+            pb: (0.0, 0.0),
+            va: [a, a, a],
+            vb: [b, b, b],
+        };
+        // Bright, nearly whole; at the level of half belief, half; the two together, whichever is the darker.
+        assert!(sight(0.1, 0.1).weight(1) > 0.9999);
+        assert!((sight(8e-4, 8e-4).weight(1) - 0.5).abs() < 1e-6);
+        assert!((sight(4e-4, 16e-4).weight(0) - sight(16e-4, 4e-4).weight(0)).abs() < 1e-12);
+        // A value under none is the least one, and its log is one.
+        assert!(sight(-0.01, 0.1).apart(3).is_finite());
+        assert!((sight(0.2, 0.1).apart(3) - std::f64::consts::LN_2).abs() < 1e-6);
     }
 }

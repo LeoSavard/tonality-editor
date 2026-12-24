@@ -219,6 +219,16 @@ pub struct Package {
     pub survey: Option<Plan>,
 }
 
+/// The name the phone writes its own merge of the package in `folder` under, beside the frames.
+pub fn finished_name(folder: &Path) -> Option<String> {
+    Some(format!("merged_{}.dng", folder.file_name()?.to_str()?))
+}
+
+/// The phone's own merge of the package in `folder`, where it is there: the picture it made, whole.
+pub fn finished(folder: &Path) -> Option<std::path::PathBuf> {
+    Some(folder.join(finished_name(folder)?)).filter(|f| f.is_file())
+}
+
 /// A name the record gives a file: one of the folder's own, never a path out of it.
 fn plain(name: &str) -> bool {
     !name.is_empty()
@@ -280,6 +290,15 @@ impl Package {
             out.push(f.file.clone());
             out.extend(f.burst.iter().flatten().filter_map(|b| b.file.clone()));
         }
+        out
+    }
+
+    /// The files a merge needs: those, but for the bursts' kept frames, which each direction's DNG was merged from
+    /// already and the server's own merge takes where they are all there.
+    pub fn needed(&self) -> Vec<String> {
+        let mut out = vec![FILE.to_string()];
+        out.extend(self.motion.iter().map(|m| m.file.clone()));
+        out.extend(self.frames.iter().map(|f| f.file.clone()));
         out
     }
 

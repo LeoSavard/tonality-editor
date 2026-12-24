@@ -39,10 +39,12 @@ pub mod meet;
 pub mod mosaic;
 pub mod photometric;
 pub mod picture;
+pub mod projections;
 pub mod render;
 pub mod rotation;
 pub mod seams;
 pub mod steady;
+mod tones;
 pub mod whole;
 
 use crate::{burst, package};
@@ -62,7 +64,15 @@ use std::path::Path;
 ///
 /// 3 (2026-12-24): once the seams are cut, the frames are made to meet along them (`meet`); a frame's warp is a
 /// grid as fine as whoever fitted it made it, 8 × 8 points or 29 × 29.
-pub const METHOD: &str = "Tonalité stitch 3";
+///
+/// 4 (2026-12-24): the fits read the dark places two frames share, each believed by its light, where they read
+/// only what is over a hundredth of white; the tone smoothing gives way to what moved and is held less; the seams
+/// take the noise of a dark place for detail no more (`colours::Sight::weight`, `tones`, `seams::Look::light`).
+///
+/// 6 (2026-12-24): a view too wide for a flat picture is drawn flat all the same, its far edges cut, where that
+/// leaves out under a third of it, chosen before the frames are aligned (`projections`); a picture all the way
+/// round, or up to a pole, is whole, where it ended 8° short of each end (`Plan::bounds`).
+pub const METHOD: &str = "Tonalité stitch 6";
 
 /// The exposure Tonalité's editor shows a camera's mosaic DNG at, whatever the file's own BaselineExposure: a
 /// merge of the camera's frames is written to open as bright as its middle frame does in the editor.
@@ -76,7 +86,7 @@ const STEEP: f64 = 60.0 * std::f64::consts::PI / 180.0;
 /// What a merge may leave out, and how large it may be.
 #[derive(Clone, Debug)]
 pub struct Options {
-    /// The tone smoothing pass (`Photometric::smoothed`).
+    /// The tone smoothing pass (`Photometric::smoothed_at`).
     pub smooth_tones: bool,
     /// Each place taken from one frame, the seams cut where the frames agree.
     pub cut_seams: bool,
@@ -584,8 +594,19 @@ pub fn develop(
     }
     let read =
         |name: &str| mosaic::Mosaic::read(&folder.join(name)).map_err(|e| format!("{name}: {e}"));
+    // The light each frame recorded, against the first's, where the record says every one's exposure: each is
+    // developed as its own exposure made it. That is its seconds × ISO over the gain its DNG states
+    // (`BaselineExposure`): an iPhone's sensor gives a frame a part of its ISO and leaves the rest to that, another
+    // part from one exposure to the next. Where the record says no exposure, that gain alone.
+    let asked: Vec<f64> = pano
+        .frames
+        .iter()
+        .map(|f| f.exposure_seconds.unwrap_or(0.0) * f.iso.unwrap_or(0.0))
+        .collect();
+    let said = asked.iter().all(|l| *l > 0.0 && l.is_finite());
+    let mut first_light: Option<f64> = None;
     let mut reference: Option<f32> = None;
-    let mut frames = Vec::with_capacity(count);
+    let mut frames: Vec<Frame> = Vec::with_capacity(count);
     let (mut bursts, mut burst_frames, mut light) = (0usize, 0usize, 0.0f64);
     for (k, f) in pano.frames.iter().enumerate() {
         if !progress("Developing", k as f64 / count as f64) {
@@ -617,10 +638,28 @@ pub fn develop(
                 Pictures::Given(_) => None,
             }
         };
+        // Pictures developed elsewhere come without what their files state: it is read here, where there are files.
+        let stated = match &dng {
+            Some(dng) => dng.baseline_exposure,
+            None if said => read(&f.file).map_or(0.0, |dng| dng.baseline_exposure),
+            None => 0.0,
+        };
+        let recorded = asked[k] / steady::exp2(stated as f64);
+        let share = recorded / *first_light.get_or_insert(recorded);
         let picture = match (pictures, &dng) {
             (Pictures::Developed(develop), Some(dng)) => {
                 let first = *reference.get_or_insert(dng.baseline_exposure);
-                mosaic::develop(dng, steady::exp2f(dng.baseline_exposure - first), develop)
+                let scale = if said {
+                    1.0
+                } else {
+                    steady::exp2f(dng.baseline_exposure - first)
+                };
+                let picture = mosaic::develop(dng, scale, develop);
+                if said {
+                    picture.map(|p| p.whitened(share as f32))
+                } else {
+                    picture
+                }
             }
             (Pictures::Given(given), _) => given(&f.file),
             (Pictures::Developed(_), None) => unreachable!("a frame developed here was read"),
@@ -632,13 +671,11 @@ pub fn develop(
                     .map(|v| Intrinsics::from_field_of_view(v, f.width, f.height))
             })
             .unwrap_or_else(|| Intrinsics::from_field_of_view(70.0, picture.width, picture.height));
-        frames.push(Frame::new(
-            &f.file,
-            &pano.lens,
-            picture,
-            Rotation(f.rotation.m),
-            camera,
-        ));
+        let mut frame = Frame::new(&f.file, &pano.lens, picture, Rotation(f.rotation.m), camera);
+        if said {
+            frame.exposure = steady::ln(share);
+        }
+        frames.push(frame);
     }
     let mut notes = vec![format!(
         "panorama of {count} frames, {}{}",
@@ -653,6 +690,17 @@ pub fn develop(
         notes.push(format!(
             "{bursts} directions merged from {burst_frames} of the sensor's frames, {:.1} frames' light each on average",
             light / bursts as f64
+        ));
+    }
+    let most = frames
+        .iter()
+        .fold(f64::NEG_INFINITY, |m, f| m.max(f.exposure));
+    let least = frames.iter().fold(f64::INFINITY, |m, f| m.min(f.exposure));
+    if most - least > 0.1 * std::f64::consts::LN_2 {
+        notes.push(format!(
+            "each direction exposed on its own, {:+.1} to {:+.1} stops from the first",
+            least / std::f64::consts::LN_2,
+            most / std::f64::consts::LN_2
         ));
     }
     Ok(Developed {
@@ -814,6 +862,9 @@ pub fn panorama(
         return Err("a panorama needs two frames".into());
     }
     let motion: Vec<Rotation> = frames.iter().map(|f| f.rotation).collect();
+    // Chosen from where the motion said the frames look, as the phone's is, whose screen says the choice before
+    // the merge.
+    let projection = projections::own(&frames);
     let (max_pixels, max_edge) = (options.max_pixels, options.max_edge);
     // The search about where the motion said is half a degree wide, no more: what the motion leaves, the matches
     // find, which look much farther on their own and are weighed by how surely each is known.
@@ -821,11 +872,9 @@ pub fn panorama(
         frames,
         EDITOR_EXPOSURE,
         &|frames| {
-            let (projection, middle) = shape(frames);
-            Plan::covering(
+            projections::plan(
                 frames,
                 projection,
-                middle,
                 frames[0].camera.focal,
                 max_pixels,
                 max_edge,
@@ -843,104 +892,6 @@ pub fn panorama(
         options.meet.then(meet::Options::default),
         progress,
     )
-}
-
-/// The projection for a panorama, and its middle: flat if every frame is within 55° of the middle, else a
-/// cylinder if within 60° up and down, else a sphere. The middle's rows level: the horizon stays level; but a flat
-/// picture of a steep view (over 60° down or up) has the frames' own rows.
-fn shape(frames: &[Frame]) -> (Projection, Rotation) {
-    // The middle: the frames' mean direction, by their forward vectors.
-    let mut f = [0.0f64; 3];
-    for v in frames {
-        let d = v.forward();
-        f = [f[0] + d[0], f[1] + d[1], f[2] + d[2]];
-    }
-    let yaw = steady::atan2(f[1], f[0]);
-    let n = (f[0] * f[0] + f[1] * f[1] + f[2] * f[2]).sqrt();
-    let pitch = steady::asin((f[2] / n.max(1e-9)).min(1.0).max(-1.0));
-    let mut flat = Rotation::camera(yaw, pitch, 0.0);
-    let level = Rotation::camera(yaw, 0.0, 0.0);
-    // A view steeply down or up has no heading to speak of: at the pole the mean direction's yaw turns with the
-    // slightest lean, and the picture with it. There the picture's rows are the frames' own, by the quarter turn
-    // nearest the level picture.
-    if pitch.abs() > STEEP && n > 1e-9 {
-        let z = [f[0] / n, f[1] / n, f[2] / n];
-        let mut r = [0.0f64; 3];
-        for v in frames {
-            let m = &v.rotation.0;
-            r = [r[0] + m[0], r[1] + m[1], r[2] + m[2]];
-        }
-        let along = r[0] * z[0] + r[1] * z[1] + r[2] * z[2];
-        r = [
-            r[0] - along * z[0],
-            r[1] - along * z[1],
-            r[2] - along * z[2],
-        ];
-        let length = (r[0] * r[0] + r[1] * r[1] + r[2] * r[2]).sqrt();
-        // Frames held every which way have no rows in common: the level picture stays.
-        if length > 0.5 * frames.len() as f64 {
-            let x = [r[0] / length, r[1] / length, r[2] / length];
-            let y = [
-                z[1] * x[2] - z[2] * x[1],
-                z[2] * x[0] - z[0] * x[2],
-                z[0] * x[1] - z[1] * x[0],
-            ];
-            let heading = flat;
-            let mut best = f64::NEG_INFINITY;
-            for quarter in 0..4 {
-                let (c, s) = (
-                    [1.0, 0.0, -1.0, 0.0][quarter],
-                    [0.0, 1.0, 0.0, -1.0][quarter],
-                );
-                let own = Rotation([
-                    c * x[0] + s * y[0],
-                    c * x[1] + s * y[1],
-                    c * x[2] + s * y[2],
-                    c * y[0] - s * x[0],
-                    c * y[1] - s * x[1],
-                    c * y[2] - s * x[2],
-                    z[0],
-                    z[1],
-                    z[2],
-                ]);
-                let agrees = (0..6).fold(0.0, |sum, k| sum + own.0[k] * heading.0[k]);
-                if agrees > best {
-                    (best, flat) = (agrees, own);
-                }
-            }
-        }
-    }
-    let corners: Vec<[f64; 3]> = frames
-        .iter()
-        .flat_map(|v| {
-            let (w, h) = (v.picture.width as f64, v.picture.height as f64);
-            [(0.0, 0.0), (w, 0.0), (0.0, h), (w, h)].map(|c| v.direction(c.0, c.1))
-        })
-        .collect();
-    // Flat if every corner is within 55° of the middle, across and up, seen from the middle itself.
-    let limit = 55.0 * steady::PI / 180.0;
-    let flat_fits = corners.iter().all(|c| {
-        let d = flat.apply(*c);
-        d[2] > 0.0
-            && steady::atan2(d[0], d[2]).abs() < limit
-            && steady::atan2(d[1], d[2]).abs() < limit
-    });
-    if flat_fits {
-        return (Projection::Flat, flat);
-    }
-    // Wider: a cylinder around the vertical while every corner is within 60° of level, else a sphere.
-    let mut up = 0.0f64;
-    for c in &corners {
-        let d = level.apply(*c);
-        let length = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
-        up = up.max(steady::asin((d[1] / length.max(1e-9)).min(1.0).max(-1.0)).abs());
-    }
-    let projection = if up < 60.0 * steady::PI / 180.0 {
-        Projection::Cylinder
-    } else {
-        Projection::Sphere
-    };
-    (projection, level)
 }
 
 /// Frames that look where they were said to, into a picture: the phone's `Merge.finish`.
@@ -978,9 +929,9 @@ fn finish(
     step("Matching exposures")?;
     // `level`: frames that are one camera's, of one exposure or each brought to the first's (a panorama): their
     // gains are levelled on the middle one, and each has its colour found.
-    let mut photometric = Photometric::fit(&frames, report.root, level);
+    let sights = colours::sights(&frames, 2500);
+    let mut photometric = Photometric::fit(&frames, &sights, report.root, level);
     if level || smooth_tones {
-        let sights = colours::sights(&frames, 2500);
         if level {
             step("Matching colours")?;
             photometric = photometric.coloured(&frames, &sights);
@@ -991,6 +942,12 @@ fn finish(
         }
     }
     let plan = make_plan(&frames);
+    // What the frames, as they were placed, saw beyond the picture's edges.
+    let beyond = if level {
+        projections::left_out(&frames, &plan)
+    } else {
+        0.0
+    };
     let mut seams = None;
     if let Some(cells) = seam_cells {
         step("Cutting seams")?;
@@ -1085,6 +1042,12 @@ fn finish(
     }
     if let Some(met) = &met {
         lines.push(met.notes());
+    }
+    if beyond >= 0.005 {
+        lines.push(format!(
+            "beyond its edges: {:.0} % of what the frames saw",
+            beyond * 100.0
+        ));
     }
     lines.push(format!("method: {METHOD}"));
     draw(
@@ -1214,7 +1177,84 @@ fn draw(
 
 #[cfg(test)]
 mod tests {
-    use super::taken_local;
+    use super::{Pictures, develop, picture::Picture, taken_local};
+
+    /// A frame's light is what its record says of its exposure, against the first's; where one frame's record says
+    /// nothing, no frame has one.
+    #[test]
+    fn a_frames_exposure_is_what_the_record_says() {
+        let tmp = tempfile::tempdir().unwrap();
+        let record = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../contract/phone/panorama.json");
+        let mut record: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(record).unwrap()).unwrap();
+        let mut read = |seconds: serde_json::Value| {
+            record["frames"][0]["exposureSeconds"] = 0.01.into();
+            record["frames"][0]["iso"] = 100.into();
+            record["frames"][1]["exposureSeconds"] = seconds;
+            record["frames"][1]["iso"] = 200.into();
+            std::fs::write(tmp.path().join(crate::package::FILE), record.to_string()).unwrap();
+            let given = |_: &str| Ok(Picture::new(80, 64, vec![1000; 80 * 64 * 3]));
+            let d = develop(tmp.path(), &Pictures::Given(&given), &|_, _| true).unwrap();
+            let on_its_own = d.notes.iter().any(|n| {
+                n == "each direction exposed on its own, +0.0 to +2.0 stops from the first"
+            });
+            (
+                d.frames.iter().map(|f| f.exposure).collect::<Vec<_>>(),
+                on_its_own,
+            )
+        };
+        // Twice as long at twice the ISO: four times the light.
+        let (exposures, noted) = read(0.02.into());
+        assert_eq!(exposures[0], 0.0);
+        assert!(
+            (exposures[1] - 4f64.ln()).abs() < 1e-12 && noted,
+            "{exposures:?}"
+        );
+        assert_eq!(read(serde_json::Value::Null), (vec![0.0, 0.0], false));
+        // Their files leave three stops of that to a gain, and one and two thirds: their sensors recorded as much less.
+        let files: Vec<String> = ["001-main.dng", "002-main.dng"].map(String::from).into();
+        for (file, thirds) in files.iter().zip([9, 5]) {
+            std::fs::write(tmp.path().join(file), mosaic(thirds)).unwrap();
+        }
+        let (exposures, _) = read(0.02.into());
+        let want = (2.0 + 3.0 - 5.0 / 3.0) * std::f64::consts::LN_2;
+        assert!(
+            exposures[0] == 0.0 && (exposures[1] - want).abs() < 1e-6,
+            "{exposures:?}"
+        );
+    }
+
+    /// A mosaic of four sensels as the phone writes one, stating a BaselineExposure of so many thirds of a stop.
+    fn mosaic(thirds: u32) -> Vec<u8> {
+        let (colours, own, rational, sensels) = (8u32, 38u32, 116u32, 124u32);
+        let mut file = b"II\x2a\0".to_vec();
+        file.extend(colours.to_le_bytes());
+        let mut directory = |tags: &[(u16, u16, u32)]| {
+            file.extend((tags.len() as u16).to_le_bytes());
+            for (tag, kind, value) in tags {
+                file.extend(tag.to_le_bytes());
+                file.extend(kind.to_le_bytes());
+                file.extend(1u32.to_le_bytes());
+                file.extend(value.to_le_bytes());
+            }
+            file.extend(0u32.to_le_bytes());
+        };
+        directory(&[(330, 4, own), (50730, 10, rational)]);
+        directory(&[
+            (256, 4, 2),
+            (257, 4, 2),
+            (258, 3, 16),
+            (259, 3, 1),
+            (262, 3, 32803),
+            (273, 4, sensels),
+        ]);
+        for word in [thirds, 3] {
+            file.extend(word.to_le_bytes());
+        }
+        file.extend([0u8; 8]);
+        file
+    }
 
     /// The date a merged picture's file carries is the phone's own clock's, told from the folder's name.
     #[test]

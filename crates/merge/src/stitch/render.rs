@@ -100,9 +100,89 @@ impl Plan {
         Some(self.middle.back(d))
     }
 
+    /// The rectangle frame `v` is in, in units of the focal length from the middle, its least corner and its
+    /// greatest, from its outline read at `n` places a side; `None` for one a flat picture has no place for. Three
+    /// things an outline's points alone do not say: a frame across the direction opposite the middle is at both
+    /// ends of a cylinder or a sphere, and so all the way from one to the other; one with straight up or straight
+    /// down in it reaches it, whatever its outline does, and has every heading; and one partly beside or behind
+    /// the middle has no end in a flat picture.
+    pub fn bounds(
+        v: &Frame,
+        projection: Projection,
+        middle: &Rotation,
+        n: usize,
+    ) -> Option<((f64, f64), (f64, f64))> {
+        let (mut lo, mut hi) = (
+            (f64::INFINITY, f64::INFINITY),
+            (f64::NEG_INFINITY, f64::NEG_INFINITY),
+        );
+        let mut add = |p: (f64, f64)| {
+            lo = (lo.0.min(p.0), lo.1.min(p.1));
+            hi = (hi.0.max(p.0), hi.1.max(p.1));
+        };
+        let mut round = false;
+        let (w, h) = (v.picture.width as f64, v.picture.height as f64);
+        for side in 0..4 {
+            let mut before: Option<(V3, Option<(f64, f64)>)> = None;
+            for k in 0..=n {
+                let t = k as f64 / n as f64;
+                let (x, y) = [(t * w, 0.0), (t * w, h), (0.0, t * h), (w, t * h)][side];
+                let d = middle.apply(v.direction(x - 0.5, y - 0.5));
+                let p = projection.place(d);
+                if let Some(p) = p {
+                    add(p);
+                }
+                if let Some((last, was)) = before {
+                    if projection == Projection::Flat {
+                        // From before the middle's plane to beside it: where it crosses, all but.
+                        if p.is_none() != was.is_none() {
+                            let near = 2e-3;
+                            let s = (near - last[2]) / (d[2] - last[2]);
+                            if (0.0..=1.0).contains(&s)
+                                && let Some(q) = projection.place([
+                                    last[0] + s * (d[0] - last[0]),
+                                    last[1] + s * (d[1] - last[1]),
+                                    near,
+                                ])
+                            {
+                                add(q);
+                            }
+                        }
+                    } else if let (Some(p), Some(q)) = (p, was)
+                        && (p.0 - q.0).abs() > steady::PI
+                    {
+                        round = true;
+                    }
+                }
+                before = Some((d, p));
+            }
+        }
+        if let Some(p) = projection.place(middle.apply(v.direction(w / 2.0 - 0.5, h / 2.0 - 0.5))) {
+            add(p);
+        }
+        if projection != Projection::Flat {
+            for end in [-1.0, 1.0] {
+                if v.sees(middle.back([0.0, end, 0.0])) {
+                    round = true;
+                    let far = if projection == Projection::Sphere {
+                        steady::PI / 2.0
+                    } else {
+                        1e6
+                    };
+                    add((0.0, end * far));
+                }
+            }
+        }
+        if round {
+            (lo.0, hi.0) = (-steady::PI, steady::PI);
+        }
+        (lo.0 <= hi.0).then_some((lo, hi))
+    }
+
     /// The plan that holds every frame: `middle` the view's middle and up, `focal` the pixels per radian wanted,
-    /// at most `max_pixels` (the focal smaller if more). `max_edge`: the longest side it may have, 0 for any; the
-    /// phone has no such limit, the editor here has one (`super::Limits`).
+    /// at most `max_pixels` (the focal smaller if more), nothing drawn farther than `limit` from the middle, across
+    /// and up, in units of the focal length. `max_edge`: the longest side it may have, 0 for any; the phone has no
+    /// such limit, the editor here has one (`super::Limits`).
     pub fn covering(
         frames: &[Frame],
         projection: Projection,
@@ -110,31 +190,23 @@ impl Plan {
         focal: f64,
         max_pixels: usize,
         max_edge: usize,
+        limit: (f64, f64),
     ) -> Plan {
-        let limit = 3.0f64;
         let (mut lo, mut hi) = (
             (f64::INFINITY, f64::INFINITY),
             (f64::NEG_INFINITY, f64::NEG_INFINITY),
         );
         for v in frames {
-            let (w, h, n) = (v.picture.width as f64, v.picture.height as f64, 24);
-            for k in 0..=n {
-                let t = k as f64 / n as f64;
-                for (x, y) in [
-                    (t * w, 0.0),
-                    (t * w, h),
-                    (0.0, t * h),
-                    (w, t * h),
-                    (w / 2.0, h / 2.0),
-                ] {
-                    let Some(p) = projection.place(middle.apply(v.direction(x - 0.5, y - 0.5)))
-                    else {
-                        continue;
-                    };
-                    let q = (p.0.min(limit).max(-limit), p.1.min(limit).max(-limit));
-                    lo = (lo.0.min(q.0), lo.1.min(q.1));
-                    hi = (hi.0.max(q.0), hi.1.max(q.1));
-                }
+            let Some((from, to)) = Plan::bounds(v, projection, &middle, 24) else {
+                continue;
+            };
+            for p in [from, to] {
+                let q = (
+                    p.0.min(limit.0).max(-limit.0),
+                    p.1.min(limit.1).max(-limit.1),
+                );
+                lo = (lo.0.min(q.0), lo.1.min(q.1));
+                hi = (hi.0.max(q.0), hi.1.max(q.1));
             }
         }
         if !(lo.0 < hi.0 && lo.1 < hi.1) {
@@ -220,23 +292,11 @@ pub fn render(
     let spans: Vec<(i64, i64)> = frames
         .iter()
         .map(|v| {
-            let (mut top, mut bottom) = (i64::MAX, i64::MIN);
-            let (w, h, n) = (v.picture.width as f64, v.picture.height as f64, 32);
-            for k in 0..=n {
-                let t = k as f64 / n as f64;
-                for (x, y) in [(t * w, 0.0), (t * w, h), (0.0, t * h), (w, t * h)] {
-                    let Some(p) = plan
-                        .projection
-                        .place(plan.middle.apply(v.direction(x - 0.5, y - 0.5)))
-                    else {
-                        continue;
-                    };
-                    let row = (p.1 * plan.focal + plan.origin.1) as i64;
-                    top = top.min(row);
-                    bottom = bottom.max(row);
-                }
-            }
-            (top - 2, bottom + 2)
+            let Some((lo, hi)) = Plan::bounds(v, plan.projection, &plan.middle, 32) else {
+                return (i64::MAX, i64::MIN);
+            };
+            let row = |y: f64| (y * plan.focal + plan.origin.1) as i64;
+            (row(lo.1) - 2, row(hi.1) + 2)
         })
         .collect();
     let (curves, tones) = photometric.curves(frames);

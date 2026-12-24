@@ -34,11 +34,22 @@ machine without a GPU encoder catches the contract's machine-dependent values (b
 2026-12-22).
 
 **Landed since 2026-12-21** (newest first; PEER.md has the details the phone needs):
+- **The phone's method draws a wide panorama flat, and one all the way round whole, here too** (branch
+  `panorama-wide-flat`, stacked on `panorama-stated-gain`, not merged; PEER S-61; "Flat with its far edges cut", below):
+  `Tonalité stitch 6`, `stitch::projections`. To land with the phone's branch of the same name.
+- **The phone's own panorama taken in place of its frames** (branch `panorama-finished`, stacked on
+  `panorama-each-exposure`, not merged; PEER S-59; "A panorama sent finished", below).
+- **The phone's method takes frames each exposed on its own, here too** (branch `panorama-each-exposure`, stacked on
+  `panorama-even-light`, not merged; PEER S-58; "Frames each exposed on its own", below): `Tonalité stitch 5`, for the
+  phone's new switch Vary. To land with the phone's branch of the same name.
+- **The phone's method reads the dark, here too** (branch `panorama-even-light`, from main, not merged; PEER S-57;
+  "The phone's method in a dark scene", below): `Tonalité stitch 4`, `stitch::tones`, the exposure, colour and tone
+  fits weighed by light, the seams' preference for detail too. To land with the phone's branch of the same name.
 - **The phone's method makes the frames meet along the seams, here too** (branch `panorama-seams-meet`, stacked on
-  `panorama-light-change`, not merged; PEER S-56; "Frames made to meet along the seams", below): `Tonalité stitch
+  `panorama-light-change`; merged and live, pull request #68; PEER S-56; "Frames made to meet along the seams", below): `Tonalité stitch
   3`, `stitch::meet`, a frame's warp a grid of any side. To land with the phone's branch of the same name.
 - **A frame taken when the light had changed is brought to the others, by both merges** (branch
-  `panorama-light-change`, from main, not merged; PEER S-55; "A frame taken when the light had changed", below):
+  `panorama-light-change`, from main; merged and live, pull request #67; PEER S-55; "A frame taken when the light had changed", below):
   the phone's method is its 2 here too (`Tonalité stitch 2`: gains levelled on their middle one, a colour a frame,
   tones of red, green and blue each), and this server's own solve is `Tonalité pano 3` (a frame no matches join
   has its gain from its neighbours, a colour a frame, a package's gains levelled). To land with the phone's branch
@@ -55,16 +66,16 @@ machine without a GPU encoder catches the contract's machine-dependent values (b
   merged; PEER S-52; "A merge's file says where its picture is whole", below): `phone` and `larger` cut nothing,
   write the largest rectangle the frames fill as the DNG's `DefaultUserCrop`, and the editor opens a photo never
   edited cropped to it, Reset in the crop tool giving the rest back.
-- **A panorama's fourth way** (branch `straight-lines-option`, stacked on `denoise-zero-gain`, not merged; PEER
+- **A panorama's fourth way** (branch `straight-lines-option`, stacked on `denoise-zero-gain`; merged and live, pull request #65; PEER
   S-51; "The server's own merge with its lines kept straight, a way to ask for", below): a choice between this
   server's own merge flat and on a cylinder where they differ. Which of the two is the default was turned about
   by `flat-by-default`, above.
-- **Pictures larger than a texture** (branch `full-size`, stacked on `panorama-agree`, not merged; PEER S-47;
+- **Pictures larger than a texture** (branch `full-size`, stacked on `panorama-agree`; merged and live, pull request #64; PEER S-47;
   "Pictures larger than a texture", below): the editor's loupe and export draw a linear DNG of any size at its own
   pixels, and a merged panorama is no longer held to 16,384 pixels a side.
 - **A panorama three ways** (branch `panorama-agree`, PEER S-45; "A choice after the first render", below): the first
   merge is the phone's picture; then the same larger and this server's own can be asked for, each a photo of its own.
-- Panoramas' packages through Send footage (branch `pano-plumbing`, PEER S-41; not merged or deployed): kept whole in
+- Panoramas' packages through Send footage (branch `pano-plumbing`, PEER S-41; merged and live, pull request #64): kept whole in
   `<state_dir>/panoramas/`, merged by the worker on arrival or later, filed as `merged_<package>.dng`; the device's
   push routes mounted; `/api/panoramas` and library mode's. The merge itself waits for the stitch
   (`tonality_worker::panorama::merge_package`, `BUILT`), which another session fills in.
@@ -123,7 +134,9 @@ stack above `full-size` (`own-straight-lines`, `denoise-zero-gain`, `straight-li
 one, with **flat (straight lines kept) as the default** of the server's own merge and the choice still offered ("I did
 choose flat as the default"); pull requests #58 and #60 fixed and merged after the Beelink passes, #59 reworked as a
 planner on top of `dev/ci-checks`. 2026-12-24 (S12): `panorama-light-change` (stitch 2, pano 3) lands, live on the
-server the same day the phone's branch of the same name merges, as their merge methods must match; `panorama-seams-meet` (stitch 3) the same way, after it (S13). The golden renders
+server the same day the phone's branch of the same name merges, as their merge methods must match; `panorama-seams-meet` (stitch 3) the same way, after it (S13). Then `panorama-even-light` (stitch 4, S14) and `panorama-each-exposure` (stitch 5, S15), each pair
+live on both sides the same day, method 5 only once the phone reports it working on the phone. The owner tested methods 4 and 5 on the phone ("they work well") and said to land
+`panorama-finished` (S16) and `panorama-wide-flat`, method 6 (S17), in that order: the whole chain landed the same day. The golden renders
 were blessed on 2026-12-22.
 
 **From the phone:** S-10 was answered by P-11 (absent grade fields read as 0); the phone writes process version 14
@@ -161,7 +174,8 @@ renders to be the same, or have both versions coexist in peace." What was built 
 phone's side is its branch of the same name (tonalite-ios, docs/PANORAMA.md, "The same merge on the server").
 
 - **Built, in `tonality-merge`:** `stitch`, the phone's merge written again file for file (`METHOD`, "Tonalité
-  stitch 1" then; 2 since `panorama-light-change` and 3 since `panorama-seams-meet`, above); `stitch::Decided` and `stitch::drawn`, a picture drawn from what a merge decided (the package's
+  stitch 1" then; 2 since `panorama-light-change`, 3 since `panorama-seams-meet`, 4 since `panorama-even-light`
+  and 5 since `panorama-each-exposure`, above); `stitch::Decided` and `stitch::drawn`, a picture drawn from what a merge decided (the package's
   `merge.json`, which the phone's merge now writes); `stitch::editor` (feature `editor`), the editor's ingest and DNG
   writer around it: `merge_package(gpu, ingest, folder, out, software, options, progress)` is a folder in and the
   merged file out. `pano::METHOD` names the server's own solve.
@@ -196,9 +210,113 @@ phone's side is its branch of the same name (tonalite-ios, docs/PANORAMA.md, "Th
 - **Waiting on the owner:** whether the software renderer's ingest of clipped highlights is looked at (the research
   section, "What is not known", 3).
 
+## A panorama sent finished (2026-12-24), branch `panorama-finished`
+
+The owner: "Sending the panorama to the server is much much slower than processing it on the phone", and "I would send
+the finished panorama and its seam map instead of the original files." A package with its bursts' kept frames weighed
+6 GB and more; without them 0.5 to 1 GB; the merged picture weighs 0.2 to 0.5 GB.
+
+- **What is taken:** `merged_<package>.dng`, `merge.json`, `panorama.json` (docs/DEVICES.md, "Panoramas"). The picture
+  is the first merge: `run` files it as it files one of the worker's (`package::finished`), and it stays with the package.
+- **What it leaves out:** the frames, named in `unsent`. The further ways need them (`Record::held`), and are offered
+  once they are sent. A burst's kept frames are needed by nothing (`Package::needed`): `own` merges a burst again only
+  where all of them are here.
+- **Checked:** `panoramas::tests` (filed with a worker that would fail every merge; the frames sent after; waiting when
+  asked to; a burst's kept frames not waited for) and the example `contract/server/panorama-finished.json`.
+- **Not run:** a real phone's send, the page in a browser. The whole of `dev/ci-checks` passes.
+- **For the phone:** its branch `panorama-send-finished` (P-62), which looks at `capabilities.panoramas.finished` and
+  sends every file as before to a server without it. It offers to send the frames only of a panorama it drew smaller
+  than they allow (the owner: "only for panoramas that would get a different result on the computer than the phone"),
+  so most packages keep their `unsent`. Either side can land first.
+
+## Flat with its far edges cut (2026-12-24), branch `panorama-wide-flat`
+
+Stacked on `panorama-stated-gain`; not merged, no pull request. The phone's side is its branch of the same name
+(tonalite-ios 32ff545, docs/PANORAMA.md, "Which projection"; PEER P-67), and **the two land together**, after method 5's
+two. The owner chose, of panoramas that came out as bowed spheres, a flat picture that cuts off the far edges where that
+is under a third of the view, ending 65° from its middle; and had a panorama all the way round keep the 16° opposite its
+middle that it lost.
+
+- **Built, in `stitch`** (`METHOD`, "Tonalité stitch 6"): `projections` (`own`, `plan`, `left_out`), the rule that was
+  `shape`, now decided before the frames are aligned; `Plan::bounds`, how far a frame reaches in a picture, for the plan,
+  the render's rows and the seams' cells; the note `beyond its edges`. A `merge.json` has the same shape.
+- **`contract/phone/panorama-merge.json`** is the phone's new one (`SOURCE` says its commit): its three cases as they
+  were, and eight views without pictures, `views`, for the projection each takes and where each projection's picture ends
+  (`stitch::contract::the_views_are_the_phones`).
+- **The ways** (`ways::wide_and_flat`): a flat picture of the phone's that reaches 57° or more from its middle offers no
+  `cylinder`. This server's own solve draws nothing flat that wide (`pano::FLAT_REACH`): it is a cylinder or a sphere by
+  itself there, and the way would have been refused every time. So **for such a view the phone's picture is flat and
+  this server's own is not**; `phone` and `larger` are flat.
+- **Checks run:** `./dev/run ./dev/ci-checks` whole on the software renderer, in a worktree: all eleven steps passed. And
+  one of the owner's captures that goes all the way round (21 frames, 17,610 × 8,518): drawn here as the phone's merge
+  decided, 0.0024 % of the values differ, by 0.0002 of white at the farthest; decided here from its own developed frames
+  it is 17,614 × 8,516, the frames placed a little otherwise.
+- **Not checked:** through the worker's job or in a browser; a real capture that this method draws flat with its edges
+  cut (the contract's views have no pictures).
+
+## Frames each exposed on its own (2026-12-24), branch `panorama-each-exposure`
+
+Stacked on `panorama-even-light`; not merged, no pull request. The phone's side is its branch of the same name
+(tonalite-ios fb2b93e, docs/PANORAMA.md, "Each direction exposed on its own"; PEER P-61), and **the two land
+together**, after method 4's two. The owner, of the iPhone's own camera: it "exposes the photos for a different amount
+of time depending on the darkness of the scene, but it matches the overall brightness very well". The phone has a
+switch for it now (Vary, off by default until the owner has compared both), and the merge had to be ready:
+[research/multi-frame-and-denoise.md](research/multi-frame-and-denoise.md), "Frames each exposed on its own".
+
+- **Built, in `stitch`** (`METHOD`, "Tonalité stitch 5"): `Frame::exposure`, from the record's `exposureSeconds` and
+  `iso` (`develop`); `Photometric::fit` begins from it; `Picture::whitened`; `seams::Look::blown`, and the costs
+  `LOST` and `CLAIMED`. `contract/phone/panorama-merge.json` is the phone's new one, with a third case, `exposed`,
+  copied by hand as before (`SOURCE` says its commit). What a `merge.json` carries has the same shape.
+- **Checks run:** `./dev/run ./dev/ci-checks` whole on the software renderer, in a worktree: all eleven steps passed.
+  In them, `stitch::contract` against the phone's new file, three cases, every number 0.0 apart, decided here and drawn
+  as decided, and one new in `stitch`, of a frame's exposure read from the record.
+- **Measured** on the NVIDIA card, on six of the owner's captures of one exposure (read where they are, nothing of
+  them here): the two frames of a seam are less far apart along it than with method 4 on all six, under half on three;
+  6 to 21 s each. The same captures with their sensels multiplied and clipped, as if each direction had had its own
+  exposure: the picture looks as the one of one exposure does, by this method and by this server's own solve.
+- **The gain a frame's DNG states is counted** (branch `panorama-stated-gain`, 2026-12-24, on `panorama-finished`; the
+  phone's `vary-stated-gain`, its P-64; both land with method 5, whose name stays): a frame's light is seconds × ISO over
+  2 to its `BaselineExposure`. An iPhone gives a frame's sensor a part of its ISO and leaves the rest to that number,
+  another part from one exposure to the next. On the owner's two brackets, the first real frames given each its own
+  exposure, merged as panoramas on the NVIDIA card: the steps the fits find are the same with and without (the raw's own),
+  and the picture is 0.07 and 0.09 stops from its first frame where it was 0.59.
+- **Not checked:** (1) No panorama has directions of truly different exposures yet. (2) Nothing through the worker's job or in a browser. (3) This
+  server's own solve (`pano`) knows nothing of the exposures or of what a frame lost: it was looked at on one such
+  made-up capture, small, and no more.
+- **For the phone:** PEER S-58. Nothing to change there beyond its own branch.
+
+## The phone's method in a dark scene (2026-12-24), branch `panorama-even-light`
+
+From main; not merged, no pull request. The phone's side is its branch of the same name (tonalite-ios 04641a4,
+docs/PANORAMA.md, "In a dark scene"; PEER P-60), and **the two land together**: between them a phone's `merge.json`
+is another method's here. The owner, of a guided panorama: "the guided panorama's end result got worse … there are a
+lot of different colour patches". What was wrong and what was measured:
+[research/multi-frame-and-denoise.md](research/multi-frame-and-denoise.md), "The fits read the dark".
+
+- **Built, in `stitch`** (`METHOD`, "Tonalité stitch 4"): `colours::Sight::weight` (a place two frames share is
+  believed by its light) and small pictures of 200 pixels; `photometric::fit(frames, sights, reference, level)` on
+  those same places, by the reweighted least squares the colours had (`settle`); `tones` (new), the phone's
+  `Tones.swift`: the tone grids' least squares as blocks, solved by conjugate gradients in `f64`, at most two stops;
+  `seams::Look::light`, by which a frame's lack of detail counts. `smoothed` is gone; `smoothed_at` is the only one.
+  `contract/phone/panorama-merge.json` is the phone's new one, copied by hand as before (`SOURCE` says its commit).
+  What a `merge.json` carries has the same shape as method 3's.
+- **Measured** on the NVIDIA card, on the two captures the phone's branch was made for (read where they are, nothing
+  of them here): decided here, every gain within 0.01 stop of the phone's (37 frames, 18 s); drawn as the phone
+  decided, the phone's picture but for 0.0056 % of its values, by 0.00024 of white at the farthest (13 s). Looked at
+  opened four stops: no patches.
+- **Checks run:** `./dev/run ./dev/ci-checks` whole on the software renderer, after a `fetch` in this worktree: all
+  eleven steps passed. In them, `stitch::contract` against the phone's new file, every number 0.0 apart, and one new
+  in `colours`, of a place's weight. The phone's test of a made-up dark scene merged whole
+  (`aDarkScenesFramesAgreeAndItsSeamsKeepFromTheirNoise`) was not written again here. On the card, `tonality-dev pano-package … --solve` on both
+  captures and `--way phone` on one.
+- **Not checked, and what it leaves:** (1) Nothing through the worker's job or in a browser. (2) This server's own
+  solve (`pano`, the `server` and `cylinder` ways) still reads its gains, colours and tones as it did: on a dark
+  capture it is likely to show the same patches; not looked at.
+- **For the phone:** PEER S-57. Nothing to change there beyond its own branch.
+
 ## Frames made to meet along the seams (2026-12-24), branch `panorama-seams-meet`
 
-Stacked on `panorama-light-change`; not merged, no pull request. The phone's side is its branch of the same name
+Stacked on `panorama-light-change`; merged and live (pull request #68). The phone's side is its branch of the same name
 (tonalite-ios, docs/PANORAMA.md, "Seams", step 5, and "Frames made to meet"; PEER P-59), and **the two land
 together**, after `panorama-light-change` on both sides: between them a phone's `merge.json` is another method's
 here. What it is for and what was measured:
@@ -526,7 +644,7 @@ above): the owner had chosen flat as the rule, as this section has it. The rule 
 
 ## Pictures larger than a texture (2026-12-23), branch `full-size`
 
-Stacked on `panorama-agree` (82361bb); not merged, no pull request. The owner's answer that day to "whether to lift
+Stacked on `panorama-agree` (82361bb); merged and live (pull request #64). The owner's answer that day to "whether to lift
 the editor's 16,384 px limit": "Yes". The design is DESIGN.md §15, "Pictures larger than a texture"; what the phone
 needs is PEER S-47.
 

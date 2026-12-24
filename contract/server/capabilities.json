@@ -46,6 +46,7 @@
   },
   "modules": "<varies>",
   "panoramas": {
+    "finished": true,
     "merge": false,
     "receive": true,
     "ways": []

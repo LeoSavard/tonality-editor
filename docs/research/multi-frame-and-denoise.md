@@ -249,8 +249,9 @@ differs). Two methods give two pictures. So the phone's is now here too, and is 
 (`align`, `matches`, `adjust`, `lens`, `photometric`, `seams`, `maxflow`, `render`, `picture`, `mosaic` and the
 top-level `merge`), in the phone's order and at its precision: `f32` where it has `Float`, sums added in the same
 sequence, the first of equals where it takes the first; what runs on every core is what gives the same answer in any
-order. `stitch::METHOD` ("Tonalité stitch 3"; 1 until 2026-12-24, then 2, "A frame taken when the light had changed"
-below, and 3 the same day, "Frames made to meet along the seams")
+order. `stitch::METHOD` ("Tonalité stitch 6"; 1 until 2026-12-24, then 2, "A frame taken when the light had changed"
+below, 3, "Frames made to meet along the seams", 4, "The fits read the dark", 5, "Frames each exposed on its own", and 6, a
+wide view drawn flat with its far edges cut, HANDOFF.md's "Flat with its far edges cut", all the same day)
 is the phone's `Merge.method`: the last of a merge's notes before the picture's size, so in the merged file's
 description. The solve of the section above stays, for any camera's frames
 (`pano`) and for a package by `pano-package --own`, and says `method: Tonalité pano 3` in what it makes. The
@@ -354,6 +355,64 @@ engine on this machine's processor, four more of its captures (the phone's docum
 each merge and holds no more memory. What it does not mend: where a seam crosses the edge of a thing in front of
 something far, the edge still steps, since no smooth move of a frame serves both; and this server's own solve
 (`pano`) has no such step.
+
+**The fits read the dark (2026-12-24, `Tonalité stitch 4`).** The owner, of a guided panorama of a dark place with
+something bright in it: "the guided panorama's end result got worse … there are a lot of different colour patches".
+One exposure is held through a capture, set for what is bright, and most of such a picture is under a hundredth of
+white. The fits left that out: gains were read from places over a hundredth of white, colours and tones from places
+over four thousandths, so of the 300 to 700 places two dark frames share, none to four counted, and frames of one
+exposure were given gains from −2.08 to +0.52 stops. The phone's method changed (its docs/PANORAMA.md, "In a dark
+scene"; PEER P-60) and `stitch` with it, file for file:
+
+- **A place is believed by its light, not kept or left out.** `Sight::weight` is l² / (l² + 0.0008²), l² the product
+  of the two frames' values; a place under a weight of 0.004, or with a value of 0.8 of white or more, is left out.
+  The small pictures the places are read on are halved until 200 pixels on the long side (it was 400), which is
+  less noise a place. The gains and the fall-off are read there too, where they had their own places.
+- **One way to fit.** `Photometric::fit` has the reweighted least squares the colours had: twelve times over, each
+  place by its light and by how near the fit before it is.
+- **Tones held less, solved better.** The phone's raw is not one exposure's all over: its shading changes from frame
+  to frame, along the sensor's rows, by up to a stop in the dark. `stitch::tones` fits the 6 × 6 points a frame as
+  blocks, eight times over, held to their neighbours by a fiftieth of the samples one of the frame's points has and
+  to nothing by a five hundredth, by conjugate gradients in `f64`; at most two stops (it was one).
+- **Noise is not detail.** The seams prefer the frame with more fine detail, and in the dark what is fine is noise:
+  the cut ran along the frames' ends, where it is most. A lack of detail now counts by the light of the darker of
+  the two, l² / (l² + 0.01²) (`seams::Look::light`).
+
+Held to the phone by the contract, written again by its tests: every number 0.0 apart, decided here and drawn as
+decided. On the capture of 37 telephoto frames, on the card: decided here, 11 496 × 13 046 for the phone's 11 500 ×
+13 042, every gain within 0.01 stop of the phone's, the colours at most 0.12 stops on both, the tones 0.75 for its
+0.74 (18 s); drawn here as the phone decided, 0.0056 % of the values differing, by 0.00024 of white at the farthest
+(13 s). The phone's document has the steps at the seams, measured on seven captures: on this one 0.221 stops at the
+middle stretch before and 0.044 after, where the scene and its noise alone make 0.034 to 0.045. What it leaves: a
+frame's darkest places are lifted a little by their noise, more in a noisier frame; and this server's own solve
+(`pano`) has none of this.
+
+**Frames each exposed on its own (2026-12-24, `Tonalité stitch 5`).** One exposure held through a panorama has to serve
+its brightest direction and its darkest. The phone can now give each direction its own, within two stops of its
+neighbours' (its docs/PANORAMA.md, "Each direction exposed on its own"; PEER P-61), and `stitch` follows its method,
+file for file:
+
+- **What is known is not fitted.** Where the record says every frame's seconds and ISO, a frame is developed as its own
+  exposure made it, and its gain begins from its light over the first frame's (`Frame::exposure`); the fit, and the
+  levelling on the middle one, are of what is left. The picture is as bright as the first photo's exposure made it, and
+  a frame that shares no place with another still has the right gain. Before, a frame was scaled by its DNG's
+  `BaselineExposure`, which is what the camera would brighten it by for a normal picture and says nothing of its light.
+- **Lost light stays white.** A lamp clipped in a frame given two stops more would come out two stops under the same
+  lamp clipped in the first: a grey one. Where all three channels are lost, they are brought to the first's white
+  (`Picture::whitened`).
+- **The seams keep what was not lost.** A cell lost in the frame given more light, and whole in the other, costs the
+  first (`seams::Look::blown`, `LOST`): nothing between frames of one exposure, all of it at a stop apart or more.
+- **Detail is claimed less near a frame's ends** (`CLAIMED`), where the sensor's noise is most at any light, and what a
+  frame was given beyond the first is not counted as light there: it may be the sensor's gain, which brightens the noise
+  with the rest. This is the one change that moves the seams of captures of one exposure.
+
+Held to the phone by the contract's three cases, the third four frames given 1, 4, 2 and 0.5 times the light and clipped
+at white: every number 0.0 apart, decided here and drawn as decided. On six captures of one exposure, how far
+apart the two frames of a seam are along it (the mean over the seams' cells of the difference in the log of the light,
+1 at most a cell), method 4 and then 5: 0.156 to 0.015, 0.043 to 0.019, 0.170 to 0.100, 0.289 to 0.143, 0.049 to 0.044
+and 0.057 to 0.033. On two captures whose sensels were multiplied and clipped
+as if each direction had had its own exposure, of some 5 400 cells lost in one frame and whole in another, 10 and 5
+were taken from the frame that lost them; without the cost, 3 247 and 3 388.
 
 **What was decided goes with the package.** One method is not enough for one picture. The develop is the editor's
 ingest on each side's own graphics hardware, and the phone's and this server's results differ in 0.001 to 0.016 % of

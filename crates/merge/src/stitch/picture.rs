@@ -26,6 +26,15 @@ pub fn value(c: u16) -> f32 {
     t * t * TOP
 }
 
+/// The levels, of the sensor's white, between which a pixel's light is taken as lost: not at all, and whole.
+const WHITE: (f32, f32) = (0.8, 0.95);
+
+/// How far a pixel's light is lost whose channel is `v`, 0 to 1.
+#[inline(always)]
+pub fn lost(v: f32) -> f32 {
+    ((v - WHITE.0) / (WHITE.1 - WHITE.0)).max(0.0).min(1.0)
+}
+
 /// Red, green and blue a pixel, row-major, each `code` of its value. Shared, not copied, by the frames that hold it.
 #[derive(Clone)]
 pub struct Picture {
@@ -46,6 +55,29 @@ impl Picture {
 
     pub fn pixels(&self) -> &[u16] {
         &self.data
+    }
+
+    /// The light lost in all three channels made `k` times brighter: for a frame that was given `k` times the
+    /// reference's light, so that its white, once it is brought to the reference's brightness, is the reference's
+    /// white and not a grey (a lamp in a dark corner that was given two stops more). What was there is not known,
+    /// but that it was at least this bright.
+    pub fn whitened(mut self, k: f32) -> Picture {
+        if !(k > 1.0) {
+            return self;
+        }
+        Arc::make_mut(&mut self.data)
+            .par_chunks_mut(self.width * 3)
+            .for_each(|row| {
+                for p in row.as_chunks_mut::<3>().0 {
+                    let c = [value(p[0]), value(p[1]), value(p[2])];
+                    let t = lost(c[0].min(c[1]).min(c[2]));
+                    if t > 0.0 {
+                        let f = 1.0 + t * t * (3.0 - 2.0 * t) * (k - 1.0);
+                        *p = [code(c[0] * f), code(c[1] * f), code(c[2] * f)];
+                    }
+                }
+            });
+        self
     }
 
     /// Bilinear, at (x, y) in pixels (0 the first pixel's centre); `None` outside.

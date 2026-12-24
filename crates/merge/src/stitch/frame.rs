@@ -22,6 +22,11 @@ pub struct Frame {
     pub camera: Intrinsics,
     /// How much this frame counts where frames overlap.
     pub priority: f32,
+    /// The light it recorded against the reference frame's (seconds × ISO, over the gain its file states), as a log, where
+    /// it is known: its
+    /// picture is as its own exposure made it, 1 the sensor's white, and its gain begins from this. 0, the
+    /// reference's own, or a picture brought to it already.
+    pub exposure: f64,
     /// Its luminance, smaller and smaller, for the alignment and the exposure fit.
     pub levels: Vec<Luminance>,
     /// The lens's distortion and what is left after it: none until `adjust` finds them.
@@ -47,6 +52,7 @@ impl Frame {
             rotation,
             camera,
             priority: 1.0,
+            exposure: 0.0,
             levels,
             distortion: Distortion::none(),
             warp: None,
@@ -73,6 +79,16 @@ impl Frame {
     #[inline(always)]
     pub fn project(&self, d: V3) -> Option<(f64, f64)> {
         self.project_turned(d, &self.rotation)
+    }
+
+    /// Whether a world direction falls on the frame.
+    pub fn sees(&self, d: V3) -> bool {
+        self.project(d).is_some_and(|p| {
+            p.0 >= 0.0
+                && p.1 >= 0.0
+                && p.0 <= (self.picture.width - 1) as f64
+                && p.1 <= (self.picture.height - 1) as f64
+        })
     }
 
     /// `project` for the frame turned to `rotation`.

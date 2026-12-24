@@ -220,6 +220,10 @@ export type Panorama = {
 	stage?: string;
 	error?: string;
 	result?: Filed;
+	/** The phone sent its own merge, which is the first here. */
+	finished?: boolean;
+	/** The files a merge here would need, still on the phone: the further ways wait for them. */
+	unsent?: string[];
 	ways: PanoramaWay[];
 	/** The memory free on the server now, in bytes, where it says. */
 	memoryFree?: number;
