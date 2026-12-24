@@ -552,8 +552,8 @@ fn server_timeline() -> Value {
 }
 
 /// The answers the phone reads, as `contract/server/` keeps them: a timeline with every field the server writes,
-/// its history and exports, the device's capabilities, a photo's save as the event stream tells it, the library's
-/// folders and a folder's list, a computer's folder planned, and a picture imported.
+/// its history and exports, the device's capabilities, a photo's save as the event stream tells it, Recent with each
+/// photo's last edit, the library's folders and a folder's list, a computer's folder planned, and a picture imported.
 #[tokio::test]
 async fn the_servers_answers_are_its_examples() {
     let s = server().await;
@@ -596,6 +596,61 @@ async fn the_servers_answers_are_its_examples() {
     let mut data = event.data.clone();
     data["at"] = json!("<varies>");
     example("event-edit", &data, &tmp, &mut out);
+    // Recent as the phone reads it (docs/DEVICES.md, "Recent"): that photo, saved by this phone; one saved in the
+    // browser; one never edited.
+    let (web_key, plain_key) = ("1".repeat(40), "2".repeat(40));
+    for (k, name) in [(&web_key, "DSC_0002.NEF"), (&plain_key, "DSC_0003.NEF")] {
+        let path = tmp.join("photos/2026").join(name);
+        std::fs::write(&path, b"raw").unwrap();
+        let rec = crate::AssetRecord {
+            path,
+            file_name: name.into(),
+        };
+        s.app.store.put("assets", k, &rec).await.unwrap();
+    }
+    let (status, saved) = s
+        .call(
+            "PUT",
+            &format!("/api/assets/{web_key}/edit"),
+            Some(json!({ "edit": edit, "base": "original" })),
+            false,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let recent: Vec<crate::RecentItem> = [
+        (&key, "DSC_0001.NEF"),
+        (&web_key, "DSC_0002.NEF"),
+        (&plain_key, "DSC_0003.NEF"),
+    ]
+    .into_iter()
+    .map(|(k, n)| crate::RecentItem {
+        asset_key: k.clone(),
+        file_name: n.into(),
+        opened_at: tonality_xmp::utc_now(),
+    })
+    .collect();
+    s.app
+        .store
+        .update(
+            "desk",
+            &crate::person::id(),
+            |found: Option<crate::Desk>| crate::Desk {
+                recent: recent.clone(),
+                ..found.unwrap_or_default()
+            },
+        )
+        .await
+        .unwrap();
+    let (_, mut recent) = s
+        .call("GET", "/api/device/library/recent", None, true)
+        .await;
+    for e in recent.as_array_mut().unwrap() {
+        e["openedAt"] = json!("<varies>");
+        if let Some(l) = e.get_mut("lastEdit") {
+            l["at"] = json!("<varies>");
+        }
+    }
+    example("device-recent", &recent, &tmp, &mut out);
     let (_, folders) = s
         .call("GET", "/api/device/library/folders", None, true)
         .await;

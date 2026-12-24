@@ -175,7 +175,9 @@ Immich's storage template, and is the same on every device. `sc:Edit` stays the 
 head, so anything that reads only `sc:Edit` is unaffected.
 
 - **Nodes.** Each node has an `id` (12 hex digits), a `parent`, an `etag` (of its full edit), `created`, a `kind`
-  (`original`, `imported`, `save` or `auto`), an optional `label`, `user` and `session`, a `delta`, and on a merge
+  (`original`, `imported`, `save` or `auto`), an optional `label`, `user` and `session`, an optional `by` (where the
+  save came from: `device:<id>` for a paired device's, `web` for the browser's; metadata only, which Recent reads,
+  docs/DEVICES.md), a `delta`, and on a merge
   `merged`, the other side it put together (read only for ancestry). The root
   (`id = original`) holds the complete default parameters it was created with. Every other node holds only the
   fields that differ from its parent: objects recurse, and arrays and scalars are replaced whole. XMP has no null, so
