@@ -244,8 +244,13 @@ switch for it now (Vary, off by default until the owner has compared both), and 
   them here): the two frames of a seam are less far apart along it than with method 4 on all six, under half on three;
   6 to 21 s each. The same captures with their sensels multiplied and clipped, as if each direction had had its own
   exposure: the picture looks as the one of one exposure does, by this method and by this server's own solve.
-- **Not checked:** (1) No capture has directions of truly different exposures yet: that the raw follows seconds × ISO is
-  assumed, and the fits take up what it doesn't. (2) Nothing through the worker's job or in a browser. (3) This
+- **The gain a frame's DNG states is counted** (branch `panorama-stated-gain`, 2026-12-24, on `panorama-finished`; the
+  phone's `vary-stated-gain`, its P-64; both land with method 5, whose name stays): a frame's light is seconds × ISO over
+  2 to its `BaselineExposure`. An iPhone gives a frame's sensor a part of its ISO and leaves the rest to that number,
+  another part from one exposure to the next. On the owner's two brackets, the first real frames given each its own
+  exposure, merged as panoramas on the NVIDIA card: the steps the fits find are the same with and without (the raw's own),
+  and the picture is 0.07 and 0.09 stops from its first frame where it was 0.59.
+- **Not checked:** (1) No panorama has directions of truly different exposures yet. (2) Nothing through the worker's job or in a browser. (3) This
   server's own solve (`pano`) knows nothing of the exposures or of what a frame lost: it was looked at on one such
   made-up capture, small, and no more.
 - **For the phone:** PEER S-58. Nothing to change there beyond its own branch.

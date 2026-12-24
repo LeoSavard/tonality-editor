@@ -589,15 +589,17 @@ pub fn develop(
     }
     let read =
         |name: &str| mosaic::Mosaic::read(&folder.join(name)).map_err(|e| format!("{name}: {e}"));
-    // The light each frame's exposure gave it, against the first's, where the record says every one's: each is
-    // developed as its own exposure made it. Else the DNG's own gain (`BaselineExposure`), which is what the camera
-    // would brighten the frame by for a normal picture, and no measure of the light.
-    let lights: Vec<f64> = pano
+    // The light each frame recorded, against the first's, where the record says every one's exposure: each is
+    // developed as its own exposure made it. That is its seconds × ISO over the gain its DNG states
+    // (`BaselineExposure`): an iPhone's sensor gives a frame a part of its ISO and leaves the rest to that, another
+    // part from one exposure to the next. Where the record says no exposure, that gain alone.
+    let asked: Vec<f64> = pano
         .frames
         .iter()
         .map(|f| f.exposure_seconds.unwrap_or(0.0) * f.iso.unwrap_or(0.0))
         .collect();
-    let said = lights.iter().all(|l| *l > 0.0 && l.is_finite());
+    let said = asked.iter().all(|l| *l > 0.0 && l.is_finite());
+    let mut first_light: Option<f64> = None;
     let mut reference: Option<f32> = None;
     let mut frames: Vec<Frame> = Vec::with_capacity(count);
     let (mut bursts, mut burst_frames, mut light) = (0usize, 0usize, 0.0f64);
@@ -631,6 +633,14 @@ pub fn develop(
                 Pictures::Given(_) => None,
             }
         };
+        // Pictures developed elsewhere come without what their files state: it is read here, where there are files.
+        let stated = match &dng {
+            Some(dng) => dng.baseline_exposure,
+            None if said => read(&f.file).map_or(0.0, |dng| dng.baseline_exposure),
+            None => 0.0,
+        };
+        let recorded = asked[k] / steady::exp2(stated as f64);
+        let share = recorded / *first_light.get_or_insert(recorded);
         let picture = match (pictures, &dng) {
             (Pictures::Developed(develop), Some(dng)) => {
                 let first = *reference.get_or_insert(dng.baseline_exposure);
@@ -641,7 +651,7 @@ pub fn develop(
                 };
                 let picture = mosaic::develop(dng, scale, develop);
                 if said {
-                    picture.map(|p| p.whitened((lights[k] / lights[0]) as f32))
+                    picture.map(|p| p.whitened(share as f32))
                 } else {
                     picture
                 }
@@ -658,7 +668,7 @@ pub fn develop(
             .unwrap_or_else(|| Intrinsics::from_field_of_view(70.0, picture.width, picture.height));
         let mut frame = Frame::new(&f.file, &pano.lens, picture, Rotation(f.rotation.m), camera);
         if said {
-            frame.exposure = steady::ln(lights[k] / lights[0]);
+            frame.exposure = steady::ln(share);
         }
         frames.push(frame);
     }
@@ -1282,6 +1292,48 @@ mod tests {
             "{exposures:?}"
         );
         assert_eq!(read(serde_json::Value::Null), (vec![0.0, 0.0], false));
+        // Their files leave three stops of that to a gain, and one and two thirds: their sensors recorded as much less.
+        let files: Vec<String> = ["001-main.dng", "002-main.dng"].map(String::from).into();
+        for (file, thirds) in files.iter().zip([9, 5]) {
+            std::fs::write(tmp.path().join(file), mosaic(thirds)).unwrap();
+        }
+        let (exposures, _) = read(0.02.into());
+        let want = (2.0 + 3.0 - 5.0 / 3.0) * std::f64::consts::LN_2;
+        assert!(
+            exposures[0] == 0.0 && (exposures[1] - want).abs() < 1e-6,
+            "{exposures:?}"
+        );
+    }
+
+    /// A mosaic of four sensels as the phone writes one, stating a BaselineExposure of so many thirds of a stop.
+    fn mosaic(thirds: u32) -> Vec<u8> {
+        let (colours, own, rational, sensels) = (8u32, 38u32, 116u32, 124u32);
+        let mut file = b"II\x2a\0".to_vec();
+        file.extend(colours.to_le_bytes());
+        let mut directory = |tags: &[(u16, u16, u32)]| {
+            file.extend((tags.len() as u16).to_le_bytes());
+            for (tag, kind, value) in tags {
+                file.extend(tag.to_le_bytes());
+                file.extend(kind.to_le_bytes());
+                file.extend(1u32.to_le_bytes());
+                file.extend(value.to_le_bytes());
+            }
+            file.extend(0u32.to_le_bytes());
+        };
+        directory(&[(330, 4, own), (50730, 10, rational)]);
+        directory(&[
+            (256, 4, 2),
+            (257, 4, 2),
+            (258, 3, 16),
+            (259, 3, 1),
+            (262, 3, 32803),
+            (273, 4, sensels),
+        ]);
+        for word in [thirds, 3] {
+            file.extend(word.to_le_bytes());
+        }
+        file.extend([0u8; 8]);
+        file
     }
 
     /// The date a merged picture's file carries is the phone's own clock's, told from the folder's name.
