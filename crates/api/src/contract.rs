@@ -690,6 +690,56 @@ async fn a_panoramas_ways_are_their_example() {
     assert!(out.is_empty(), "{}", out.join("\n"));
 }
 
+/// A `merge.json`: what the first case of `contract/phone/panorama-merge.json` decided.
+fn decided() -> Vec<u8> {
+    let text = std::fs::read(contract_dir().join("phone/panorama-merge.json")).unwrap();
+    let c: Value = serde_json::from_slice(&text).unwrap();
+    json!({ "version": 1, "method": c["method"], "notes": [], "solution": c["cases"][0]["solution"] })
+        .to_string()
+        .into_bytes()
+}
+
+/// A package the phone merged, sent as its own picture with what it decided and its record: filed as it is, the
+/// frames a merge here would need named as not sent.
+#[tokio::test]
+async fn a_finished_panorama_is_its_example() {
+    use crate::panoramas::tests::{Does, offered, worker};
+    let does = Arc::new(std::sync::Mutex::new(Does::Fails));
+    let offers = Arc::new(std::sync::Mutex::new(offered()));
+    let s = server_with(Some(worker(does, offers).await)).await;
+    let tmp = s.tmp.path().to_path_buf();
+    let pano = "pano-20261220-171717";
+    s.send_names(pano, "arrival", |_| {
+        vec![
+            format!("merged_{pano}.dng"),
+            tonality_merge::stitch::DECIDED_NAME.into(),
+            tonality_merge::package::FILE.into(),
+        ]
+    })
+    .await;
+    let mut got = Value::Null;
+    for _ in 0..400 {
+        let (status, v) = s
+            .call(
+                "GET",
+                &format!("/api/device/library/panoramas/{pano}"),
+                None,
+                true,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{v}");
+        got = v;
+        if got["state"] == "merged" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert_eq!(got["state"], "merged", "{got}");
+    let mut out = vec![];
+    example("panorama-finished", &got, &tmp, &mut out);
+    assert!(out.is_empty(), "{}", out.join("\n"));
+}
+
 impl Server {
     /// The phone's package (`contract/phone/panorama.json`, every file it names made up beside it) sent through the
     /// device's Send footage routes to be merged later: the plan's answer, and the package as library mode gives it.
@@ -711,15 +761,26 @@ impl Server {
 
     /// That package sent whole as `pano`, to be merged on `arrival` or `later`: the plan's answer.
     async fn send_package(&self, pano: &str, merge: &str) -> Value {
+        self.send_names(pano, merge, |p| p.files()).await
+    }
+
+    /// The files `names` of that package, `merge.json` as the phone's contract has it, the others made up.
+    async fn send_names(
+        &self,
+        pano: &str,
+        merge: &str,
+        names: impl Fn(&tonality_merge::package::Package) -> Vec<String>,
+    ) -> Value {
         let record = std::fs::read(contract_dir().join("phone/panorama.json")).unwrap();
         let package =
             tonality_merge::package::Package::parse(std::str::from_utf8(&record).unwrap()).unwrap();
-        let files: Vec<(String, Vec<u8>)> = package
-            .files()
+        let files: Vec<(String, Vec<u8>)> = names(&package)
             .into_iter()
             .map(|f| {
                 let bytes = if f == tonality_merge::package::FILE {
                     record.clone()
+                } else if f == tonality_merge::stitch::DECIDED_NAME {
+                    decided()
                 } else {
                     f.as_bytes().to_vec()
                 };

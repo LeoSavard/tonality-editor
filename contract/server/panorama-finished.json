@@ -1,0 +1,50 @@
+{
+  "day": "2026-12-20",
+  "files": [
+    {
+      "name": "merge.json",
+      "size": 8307
+    },
+    {
+      "name": "merged_pano-20261220-171717.dng",
+      "size": 31
+    },
+    {
+      "name": "panorama.json",
+      "size": 3867
+    }
+  ],
+  "finished": true,
+  "id": "pano-20261220-171717",
+  "made": {
+    "height": 450,
+    "method": "Tonalité stitch 5",
+    "width": 594
+  },
+  "merge": "arrival",
+  "missing": [],
+  "owner": "<varies>",
+  "progress": 1.0,
+  "result": {
+    "key": "2b0a0afa76044142e6148ed4938d32db5fe6c0e9",
+    "path": "2026/2026-12-20/merged_pano-20261220-171717.dng"
+  },
+  "state": "merged",
+  "unsent": [
+    "motion.csv",
+    "001-main.dng",
+    "002-main.dng"
+  ],
+  "ways": [
+    {
+      "height": 450,
+      "result": {
+        "key": "2b0a0afa76044142e6148ed4938d32db5fe6c0e9",
+        "path": "2026/2026-12-20/merged_pano-20261220-171717.dng"
+      },
+      "state": "merged",
+      "way": "phone",
+      "width": 594
+    }
+  ]
+}

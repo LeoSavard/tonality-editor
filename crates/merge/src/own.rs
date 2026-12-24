@@ -680,7 +680,8 @@ pub fn package(
         let mut directions = 0;
         for (i, f) in package.frames.iter().enumerate() {
             let kept = f.kept();
-            if kept.is_empty() {
+            // Kept on the phone and not sent: the direction's own DNG, which the phone merged from them, stands.
+            if kept.is_empty() || !kept.iter().all(|k| folder.join(k).is_file()) {
                 continue;
             }
             let mut mosaics: Vec<tonality_raw::Mosaic> = kept

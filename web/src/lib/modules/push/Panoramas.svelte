@@ -106,6 +106,7 @@ where the flat picture is wide, each said with the memory it needs before it is 
 		if (p.state === 'receiving') return `Arriving: ${p.missing.length} of its files still to come.`;
 		// A direction's frame is `001-main.dng`; its burst's kept frames, `001-main-b01.dng`, are not counted.
 		const frames = p.files.filter((f) => /^\d+-[^-]+\.dng$/i.test(f.name)).length;
+		if (!frames && p.finished) return `Merged on your phone · ${p.day}`;
 		return `${frames ? `${frames} ${frames === 1 ? 'frame' : 'frames'}` : `${p.files.length} files`} · ${p.day}`;
 	}
 </script>
@@ -114,7 +115,7 @@ where the flat picture is wide, each said with the memory it needs before it is 
 	<section class="mt-8" aria-label="Panoramas here" data-testid="panoramas">
 		<h2 class="text-base">Panoramas here</h2>
 		<p class="mt-1 max-w-prose text-sm text-fg-2">
-			Each panorama is merged first into the picture your phone makes of it. Once that is filed, you can ask for more from the same frames; each is a photo of its own beside the first.
+			A panorama is first the picture your phone made of it, or would make. Once that is filed, you can ask for more from the same frames; each is a photo of its own beside the first.
 		</p>
 		{#if error}<p class="mt-2 text-sm text-danger" role="alert">{error}</p>{/if}
 		<ul class="mt-3 space-y-3">
@@ -152,6 +153,9 @@ where the flat picture is wide, each said with the memory it needs before it is 
 							</li>
 						{/each}
 					</ul>
+					{#if p.unsent?.length && p.state === 'merged'}
+						<p class="mt-2 text-xs text-fg-2">Its frames are still on your phone. Send them from there to have this server draw it larger or merge it its own way.</p>
+					{/if}
 				</li>
 			{/each}
 		</ul>

@@ -34,6 +34,8 @@ machine without a GPU encoder catches the contract's machine-dependent values (b
 2026-12-22).
 
 **Landed since 2026-12-21** (newest first; PEER.md has the details the phone needs):
+- **The phone's own panorama taken in place of its frames** (branch `panorama-finished`, stacked on
+  `panorama-each-exposure`, not merged; PEER S-59; "A panorama sent finished", below).
 - **The phone's method takes frames each exposed on its own, here too** (branch `panorama-each-exposure`, stacked on
   `panorama-even-light`, not merged; PEER S-58; "Frames each exposed on its own", below): `Tonalité stitch 5`, for the
   phone's new switch Vary. To land with the phone's branch of the same name.
@@ -202,6 +204,23 @@ phone's side is its branch of the same name (tonalite-ios, docs/PANORAMA.md, "Th
   offers more ("A choice after the first render", next).
 - **Waiting on the owner:** whether the software renderer's ingest of clipped highlights is looked at (the research
   section, "What is not known", 3).
+
+## A panorama sent finished (2026-12-24), branch `panorama-finished`
+
+The owner: "Sending the panorama to the server is much much slower than processing it on the phone", and "I would send
+the finished panorama and its seam map instead of the original files." A package with its bursts' kept frames weighed
+6 GB and more; without them 0.5 to 1 GB; the merged picture weighs 0.2 to 0.5 GB.
+
+- **What is taken:** `merged_<package>.dng`, `merge.json`, `panorama.json` (docs/DEVICES.md, "Panoramas"). The picture
+  is the first merge: `run` files it as it files one of the worker's (`package::finished`), and it stays with the package.
+- **What it leaves out:** the frames, named in `unsent`. The further ways need them (`Record::held`), and are offered
+  once they are sent. A burst's kept frames are needed by nothing (`Package::needed`): `own` merges a burst again only
+  where all of them are here.
+- **Checked:** `panoramas::tests` (filed with a worker that would fail every merge; the frames sent after; waiting when
+  asked to; a burst's kept frames not waited for) and the example `contract/server/panorama-finished.json`.
+- **Not run:** a real phone's send, the page in a browser. The whole of `dev/ci-checks` passes.
+- **For the phone:** its branch `panorama-send-finished` (P-62), which looks at `capabilities.panoramas.finished` and
+  sends every file as before to a server without it. Either side can land first.
 
 ## Frames each exposed on its own (2026-12-24), branch `panorama-each-exposure`
 
