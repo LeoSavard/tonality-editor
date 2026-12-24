@@ -1147,13 +1147,22 @@ reference"; UI.md, "The timeline page agrees with the phone's"). It never scroll
   is a film of its own, so a piece's level is heard only while it plays) (on an iPhone, where a film's own `volume` can't be set, the
   only way its level is heard), into one mix. A film it can't take (no Web Audio, or a film from another site) is
   heard as before, unmeasured.
-- **The level meter**, beside the picture on the side away from the hand the controls are for (Settings,
-  Handedness): the mix's left and right as it plays, in dBFS from −60 to 0 (`cut/LevelMeter.svelte`, `cut/meter.ts`),
+- **The level meter**, beside the timeline (since 2026-12-23, the owner: "left of the timeline, not the video
+  player"; beside the picture before), on the side away from the hand the controls are for (Settings, Handedness): the mix's left and right as it plays, in dBFS from −60 to 0 (`cut/LevelMeter.svelte`, `cut/meter.ts`),
   each bar's peak held 1.5 s then falling at 20 dB a second, the bar in the warning colour over −6, a mark lit where
   the sound reached full scale (until tapped), and the higher held peak in figures. Dimmed, with a word on why, where it
   can't read the whole sound.
-- **The transport:** Undo, Redo, the time ("0:06.50 / 0:26.37"), Play, History and Export (its progress in its place
-  while it runs).
+- **The transport:** Undo, Redo, the time ("0:06.50 / 0:26.37"), Play, Full screen, History and Export (its progress
+  in its place while it runs).
+- **The picture as large as the page allows** (the owner, 2026-12-23: "always favour the biggest player possible"):
+  its row grows up to the picture's own height at its width before the timeline takes more than its minimum (10 rem
+  upright, 9 rem on a phone on its side, 13 rem on a computer); where the width holds the picture back, as on an upright
+  phone, the timeline takes the rest. CSS grid gives the bounded row its limit before the `1fr` one any more.
+- **Full screen** (Full screen, or F; F or Escape leaves): the picture's area covers the screen, with the browser's own
+  full screen where it has one for a page (a computer, an iPad, Android) and the window alone on an iPhone (the Home
+  Screen web app's whole screen). Over it, Play or Pause, the time, the playhead as a slider and a way back; they stay
+  while paused and hide 2.5 s after the last move while playing (a move that doesn't move, as a browser repeats under a
+  still pointer, doesn't count). Smoke `video-layout-smoke.mjs`, at three sizes.
 - **One status line:** where the timeline stands ("0:26.37 · 3840 × 2160 · 60 fps"), Saving…, an export's stage and
   share, another device's change merged ("Also changed on another device: those changes were added to this one.") or
   kept apart ("Changed on another device too: choose what to keep", opening History, which says what clashed).
