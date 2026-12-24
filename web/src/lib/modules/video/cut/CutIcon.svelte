@@ -3,11 +3,12 @@ Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality
 The timeline page's icons, as the phone's page shows them (its SF Symbols, drawn here in the kit's way: 16 × 16, a 1.5
 stroke, round caps), for those the kit's Icon hasn't: play, pause, the gear, ⋯, +, Edit clip's film with its sliders,
 Transform's crop and turn, the scissors, the sound separated and brought back, the bin, the speed's gauge, the fades'
-arrows, Text's "Aa", and where media comes from. -->
+arrows, Text's "Aa", where media comes from, and full screen and back. -->
 <script lang="ts">
 	export type CutIconName =
 		| 'play' | 'pause' | 'gear' | 'ellipsis' | 'plus' | 'film' | 'film-edit' | 'crop-rotate' | 'scissors' | 'sound-apart' | 'sound-back'
-		| 'bin' | 'gauge' | 'fade-in' | 'fade-out' | 'text' | 'server' | 'takes' | 'folder' | 'picture' | 'chevron-back';
+		| 'bin' | 'gauge' | 'fade-in' | 'fade-out' | 'text' | 'server' | 'takes' | 'folder' | 'picture' | 'chevron-back'
+		| 'fullscreen' | 'fullscreen-exit';
 	let { name, class: extra = 'size-[18px] pointer-fine:size-4' }: { name: CutIconName; class?: string } = $props();
 </script>
 
@@ -33,5 +34,7 @@ arrows, Text's "Aa", and where media comes from. -->
 	{:else if name === 'folder'}<path d="M1.75 4V12.5a1 1 0 0 0 1 1h10.5a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1H8L6.5 3H2.75a1 1 0 0 0-1 1Z" />
 	{:else if name === 'picture'}<rect x="1.75" y="2.75" width="12.5" height="10.5" rx="1.5" /><path d="m1.75 11.5 4-4 3 3 2-2 3.5 3.5" /><circle cx="11" cy="5.75" r="1.25" />
 	{:else if name === 'chevron-back'}<path d="M10 2.5 4.5 8l5.5 5.5" stroke-width="2" />
+	{:else if name === 'fullscreen'}<path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" />
+	{:else if name === 'fullscreen-exit'}<path d="M6 2v4H2M14 6h-4V2M10 14v-4h4M2 10h4v4" />
 	{/if}
 </svg>

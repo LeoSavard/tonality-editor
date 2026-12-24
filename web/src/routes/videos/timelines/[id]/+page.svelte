@@ -136,10 +136,84 @@ slider under its speed and fades. The page's state and what it does with the tra
 	const aspect = $derived(t ? t.width / Math.max(t.height, 1) : 16 / 9);
 	const pictureWidth = $derived(Math.max(0, Math.min(areaWidth, areaHeight * aspect)));
 
+	// ---------- full screen (the owner, 2026-12-23: "a way to watch full screen and have play controls in that mode")
+	// The picture's area covers the screen, and the browser's own full screen is asked for where it has one (a computer,
+	// an iPad, Android). An iPhone has none for a page: there the area alone covers it, the Home Screen web app's
+	// whole screen. Its controls show while paused, and hide two and a half seconds after the last touch while playing.
+	let stage = $state<HTMLElement | null>(null);
+	let full = $state(false);
+	let chrome = $state(true);
+	let hideAfter: ReturnType<typeof setTimeout> | undefined;
+	let lastMove = { x: NaN, y: NaN };
+
+	/** A pointer that moved wakes the controls; one that didn't (a browser repeats a move where the page changes under a
+	 *  resting pointer, as the time does each frame) doesn't, or they would never hide under a still mouse. */
+	function moved(e: PointerEvent) {
+		if (!full || (Math.abs(e.clientX - lastMove.x) < 2 && Math.abs(e.clientY - lastMove.y) < 2)) return;
+		lastMove = { x: e.clientX, y: e.clientY };
+		wake();
+	}
+
+	function wake() {
+		chrome = true;
+		clearTimeout(hideAfter);
+		hideAfter = setTimeout(() => {
+			if (editor.playing) chrome = false;
+		}, 2500);
+	}
+
+	async function enterFull() {
+		full = true;
+		wake();
+		try {
+			await stage?.requestFullscreen?.({ navigationUI: 'hide' });
+		} catch {
+			// Refused or not offered: the area covers the page as it is.
+		}
+	}
+
+	function leaveFull() {
+		full = false;
+		chrome = true;
+		clearTimeout(hideAfter);
+		if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+	}
+
+	$effect(() => {
+		// Paused: the controls stay. Playing: they go after a moment, unless touched.
+		if (!editor.playing) {
+			chrome = true;
+			clearTimeout(hideAfter);
+		} else if (full) wake();
+	});
+
+	$effect(() => {
+		// The browser's full screen left by its own means (Escape, a gesture): this page leaves it too.
+		const left = () => {
+			if (!document.fullscreenElement && full) leaveFull();
+		};
+		document.addEventListener('fullscreenchange', left);
+		return () => document.removeEventListener('fullscreenchange', left);
+	});
+
 	// ---------- the keyboard (a desktop's): the phone's gestures, mapped
 	function keys(e: KeyboardEvent) {
 		if (e.defaultPrevented || sheet || titleIndex !== null || !t) return;
 		const target = e.target as HTMLElement | null;
+		// Full screen's keys first: Escape leaves it whatever has the focus (its playhead's slider, say), and F works
+		// anywhere but where words are typed.
+		const typing = !!target?.closest('textarea, select, [contenteditable], input:not([type="range"]):not([type="checkbox"]):not([type="radio"])');
+		if (full && e.key === 'Escape') {
+			e.preventDefault();
+			leaveFull();
+			return;
+		}
+		if (!typing && !e.metaKey && !e.ctrlKey && !e.altKey && (e.key === 'f' || e.key === 'F')) {
+			e.preventDefault();
+			if (full) leaveFull();
+			else void enterFull();
+			return;
+		}
 		if (target?.closest('input, textarea, select, [contenteditable], [role="menu"], [role="slider"], [role="dialog"]')) return;
 		const mod = e.metaKey || e.ctrlKey;
 		if (mod && e.key.toLowerCase() === 'z') {
@@ -237,46 +311,81 @@ slider under its speed and fades. The page's state and what it does with the tra
 	</header>
 
 	{#if t}
-		<!-- The rows' width on a desktop: the picture's, or 40rem where it is narrower. -->
+		<!-- The rows' width on a desktop: the picture's, or 40rem where it is narrower. The picture's row grows up to the
+		     picture's own height at its width (`--picture`) before the timeline's takes any more than its minimum
+		     (`--tracks`): a grid grows its bounded rows to their limits first and gives what is left to the `1fr` one,
+		     so the picture is always as large as the page allows (the owner, 2026-12-23), and where the width holds it
+		     back (an upright phone), the timeline gets the rest. -->
 		<div
-			class="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)_auto_auto_var(--tracks)] gap-x-4 gap-y-2 px-4 pb-[max(0.5rem,env(safe-area-inset-bottom))] [--tracks:clamp(10rem,30dvh,16rem)] [grid-template-areas:'viewer'_'transport'_'controls'_'tracks'] landscape:max-lg:grid-cols-[minmax(0,1fr)_minmax(17rem,22rem)] landscape:max-lg:grid-rows-[minmax(0,1fr)_auto_var(--tracks)] landscape:max-lg:[--tracks:38dvh] landscape:max-lg:[grid-template-areas:'viewer_controls'_'transport_controls'_'tracks_tracks'] lg:[--tracks:clamp(13rem,36dvh,30rem)]"
-			style="--rows: max({Math.round(pictureWidth)}px, 40rem)"
+			class="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,var(--picture))_auto_auto_minmax(var(--tracks),1fr)] gap-x-4 gap-y-2 px-4 pb-[max(0.5rem,env(safe-area-inset-bottom))] [--tracks:10rem] [grid-template-areas:'viewer'_'transport'_'controls'_'tracks'] landscape:max-lg:grid-cols-[minmax(0,1fr)_minmax(17rem,22rem)] landscape:max-lg:grid-rows-[minmax(0,var(--picture))_auto_minmax(var(--tracks),1fr)] landscape:max-lg:[--tracks:9rem] landscape:max-lg:[grid-template-areas:'viewer_controls'_'transport_controls'_'tracks_tracks'] lg:[--tracks:13rem]"
+			style="--rows: max({Math.round(pictureWidth)}px, 40rem); --picture: {Math.ceil(areaWidth / aspect)}px"
 		>
-			<!-- The picture, in the timeline's own shape, as large as its area leaves it. -->
-			<div class="flex min-h-0 min-w-0 gap-2 [grid-area:viewer] {leftHanded ? 'flex-row-reverse' : ''}">
-				<!-- The level meter, on the side away from the controls' hand. -->
-				<div class="flex min-h-0 py-1" data-meter-side={leftHanded ? 'right' : 'left'}><LevelMeter {player} playing={editor.playing} /></div>
-				<div class="relative grid min-h-0 min-w-0 flex-1 place-items-center" bind:clientWidth={areaWidth} bind:clientHeight={areaHeight}>
+			<!-- The picture, in the timeline's own shape, as large as its area leaves it; in full screen, the whole screen,
+			     with its controls over it. -->
+			<div class="min-h-0 min-w-0 [grid-area:viewer]">
+				<div
+					bind:this={stage}
+					role="group"
+					aria-label="The timeline's picture"
+					class="grid place-items-center {full ? 'fixed inset-0 z-50 bg-black pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]' : 'relative size-full'}"
+					bind:clientWidth={areaWidth}
+					bind:clientHeight={areaHeight}
+					onpointermove={moved}
+					onpointerdown={() => full && wake()}
+					data-testid="video.stage"
+					data-full={full ? 'true' : undefined}
+				>
 					<div class="relative" style="width: {pictureWidth}px; height: {pictureWidth / aspect}px">
 						<Viewer
-							timeline={t}
-							at={editor.at}
-							playing={editor.playing}
-							clips={editor.clips}
-							edits={editor.edits}
-							previews={editor.previews}
-							selection={editor.selection}
-							transforming={editor.transformed}
-							edge={editor.edge}
-							ontime={(s) => editor.played(s)}
-							onended={() => editor.ended()}
-							onplayer={(p) => (player = p)}
-							ontoggle={() => editor.toggle()}
-							ontransform={(s, tr, done) => editor.transform(s, tr, done)}
-							{films}
-							onlaid={(keys, streaming) => {
-								laid = keys;
-								store?.hold(streaming);
-							}}
-							onown={(key, always) => {
-								// What the device holds of it is the encode this browser can't show: let go.
-								for (const k of editor.ownPreview(key, always)) {
-									delete films[k];
-									store?.renew(k);
-								}
-							}}
-						/>
+								timeline={t}
+								at={editor.at}
+								playing={editor.playing}
+								clips={editor.clips}
+								edits={editor.edits}
+								previews={editor.previews}
+								selection={editor.selection}
+								transforming={editor.transformed}
+								edge={editor.edge}
+								ontime={(s) => editor.played(s)}
+								onended={() => editor.ended()}
+								onplayer={(p) => (player = p)}
+								ontoggle={() => editor.toggle()}
+								ontransform={(s, tr, done) => editor.transform(s, tr, done)}
+								{films}
+								onlaid={(keys, streaming) => {
+									laid = keys;
+									store?.hold(streaming);
+								}}
+								onown={(key, always) => {
+									// What the device holds of it is the encode this browser can't show: let go.
+									for (const k of editor.ownPreview(key, always)) {
+										delete films[k];
+										store?.renew(k);
+									}
+								}}
+							/>
 					</div>
+					{#if full}
+						<!-- Full screen's controls: Play or Pause, where the playhead is, and back. -->
+						<div
+							class="absolute inset-x-0 bottom-0 flex items-center gap-3 bg-gradient-to-t from-black/80 to-transparent px-4 pt-10 pb-[max(1rem,env(safe-area-inset-bottom))] text-white transition-opacity duration-300 {chrome ? 'opacity-100' : 'pointer-events-none opacity-0'}"
+							data-testid="video.full-controls"
+						>
+							<button type="button" class="grid min-h-control min-w-control place-items-center rounded-control bg-white/15 active:scale-[0.97]" aria-label={editor.playing ? 'Pause' : 'Play'} onclick={() => (editor.toggle(), wake())}><CutIcon name={editor.playing ? 'pause' : 'play'} /></button>
+							<span class="shrink-0 text-xs whitespace-nowrap tabular-nums">{time(editor.at)} / {time(editor.total)}</span>
+							<input
+								type="range"
+								class="min-w-0 flex-1 accent-white"
+								aria-label="Playhead"
+								min="0"
+								max={editor.total}
+								step="0.01"
+								value={editor.at}
+								oninput={(e) => (editor.scrub(+e.currentTarget.value), wake())}
+							/>
+							<button type="button" class="grid min-h-control min-w-control place-items-center rounded-control bg-white/15 active:scale-[0.97]" aria-label="Leave full screen" title="Leave full screen (F or Escape)" onclick={leaveFull}><CutIcon name="fullscreen-exit" /></button>
+						</div>
+					{/if}
 				</div>
 			</div>
 
@@ -293,6 +402,14 @@ slider under its speed and fades. The page's state and what it does with the tra
 					title={editor.playing ? 'Pause (space)' : 'Play (space)'}
 					disabled={editor.total <= 0}
 					onclick={() => editor.toggle()}><CutIcon name={editor.playing ? 'pause' : 'play'} /></button
+				>
+				<button
+					type="button"
+					class="grid min-h-control min-w-control place-items-center rounded-control text-fg hover:bg-raised active:scale-[0.97] disabled:opacity-40"
+					aria-label="Full screen"
+					title="Full screen (F)"
+					disabled={editor.total <= 0}
+					onclick={enterFull}><CutIcon name="fullscreen" /></button
 				>
 				<span class="min-w-0 flex-1"></span>
 				<IconButton icon="history" label="History" onclick={() => (sheet = 'history')} />
@@ -366,8 +483,11 @@ slider under its speed and fades. The page's state and what it does with the tra
 				{#if editor.waiting.length}<WaitingArea {editor} />{/if}
 			</div>
 
-			<!-- The timeline, the full width at the bottom. -->
-			<div class="min-h-0 min-w-0 [grid-area:tracks]">
+			<!-- The timeline, the full width at the bottom, its level meter beside it on the side away from the controls'
+			     hand (left for a right hand; the owner, 2026-12-23: "the audio meter left of the timeline"). -->
+			<div class="flex min-h-0 min-w-0 gap-2 [grid-area:tracks] {leftHanded ? 'flex-row-reverse' : ''}">
+				<div class="flex min-h-0 py-1" data-meter-side={leftHanded ? 'right' : 'left'}><LevelMeter {player} playing={editor.playing} /></div>
+				<div class="min-h-0 min-w-0 flex-1">
 				<Tracks
 					timeline={t}
 					at={editor.at}
@@ -389,6 +509,7 @@ slider under its speed and fades. The page's state and what it does with the tra
 					onescape={() => editor.letGo()}
 					ontoggle={() => editor.toggle()}
 				/>
+				</div>
 			</div>
 		</div>
 	{:else}

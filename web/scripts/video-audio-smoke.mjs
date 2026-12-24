@@ -2,7 +2,7 @@
 // Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // The timeline's sound on its page (module `video-editor`; the owner, 2026-12-21): the level meter and a piece's own
 // Level slider ("make the level per piece"). A timeline of one film with a tone on it. The meter sits beside the
-// picture on the side away from the controls' hand (Settings, Handedness), and moves with the setting. Played, its
+// timeline (since 2026-12-23; it sat beside the picture before) on the side away from the controls' hand (Settings, Handedness), and moves with the setting. Played, its
 // bars move with the tone (read from the page's mix: `cut/mixer.ts`), its left and right alike, and the film plays
 // to the end. The clip is cut in two at 1 s and the second half chosen: its Level slider shows; moved down by 20 dB
 // with the keys, the timeline keeps it on that half alone (`gain_db`), the clip's own edit untouched; played, the
@@ -84,21 +84,26 @@ try {
 		await play.and(page.locator(':not([disabled])')).waitFor({ timeout: 30000 });
 		await page.waitForFunction(() => [...document.querySelectorAll('video')].some((v) => v.readyState >= 2), null, { timeout: 60000 });
 	};
-	/** Where the meter is against the picture: 'left' or 'right' of it. */
+	/** Where the meter is against the timeline (the owner, 2026-12-23: "the audio meter left of the timeline"): 'left'
+	 *  or 'right' of it, in its row, and below the picture; anything else says where it is instead. */
 	const meterSide = () =>
 		page.evaluate(() => {
 			const m = document.querySelector('[role="group"][aria-label="Sound level"]')?.getBoundingClientRect();
+			const t = document.querySelector('[data-testid="video.timeline"]')?.getBoundingClientRect();
 			const v = document.querySelector('[data-viewer="picture"]')?.getBoundingClientRect();
-			return m && v ? (m.right <= v.left + 1 ? 'left' : m.left >= v.right - 1 ? 'right' : 'over') : 'none';
+			if (!m || !t || !v) return 'none';
+			if (m.top < v.bottom - 1) return 'beside the picture';
+			if (m.bottom < t.top + 1 || m.top > t.bottom - 1) return 'not in the timeline’s row';
+			return m.right <= t.left + 1 ? 'left' : m.left >= t.right - 1 ? 'right' : 'over';
 		});
 
 	// ---------- the meter's side: away from the controls' hand
 	check((await hand('left')).ok, 'the controls set for the left hand');
 	await open();
-	check((await meterSide()) === 'right', 'the meter sits right of the picture');
+	check((await meterSide()) === 'right', 'the meter sits right of the timeline, below the picture');
 	check((await hand('right')).ok, 'and for the right hand');
 	await open();
-	check((await meterSide()) === 'left', 'the meter sits left of the picture');
+	check((await meterSide()) === 'left', 'the meter sits left of the timeline, below the picture');
 	const box = await page.locator('[role="group"][aria-label="Sound level"]').boundingBox();
 	check(box && box.width <= 32, `and is narrow (${box?.width} px)`);
 
