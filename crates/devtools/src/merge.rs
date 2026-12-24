@@ -721,6 +721,8 @@ pub fn hdri(out: &std::path::Path, args: &[&str]) -> Result<()> {
             } else {
                 f32::MAX
             },
+            // Brackets merged a direction: each direction's light is its own merge's, and no colour is looked for.
+            colour: None,
         });
         println!(
             "  {}: merged around {} ({:.0} s)",

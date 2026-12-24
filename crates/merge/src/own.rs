@@ -208,6 +208,11 @@ pub fn stitch(
             up,
             light: frames.lights[k],
             ceiling: 0.6,
+            colour: Some(pano::Small::averaged(
+                p.width as usize,
+                p.height as usize,
+                |k| [p.data[k * 4], p.data[k * 4 + 1], p.data[k * 4 + 2]],
+            )),
         });
     }
     step("Solving", 0.0)?;
@@ -217,7 +222,13 @@ pub fn stitch(
     if let (Some(p), Some(px)) = (&mut priors, frames.focal_pixels) {
         p.focal = Some((px / half_diagonal, 0.02));
     }
-    let sol = pano::solve_primed(&inputs, optics, None, priors.as_ref())?;
+    let mut sol = pano::solve_primed(&inputs, optics, None, priors.as_ref())?;
+    // Frames of one exposure, as a phone's package is: one that differs was taken when the light had changed, and
+    // the reference is no more the right one than its neighbours. The picture is as bright as the middle one.
+    let lights = || frames.lights.iter().copied();
+    if lights().fold(f64::MIN, f64::max) <= 1.01 * lights().fold(f64::MAX, f64::min) {
+        sol.level();
+    }
     say(format!(
         "solved in {:.1} s: reference {} · focal {:.4} half-diagonals ({} said {:.4}){} · k1 {:+.4} · rms {:.3} px of the proxy",
         t0.elapsed().as_secs_f64(),
@@ -265,8 +276,14 @@ pub fn stitch(
     for (i, f) in files.iter().enumerate() {
         match sol.rotations[i] {
             Some(_) => say(format!(
-                "  {f}: gain {:+.2} EV{}{}",
+                "  {f}: gain {:+.2} EV{}{}{}",
                 sol.gains[i].log2(),
+                Some(sol.colours[i].map(f64::log2))
+                    .filter(|c| c.iter().any(|v| v.abs() >= 0.005))
+                    .map_or(String::new(), |c| format!(
+                        ", colour {:+.2}, {:+.2}, {:+.2}",
+                        c[0], c[1], c[2]
+                    )),
                 off(i).map_or(String::new(), |d| format!(
                     ", {d:.2}° from where the device said"
                 )),
@@ -492,9 +509,9 @@ pub fn stitch(
     let limit = sol
         .rotations
         .iter()
-        .zip(&sol.gains)
+        .zip(sol.gains.iter().zip(&sol.colours))
         .filter(|(r, _)| r.is_some())
-        .map(|(_, g)| *g)
+        .map(|(_, (g, c))| g * c[0].min(c[1]).min(c[2]))
         .fold(f64::MAX, f64::min);
     tonality_raw::dng_write::write_with(
         out,
@@ -508,7 +525,8 @@ pub fn stitch(
             color: &middle.color,
             orientation: 1,
             noise: None,
-            // A frame's white, in the reference's radiance, is its gain (more where vignetting was lifted).
+            // A frame's white, in the picture's radiance, is its gain and its colour's least (more where
+            // vignetting was lifted).
             linear_response_limit: Some(limit),
         },
         // Which solve made it, as a phone's package merged by the phone's method says its own.
