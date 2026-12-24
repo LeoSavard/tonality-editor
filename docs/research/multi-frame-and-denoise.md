@@ -249,7 +249,8 @@ differs). Two methods give two pictures. So the phone's is now here too, and is 
 (`align`, `matches`, `adjust`, `lens`, `photometric`, `seams`, `maxflow`, `render`, `picture`, `mosaic` and the
 top-level `merge`), in the phone's order and at its precision: `f32` where it has `Float`, sums added in the same
 sequence, the first of equals where it takes the first; what runs on every core is what gives the same answer in any
-order. `stitch::METHOD` ("Tonalité stitch 2"; 1 until 2026-12-24, "A frame taken when the light had changed" below)
+order. `stitch::METHOD` ("Tonalité stitch 3"; 1 until 2026-12-24, then 2, "A frame taken when the light had changed"
+below, and 3 the same day, "Frames made to meet along the seams")
 is the phone's `Merge.method`: the last of a merge's notes before the picture's size, so in the merged file's
 description. The solve of the section above stays, for any camera's frames
 (`pano`) and for a package by `pano-package --own`, and says `method: Tonalité pano 3` in what it makes. The
@@ -274,7 +275,8 @@ the phone's test writes the same contract either way. A 44-frame package takes a
 
 **A contract.** `contract/phone/panorama-merge.json`, made by the phone's tests, holds what its merge decides of two
 made-up panoramas (each frame's rotation, focal length, lens, stand, warp, gain, colour and tones, the fall-off,
-the plan, the seams, the headroom, and the picture at 48 places). Their pictures are drawn with additions, multiplications,
+the plan, the seams, the headroom, and the picture at 48 places; since method 3 each frame's warp is one line of
+the file, the case's `warps`, which `contract::Case::unpacked` puts back where a `merge.json` has it). Their pictures are drawn with additions, multiplications,
 divisions and square roots alone, which every machine rounds alike; `stitch::contract` draws them again to the bit,
 merges them, and is held to the file: on Linux the two agree on every number to the last digit. When the phone's
 method changes, its `Merge.method` and the file change and the test here fails until `stitch` follows.
@@ -313,6 +315,45 @@ average, 0.0004 at the farthest), as method 1 measured below; decided here, 16 9
 8 558, every gain within 0.01 stop of the phone's and the colours at most 0.50 stops for its 0.51 (9 s as decided,
 11 s deciding). The patch is gone and the picture is as bright as its frames (looked at on a 2 100-pixel view and
 at the place, at full size).
+
+**Frames made to meet along the seams (2026-12-24, `Tonalité stitch 3`).** What that capture still showed, on the
+phone's merge and here alike: along its seams, things twice and edges broken. Measured where the seams run, the two
+frames a seam passes between were 9.8 pixels apart at the middle place and 33 at one in ten: a phone turned at
+arm's length before things near and far, which a turn, a lens, a stand before one surface and a warp of 8 × 8
+points a frame do not hold. The phone's method changed again (its docs/PANORAMA.md, "Seams", step 5, and "Frames
+made to meet"; PEER P-59) and `stitch` with it: `stitch::meet` is its `Meet.swift`, line for line.
+
+- **Measured where it counts.** Once the seams are cut, at places about every 18 pixels along them (the middles of
+  the edges between two frames' cells), a patch of one frame is looked for in the other, both drawn through all the
+  merge knows of them at the frames' own size: a normalised cross-correlation (Lewis, "Fast normalized
+  cross-correlation", Vision Interface 1995; worked out directly), four times smaller over ±48 pixels, then at
+  full size to a part of a pixel. What tells too little (no texture, a poor or a second-best match) counts for
+  less by ramps, never by a threshold outright, so that two machines a last digit apart do not differ by a place;
+  an edge alone tells only across itself, and is asked only that.
+- **Asked of the warps.** Each of the two frames is asked half of what was found, on a grid of 29 × 29 points (which
+  holds the adjustment's 8 × 8 exactly): a membrane held a little to nothing, solved by conjugate gradients
+  (Hestenes and Stiefel, 1952), five times over with the places far off the fit counting less (Cauchy's weight).
+  Measured and fitted three times; no point moves more than 48 pixels. The idea, aligning for the seam and not for
+  the whole overlap, is Lin, Jiang, Cheong, Do and Lu's ("SEAGULL: seam-guided local alignment for
+  parallax-tolerant image stitching", ECCV 2016), on the warps of Zhang and Liu (CVPR 2014); written from the
+  papers.
+- **The seams stay.** Their cells are kept as cut and softened again for the frames as they are in the end
+  (`Seams::decided`), which is what drawing from a `merge.json` does: a merge drawn as decided is still the same
+  picture.
+- **What was decided.** `lens::Warp` is a square grid of any side, and a frame's `warp` in `merge.json` is
+  2 × n × n numbers (128, or 1 682 once moved at the seams; `fits`). The notes have one more line ("frames met at
+  the seams: …"). A package decided by method 2 is another method's: decided again here, and no `larger`.
+
+Held to the phone by the contract, written again by its tests: every number 0.0 apart, decided here and drawn as
+decided, both cases. On the capture, on the card: drawn here as the phone decided, the same size and 0.0095 % of
+the values differing (by 0.00006 of white on average, 0.0004 at the farthest), as before, in 9 s; decided here,
+16 926 × 8 560, "at 1165 places of 15871 they were 10.3 px apart (nine in ten under 33.7), then 0.7 (4.6); warped
+by up to 34.9 px" for the phone's 1 128 of 16 291, 9.8 (33.0), then 0.7 (4.3) and 38.9, in 12 s. The phone's
+engine on this machine's processor, four more of its captures (the phone's document has the table): 4.7 pixels to
+0.3, 1.5 to 0.6, 0.3 to 0.1, and one whose frames were not placed at all left alone; the step is about a second of
+each merge and holds no more memory. What it does not mend: where a seam crosses the edge of a thing in front of
+something far, the edge still steps, since no smooth move of a frame serves both; and this server's own solve
+(`pano`) has no such step.
 
 **What was decided goes with the package.** One method is not enough for one picture. The develop is the editor's
 ingest on each side's own graphics hardware, and the phone's and this server's results differ in 0.001 to 0.016 % of

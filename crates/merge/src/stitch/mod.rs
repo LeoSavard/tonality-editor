@@ -35,6 +35,7 @@ pub mod frame;
 pub mod lens;
 pub mod matches;
 mod maxflow;
+pub mod meet;
 pub mod mosaic;
 pub mod photometric;
 pub mod picture;
@@ -58,7 +59,10 @@ use std::path::Path;
 ///
 /// 2 (2026-12-24): the frames' gains are levelled on the middle one of them, not on the frame the others are
 /// placed from; each frame has a colour; the tone smoothing is of red, green and blue each (`photometric`).
-pub const METHOD: &str = "Tonalité stitch 2";
+///
+/// 3 (2026-12-24): once the seams are cut, the frames are made to meet along them (`meet`); a frame's warp is a
+/// grid as fine as whoever fitted it made it, 8 × 8 points or 29 × 29.
+pub const METHOD: &str = "Tonalité stitch 3";
 
 /// The exposure Tonalité's editor shows a camera's mosaic DNG at, whatever the file's own BaselineExposure: a
 /// merge of the camera's frames is written to open as bright as its middle frame does in the editor.
@@ -78,6 +82,8 @@ pub struct Options {
     pub cut_seams: bool,
     /// The frames, their lens and what the camera's own move left, fitted together.
     pub adjust: bool,
+    /// Once the seams are cut, the frames made to meet along them (`meet`).
+    pub meet: bool,
     /// The most pixels the picture may have: more, and it is written smaller.
     pub max_pixels: usize,
     /// The longest side the picture may have, 0 for any: the phone has no such limit; the editor here opens a
@@ -93,6 +99,7 @@ impl Default for Options {
             smooth_tones: true,
             cut_seams: true,
             adjust: true,
+            meet: true,
             max_pixels: 150_000_000,
             max_edge: 0,
             decide: false,
@@ -140,7 +147,8 @@ pub struct Placed {
     /// Where the camera stood, if it was found to have moved between frames.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stand: Option<Vec<f64>>,
-    /// The frame's warp: every node's displacement across, then every node's down.
+    /// The frame's warp: every point's displacement across, then every point's down, of a square grid (the
+    /// adjustment's 8 × 8 points, or the 29 × 29 of a frame moved to meet its neighbours, `meet`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub warp: Option<Vec<f32>>,
     /// The log of what its picture is divided by; what its red, green and blue are each divided by besides; and
@@ -365,16 +373,16 @@ fn fits(decided: &Decided, frames: &[Frame]) -> Result<(), String> {
     if s.method != METHOD {
         return Err(format!("decided by {}: this merge is {METHOD}", s.method));
     }
-    let (nodes, grid) = (
-        2 * lens::Warp::NODES * lens::Warp::NODES,
-        3 * photometric::NODES,
-    );
+    let grid = 3 * photometric::NODES;
+    // A warp: every point's displacement across, then every point's down, of a square grid.
+    let warped =
+        |v: &Vec<f32>| v.len().is_multiple_of(2) && lens::Warp::side_of(v.len() / 2).is_some();
     let whole = s.frames.len() == frames.len()
         && s.frames.iter().zip(frames).all(|(p, f)| {
             p.name == f.name
                 && p.rotation.len() == 9
                 && p.stand.as_ref().is_none_or(|v| v.len() == 3)
-                && p.warp.as_ref().is_none_or(|v| v.len() == nodes)
+                && p.warp.as_ref().is_none_or(warped)
                 && p.colour.as_ref().is_none_or(|v| v.len() == 3)
                 && p.tone.as_ref().is_none_or(|v| v.len() == grid)
         })
@@ -452,12 +460,14 @@ fn drawn_as(
                 centre: [c[0], c[1], c[2]],
                 surface,
             });
-        let n = lens::Warp::NODES * lens::Warp::NODES;
-        f.warp = p.warp.as_ref().map(|w| lens::Warp {
-            dx: w[..n].to_vec(),
-            dy: w[n..].to_vec(),
-            width: f.picture.width as f64,
-            height: f.picture.height as f64,
+        f.warp = p.warp.as_ref().and_then(|w| {
+            let n = w.len() / 2;
+            lens::Warp::new(
+                f.picture.width as f64,
+                f.picture.height as f64,
+                w[..n].to_vec(),
+                w[n..].to_vec(),
+            )
         });
     }
     let photometric = Photometric {
@@ -830,6 +840,7 @@ pub fn panorama(
         options.adjust.then(adjust::Options::default),
         Some(&motion),
         true,
+        options.meet.then(meet::Options::default),
         progress,
     )
 }
@@ -947,6 +958,7 @@ fn finish(
     adjust: Option<adjust::Options>,
     motion: Option<&[Rotation]>,
     level: bool,
+    meet: Option<meet::Options>,
     progress: &Progress,
 ) -> Result<Merged, String> {
     let step = |name: &str| -> Result<(), String> {
@@ -988,6 +1000,30 @@ fn finish(
             })
             .ok_or(STOPPED)?,
         );
+    }
+    // Where the seams run, the frames are made to meet (`meet`); the seams' cells stay, softened again for the
+    // frames as they now are, as whoever draws this merge from what it decided softens them.
+    let mut met = None;
+    if let (Some(options), Some(cut)) = (&meet, &seams) {
+        step("Closing seams")?;
+        let report = meet::run(&mut frames, &plan, cut, &photometric, options, &|share| {
+            progress("Closing seams", share)
+        })
+        .ok_or(STOPPED)?;
+        if report.measured > 0
+            && let Some(mut again) = Seams::decided(
+                &frames,
+                &plan,
+                &photometric,
+                cut.cell,
+                (cut.width, cut.height),
+                cut.labels.clone(),
+            )
+        {
+            again.notes = cut.notes.clone();
+            seams = Some(again);
+        }
+        met = Some(report);
     }
     step("Merging")?;
     let mut lines = notes;
@@ -1046,6 +1082,9 @@ fn finish(
     }
     if let Some(seams) = &seams {
         lines.push(seams.notes.clone());
+    }
+    if let Some(met) = &met {
+        lines.push(met.notes());
     }
     lines.push(format!("method: {METHOD}"));
     draw(
