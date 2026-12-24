@@ -123,7 +123,7 @@ stack above `full-size` (`own-straight-lines`, `denoise-zero-gain`, `straight-li
 one, with **flat (straight lines kept) as the default** of the server's own merge and the choice still offered ("I did
 choose flat as the default"); pull requests #58 and #60 fixed and merged after the Beelink passes, #59 reworked as a
 planner on top of `dev/ci-checks`. 2026-12-24 (S12): `panorama-light-change` (stitch 2, pano 3) lands, live on the
-server the same day the phone's branch of the same name merges, as their merge methods must match. The golden renders
+server the same day the phone's branch of the same name merges, as their merge methods must match; `panorama-seams-meet` (stitch 3) the same way, after it (S13). The golden renders
 were blessed on 2026-12-22.
 
 **From the phone:** S-10 was answered by P-11 (absent grade fields read as 0); the phone writes process version 14
