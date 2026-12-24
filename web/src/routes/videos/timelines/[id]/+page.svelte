@@ -371,7 +371,7 @@ slider under its speed and fades. The page's state and what it does with the tra
 							class="absolute inset-x-0 bottom-0 flex items-center gap-3 bg-gradient-to-t from-black/80 to-transparent px-4 pt-10 pb-[max(1rem,env(safe-area-inset-bottom))] text-white transition-opacity duration-300 {chrome ? 'opacity-100' : 'pointer-events-none opacity-0'}"
 							data-testid="video.full-controls"
 						>
-							<button type="button" class="grid min-h-control min-w-control place-items-center rounded-full bg-white/15 active:scale-[0.97]" aria-label={editor.playing ? 'Pause' : 'Play'} onclick={() => (editor.toggle(), wake())}><CutIcon name={editor.playing ? 'pause' : 'play'} /></button>
+							<button type="button" class="grid min-h-control min-w-control place-items-center rounded-control bg-white/15 active:scale-[0.97]" aria-label={editor.playing ? 'Pause' : 'Play'} onclick={() => (editor.toggle(), wake())}><CutIcon name={editor.playing ? 'pause' : 'play'} /></button>
 							<span class="shrink-0 text-xs whitespace-nowrap tabular-nums">{time(editor.at)} / {time(editor.total)}</span>
 							<input
 								type="range"
@@ -383,7 +383,7 @@ slider under its speed and fades. The page's state and what it does with the tra
 								value={editor.at}
 								oninput={(e) => (editor.scrub(+e.currentTarget.value), wake())}
 							/>
-							<button type="button" class="grid min-h-control min-w-control place-items-center rounded-full bg-white/15 active:scale-[0.97]" aria-label="Leave full screen" title="Leave full screen (F or Escape)" onclick={leaveFull}><CutIcon name="fullscreen-exit" /></button>
+							<button type="button" class="grid min-h-control min-w-control place-items-center rounded-control bg-white/15 active:scale-[0.97]" aria-label="Leave full screen" title="Leave full screen (F or Escape)" onclick={leaveFull}><CutIcon name="fullscreen-exit" /></button>
 						</div>
 					{/if}
 				</div>
