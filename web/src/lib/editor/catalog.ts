@@ -6,7 +6,7 @@
 // `$lib/tools/<id>/Panel.svelte`; `$lib/tools/registry.ts` pairs the two and filters by what the server offers.
 
 /** A tool of the editor: one section of controls. */
-export type ToolId = 'crop' | 'rendering' | 'light' | 'presence' | 'curve' | 'wb' | 'color' | 'grading' | 'lut' | 'mono' | 'depth' | 'detail' | 'retouch' | 'lens' | 'masks' | 'history';
+export type ToolId = 'crop' | 'rendering' | 'light' | 'presence' | 'curve' | 'wb' | 'color' | 'grading' | 'lut' | 'mono' | 'channels' | 'depth' | 'detail' | 'retouch' | 'lens' | 'masks' | 'history';
 
 /** A group of tools: one entry of the phone's tool strip, one heading of the desktop panel. */
 export type GroupId = 'crop' | 'rendering' | 'light' | 'colour' | 'effects' | 'detail' | 'lens' | 'masks' | 'history';
@@ -43,7 +43,7 @@ export const GROUPS: Group[] = [
 	{ id: 'rendering', label: 'Rendering', short: 'Render', tools: ['rendering'] },
 	{ id: 'light', label: 'Light', tools: ['light', 'presence', 'curve'] },
 	{ id: 'colour', label: 'Colour', tools: ['wb', 'color', 'grading', 'lut'] },
-	{ id: 'effects', label: 'Effects', tools: ['mono', 'depth'] },
+	{ id: 'effects', label: 'Effects', tools: ['mono', 'depth', 'channels'] },
 	{ id: 'detail', label: 'Detail', tools: ['detail', 'retouch'] },
 	{ id: 'lens', label: 'Lens', tools: ['lens'] },
 	{ id: 'masks', label: 'Masks', tools: ['masks'] },
@@ -64,6 +64,8 @@ export const TOOLS: Tool[] = [
 	{ id: 'lut', label: 'LUT', short: 'LUT', group: 'colour', module: 'luts', terms: ['lut'] },
 	{ id: 'mono', label: 'Black and white', short: 'Black and white', group: 'effects', terms: ['black-and-white', 'spectral-sensitivity', 'grain'] },
 	{ id: 'depth', label: 'Depth', short: 'Depth', group: 'effects', module: 'depth', terms: ['depth-effects'] },
+	// Channels turned off, or fed by one another (the owner, 2026-12-24, of a fault that had red and blue in each other's place).
+	{ id: 'channels', label: 'Channels', short: 'Channels', group: 'effects', terms: ['channel-swap'] },
 	{ id: 'detail', label: 'Sharpening and noise', short: 'Sharpening', group: 'detail', terms: ['sharpening', 'noise-reduction'] },
 	{ id: 'retouch', label: 'Retouch', short: 'Retouch', group: 'detail', terms: ['retouch'] },
 	{ id: 'lens', label: 'Lens', short: 'Lens', group: 'lens', terms: ['lens-distortion', 'chromatic-aberration', 'vignetting'] },

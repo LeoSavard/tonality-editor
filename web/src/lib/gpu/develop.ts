@@ -9,6 +9,7 @@ import profileWgsl from './wgsl/client_profile.wgsl?raw';
 import type { ProfilePass } from '$lib/color/pack';
 import defringeWgsl from './wgsl/client_defringe.wgsl?raw';
 import lookWgsl from './wgsl/client_look.wgsl?raw';
+import channelsWgsl from './wgsl/client_channels.wgsl?raw';
 import { DEVELOP_UNIFORM_BYTES } from '$lib/color/pack';
 import { fromHalf } from '$lib/color/transfer';
 import { kernel } from './kernel';
@@ -95,16 +96,18 @@ export class DevelopPass {
 	private defringeUbo?: GPUBuffer;
 	private defringed?: GPUTexture;
 	/**
-	 * The LUT pass (`client/look.wgsl`), run after develop for the edit's LUT (module `luts`) and then for a soft
-	 * proof (module `proof`), each with its uniform and table when on; and the textures develop and each pass but
-	 * the last render into on the way.
+	 * The LUT pass (`client/look.wgsl`), run after develop for the edit's LUT (module `luts`) and, after the channels'
+	 * (`client/channels.wgsl`), for a soft proof (module `proof`), each with its uniform and table when on; and the
+	 * textures develop and each pass but the last render into on the way.
 	 */
 	private lookPipeline: GPUComputePipeline;
 	private look?: Post;
 	private proof?: Post;
+	private channelsPipeline: GPUComputePipeline;
+	private channelsUbo?: GPUBuffer;
 	private stages: GPUTexture[] = [];
 
-	private constructor(device: GPUDevice, pipeline: GPURenderPipeline, layout: GPUBindGroupLayout, maskLayout: GPUBindGroupLayout, mapDown: GPUComputePipeline, densityBlur: GPUComputePipeline, localMap: LocalMap, retouchPass: RetouchPass, profilePipeline: GPUComputePipeline, defringePipeline: GPUComputePipeline, lookPipeline: GPUComputePipeline) {
+	private constructor(device: GPUDevice, pipeline: GPURenderPipeline, layout: GPUBindGroupLayout, maskLayout: GPUBindGroupLayout, mapDown: GPUComputePipeline, densityBlur: GPUComputePipeline, localMap: LocalMap, retouchPass: RetouchPass, profilePipeline: GPUComputePipeline, defringePipeline: GPUComputePipeline, lookPipeline: GPUComputePipeline, channelsPipeline: GPUComputePipeline) {
 		this.device = device;
 		this.pipeline = pipeline;
 		this.layout = layout;
@@ -117,6 +120,7 @@ export class DevelopPass {
 		this.profilePipeline = profilePipeline;
 		this.defringePipeline = defringePipeline;
 		this.lookPipeline = lookPipeline;
+		this.channelsPipeline = channelsPipeline;
 		this.ubo = device.createBuffer({ label: 'develop params', size: DEVELOP_UNIFORM_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
 		// Zeroed on creation: no masks until `setMasks` says otherwise.
 		this.maskUbo = device.createBuffer({ label: 'develop masks', size: MASK_UNIFORM_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
@@ -165,16 +169,17 @@ export class DevelopPass {
 			fragment: { module, entryPoint: 'fs', targets: [{ format: 'rgba16float' }] },
 			primitive: { topology: 'triangle-list' }
 		});
-		const [mapDown, densityBlur, localMap, retouchPass, profilePipeline, defringePipeline, lookPipeline] = await Promise.all([
+		const [mapDown, densityBlur, localMap, retouchPass, profilePipeline, defringePipeline, lookPipeline, channelsPipeline] = await Promise.all([
 			kernel(device, 'map down', mapDownWgsl, ['uniform', 'texture', 'storage']),
 			kernel(device, 'density blur', densityBlurWgsl, ['uniform', 'texture', 'storage']),
 			LocalMap.create(device),
 			RetouchPass.create(device),
 			kernel(device, 'camera profile', profileWgsl, ['uniform', 'texture', 'texture3d', 'texture3d', 'storage']),
 			kernel(device, 'defringe', defringeWgsl, ['uniform', 'texture', 'storage']),
-			kernel(device, 'look', lookWgsl, ['uniform', 'texture', 'storage', 'texture3d'])
+			kernel(device, 'look', lookWgsl, ['uniform', 'texture', 'storage', 'texture3d']),
+			kernel(device, 'channels', channelsWgsl, ['uniform', 'texture', 'storage'])
 		]);
-		return new DevelopPass(device, pipeline, layout, maskLayout, mapDown, densityBlur, localMap, retouchPass, profilePipeline, defringePipeline, lookPipeline);
+		return new DevelopPass(device, pipeline, layout, maskLayout, mapDown, densityBlur, localMap, retouchPass, profilePipeline, defringePipeline, lookPipeline, channelsPipeline);
 	}
 
 	get output(): GPUTexture | undefined {
@@ -316,6 +321,17 @@ export class DevelopPass {
 		}
 		this.defringeUbo ??= this.device.createBuffer({ label: 'defringe params', size: uniform.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
 		this.device.queue.writeBuffer(this.defringeUbo, 0, uniform);
+	}
+
+	/** The channels' pass's uniform (`Packed.channels`), or null for none: run over the finished picture. */
+	setChannels(uniform: Uint8Array | null) {
+		if (!uniform) {
+			this.channelsUbo?.destroy();
+			this.channelsUbo = undefined;
+			return;
+		}
+		this.channelsUbo ??= this.device.createBuffer({ label: 'channel params', size: uniform.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+		this.device.queue.writeBuffer(this.channelsUbo, 0, uniform);
 	}
 
 	/** The input through the defringe pass when it is on. */
@@ -594,9 +610,9 @@ export class DevelopPass {
 		this.boundMaps = maps;
 		this.boundInput = input;
 		this.bindGroup ??= this.groupFor(this.ubo, input, maps, density);
-		// The look, then a soft proof, over the developed picture: the look as the worker applies it, the proof
-		// for the screen alone.
-		const posts = [this.look, this.proof].filter((p): p is Post => !!p);
+		// The look, the channels, then a soft proof, over the developed picture: the first two as the worker applies
+		// them, the proof for the screen alone.
+		const posts = [this.look, this.channelsUbo, this.proof].filter((p): p is Post | GPUBuffer => !!p);
 		if (!posts.length) return this.drawWith(this.bindGroup, target, masks);
 		const stage = (i: number) => {
 			const t = this.stages[i];
@@ -609,6 +625,11 @@ export class DevelopPass {
 		const encoder = this.device.createCommandEncoder();
 		posts.forEach((p, i) => {
 			const to = i === posts.length - 1 ? target : stage(i + 1);
+			if (!('table' in p)) {
+				this.dispatch(encoder, this.channelsPipeline, p, from, to);
+				from = to;
+				return;
+			}
 			const bind = this.device.createBindGroup({
 				layout: this.lookPipeline.getBindGroupLayout(0),
 				entries: [

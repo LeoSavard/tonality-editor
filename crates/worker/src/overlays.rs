@@ -86,6 +86,27 @@ fn sample(mask: &RgbaF32, i: usize, width: u32, height: u32) -> f32 {
     mask.data[(my * mask.width + mx) as usize * 4]
 }
 
+/// The board behind a transparent picture (`BOARD` in `client/view.wgsl`): two encoded greys in squares this many
+/// pixels a side.
+const BOARD: [f32; 2] = [0.45, 0.6];
+const BOARD_SIDE: usize = 8;
+
+/// `img` over the board, by its alpha, the mix of encoded values as the browser's view makes it; opaque after.
+pub fn board(img: &mut RgbaF32) {
+    let width = img.width as usize;
+    for (i, p) in img.data.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let a = p[3].clamp(0.0, 1.0);
+        if a < 1.0 {
+            let (x, y) = (i % width, i / width);
+            let grey = BOARD[(x / BOARD_SIDE + y / BOARD_SIDE) % 2];
+            for c in &mut p[..3] {
+                *c = decode(grey + (crate::export::srgb_encode(*c) - grey) * a);
+            }
+        }
+        p[3] = 1.0;
+    }
+}
+
 /// Paint the overlays `flags` asks for into `img`, in the view's order: first the shown `mask` (a layer's, mapped to
 /// `img`'s frame) dims what it leaves out, then highlights at white go red, shadows at black blue, and what `focus`
 /// (the focus mask, mapped to `img`'s pixels) marks in focus the peaking colour.

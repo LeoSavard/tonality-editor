@@ -2,14 +2,15 @@
 Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 One colour grading wheel: a point on a hue circle — the angle is OKLCh's hue, as the grade applies it, the
 distance from the centre the saturation — and the luminance beside it. The ring is drawn with CSS oklch(), so
-the colour under a point is the hue it pushes toward. Double-click the wheel to put it back at rest. -->
+the colour under a point is the hue it pushes toward. `absolute` is for choosing a colour rather than a push: the
+luminance then runs from black to white. Double-click the wheel to put it back at rest. -->
 <script lang="ts">
 	import type { GradeWheel } from '$lib/types';
 	import Slider from '$lib/ui/Slider.svelte';
 	import { decimals, signed } from '$lib/ui/format';
 
-	type Props = { id: string; label: string; wheel: GradeWheel; disabled?: boolean; onchange: (w: GradeWheel) => void; oncommit: () => void };
-	let { id, label, wheel, disabled = false, onchange, oncommit }: Props = $props();
+	type Props = { id: string; label: string; wheel: GradeWheel; disabled?: boolean; absolute?: boolean; onchange: (w: GradeWheel) => void; oncommit: () => void };
+	let { id, label, wheel, disabled = false, absolute = false, onchange, oncommit }: Props = $props();
 
 	// Hue increases counter-clockwise from the right, as an angle does; a conic gradient runs clockwise, so its
 	// stops go down in hue.
@@ -54,6 +55,6 @@ the colour under a point is the hue it pushes toward. Double-click the wheel to 
 		<span class="pointer-events-none absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-[0_0_0_1px_rgba(0,0,0,0.6)]" style="left: {dot.x}%; top: {dot.y}%;"></span>
 	</div>
 	<div class="w-full">
-		<Slider id="{id}-luminance" label="Luminance" value={wheel.luminance} min={-100} max={100} defaultValue={0} bipolar {disabled} format={(v) => signed(v)} onchange={(v) => onchange({ ...wheel, luminance: v })} {oncommit} />
+		<Slider id="{id}-luminance" label="Luminance" value={wheel.luminance} min={absolute ? 0 : -100} max={100} defaultValue={0} bipolar={!absolute} {disabled} format={(v) => (absolute ? decimals(v) : signed(v))} onchange={(v) => onchange({ ...wheel, luminance: v })} {oncommit} />
 	</div>
 </div>

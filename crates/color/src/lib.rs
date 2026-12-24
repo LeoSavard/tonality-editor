@@ -6,6 +6,7 @@
 pub mod auto;
 pub mod camera;
 pub mod cct;
+pub mod channels;
 pub mod color_range;
 pub mod dcp;
 pub mod depth;
@@ -52,6 +53,7 @@ mod uniforms {
                 R::of::<crate::params::ProfileParams>(),
                 R::of::<crate::params::DefringeParams>(),
                 R::of::<crate::lut::LookParams>(),
+                R::of::<crate::channels::ChannelParams>(),
                 R::of::<crate::params::EdgeParams>(),
                 R::of::<crate::params::GradientParams>(),
                 R::of::<crate::geometry::WarpParams>(),

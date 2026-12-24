@@ -44,6 +44,9 @@ struct Case {
     /// `<name>.defringe.bin` holds the defringe pass's uniform, run over develop's input.
     #[serde(default)]
     defringe: bool,
+    /// `<name>.channels.bin` holds the channels' pass's uniform, run over the finished picture.
+    #[serde(default)]
+    channels: bool,
     /// `<name>.look.bin` holds the LUT pass's uniform and `<name>.look.f32` its table, RGBA floats this many on
     /// a side; 0 for no LUT.
     #[serde(default)]
@@ -510,8 +513,65 @@ fn cases() -> Vec<Fixture> {
         ..Default::default()
     });
 
+    // Red and blue in each other's place, green off or alpha fed by green, over a colour and over nothing.
+    use tonality_color::channels::{Backdrop, Channel, ChannelStage, Channels};
+    let channels = |c: Channels| EditParams {
+        channels: Some(c),
+        ..graded.clone()
+    };
+    let swapped = Channels {
+        red: Channel::Blue,
+        blue: Channel::Red,
+        ..Default::default()
+    };
+    let sites = channels(Channels {
+        stage: ChannelStage::Photosites,
+        alpha: Channel::Green,
+        green: Channel::Alpha,
+        background: Backdrop {
+            hue: 250.0,
+            saturation: 70.0,
+            luminance: 40.0,
+        },
+        ..swapped.clone()
+    });
+    let picture = channels(Channels {
+        off: vec![Channel::Green],
+        ..swapped.clone()
+    });
+    let clear = channels(Channels {
+        alpha: Channel::Red,
+        red: Channel::Alpha,
+        fill: false,
+        ..Default::default()
+    });
+
     #[cfg_attr(not(feature = "luts"), allow(unused_mut))]
     let mut cases: Vec<Fixture> = vec![
+        (
+            "channels-sites".into(),
+            nikon_d850(),
+            SourceKind::Raw,
+            sites,
+            DisplaySpace::DisplayP3,
+            None,
+        ),
+        (
+            "channels-picture".into(),
+            nikon_d850(),
+            SourceKind::Raw,
+            picture,
+            DisplaySpace::DisplayP3,
+            None,
+        ),
+        (
+            "channels-clear".into(),
+            nikon_d850(),
+            SourceKind::Raw,
+            clear,
+            DisplaySpace::Srgb,
+            None,
+        ),
         (
             "defringe".into(),
             nikon_d850(),
@@ -984,7 +1044,7 @@ pub fn fixtures(dir: &Path) -> Result<()> {
                 model_masks: cfg!(feature = "masks"),
                 stock: Some(synthetic_stock()),
                 slide: Some(slide_model.clone()),
-                headroom: 0.0,
+                ..Default::default()
             },
         );
         std::fs::write(dir.join(format!("{name}.src.f16")), src.to_f16_bytes())?;
@@ -1067,6 +1127,10 @@ pub fn fixtures(dir: &Path) -> Result<()> {
         if let Some(u) = &packed.defringe {
             std::fs::write(dir.join(format!("{name}.defringe.bin")), u)?;
         }
+        let channels = packed.channels.is_some();
+        if let Some(u) = &packed.channels {
+            std::fs::write(dir.join(format!("{name}.channels.bin")), u)?;
+        }
         let masks = edit.masks.len().min(2) as u32;
         if masks > 0 {
             for (i, m) in synthetic_masks().iter().take(masks as usize).enumerate() {
@@ -1103,6 +1167,7 @@ pub fn fixtures(dir: &Path) -> Result<()> {
             spots,
             profile: has_profile,
             defringe,
+            channels,
             look,
             slide,
         });
@@ -1213,6 +1278,12 @@ pub fn native(dir: &Path, out: &Path) -> Result<()> {
             )?),
             false => None,
         };
+        let channels = match case.channels {
+            true => Some(std::fs::read(
+                dir.join(format!("{}.channels.bin", case.name)),
+            )?),
+            false => None,
+        };
         let (look_uniform, look_table) = match case.look {
             0 => (Vec::new(), Vec::new()),
             _ => (
@@ -1241,6 +1312,7 @@ pub fn native(dir: &Path, out: &Path) -> Result<()> {
                 density: None,
                 profile: profile.as_ref(),
                 defringe: defringe.as_deref(),
+                channels: channels.as_deref(),
                 look,
                 slide_exposure: &slide_exposure,
                 slide_response: &slide_response,
@@ -1250,6 +1322,7 @@ pub fn native(dir: &Path, out: &Path) -> Result<()> {
                 mono: &mono,
                 profile: profile.as_ref(),
                 defringe: defringe.as_deref(),
+                channels: channels.as_deref(),
                 look,
                 slide_exposure: &slide_exposure,
                 slide_response: &slide_response,

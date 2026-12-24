@@ -139,6 +139,10 @@ pub unsafe extern "C" fn sc_pack(ptr: *const u8, len: usize) -> *const u8 {
                 // without one).
                 out.extend_from_slice(&(p.slide_exposure.len() as u32).to_le_bytes());
                 out.extend_from_slice(bytemuck::cast_slice(&p.slide_exposure));
+                // The channels' pass's uniform, preceded by its length in bytes (0 for none).
+                let channels = p.channels.as_deref().unwrap_or(&[]);
+                out.extend_from_slice(&(channels.len() as u32).to_le_bytes());
+                out.extend_from_slice(channels);
                 out
             }),
     )
