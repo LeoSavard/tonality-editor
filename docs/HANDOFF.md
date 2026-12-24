@@ -35,10 +35,10 @@ machine without a GPU encoder catches the contract's machine-dependent values (b
 
 **Landed since 2026-12-21** (newest first; PEER.md has the details the phone needs):
 - **The phone's method makes the frames meet along the seams, here too** (branch `panorama-seams-meet`, stacked on
-  `panorama-light-change`, not merged; PEER S-56; "Frames made to meet along the seams", below): `Tonalité stitch
+  `panorama-light-change`; merged and live, pull request #68; PEER S-56; "Frames made to meet along the seams", below): `Tonalité stitch
   3`, `stitch::meet`, a frame's warp a grid of any side. To land with the phone's branch of the same name.
 - **A frame taken when the light had changed is brought to the others, by both merges** (branch
-  `panorama-light-change`, from main, not merged; PEER S-55; "A frame taken when the light had changed", below):
+  `panorama-light-change`, from main; merged and live, pull request #67; PEER S-55; "A frame taken when the light had changed", below):
   the phone's method is its 2 here too (`Tonalité stitch 2`: gains levelled on their middle one, a colour a frame,
   tones of red, green and blue each), and this server's own solve is `Tonalité pano 3` (a frame no matches join
   has its gain from its neighbours, a colour a frame, a package's gains levelled). To land with the phone's branch
@@ -55,16 +55,16 @@ machine without a GPU encoder catches the contract's machine-dependent values (b
   merged; PEER S-52; "A merge's file says where its picture is whole", below): `phone` and `larger` cut nothing,
   write the largest rectangle the frames fill as the DNG's `DefaultUserCrop`, and the editor opens a photo never
   edited cropped to it, Reset in the crop tool giving the rest back.
-- **A panorama's fourth way** (branch `straight-lines-option`, stacked on `denoise-zero-gain`, not merged; PEER
+- **A panorama's fourth way** (branch `straight-lines-option`, stacked on `denoise-zero-gain`; merged and live, pull request #65; PEER
   S-51; "The server's own merge with its lines kept straight, a way to ask for", below): a choice between this
   server's own merge flat and on a cylinder where they differ. Which of the two is the default was turned about
   by `flat-by-default`, above.
-- **Pictures larger than a texture** (branch `full-size`, stacked on `panorama-agree`, not merged; PEER S-47;
+- **Pictures larger than a texture** (branch `full-size`, stacked on `panorama-agree`; merged and live, pull request #64; PEER S-47;
   "Pictures larger than a texture", below): the editor's loupe and export draw a linear DNG of any size at its own
   pixels, and a merged panorama is no longer held to 16,384 pixels a side.
 - **A panorama three ways** (branch `panorama-agree`, PEER S-45; "A choice after the first render", below): the first
   merge is the phone's picture; then the same larger and this server's own can be asked for, each a photo of its own.
-- Panoramas' packages through Send footage (branch `pano-plumbing`, PEER S-41; not merged or deployed): kept whole in
+- Panoramas' packages through Send footage (branch `pano-plumbing`, PEER S-41; merged and live, pull request #64): kept whole in
   `<state_dir>/panoramas/`, merged by the worker on arrival or later, filed as `merged_<package>.dng`; the device's
   push routes mounted; `/api/panoramas` and library mode's. The merge itself waits for the stitch
   (`tonality_worker::panorama::merge_package`, `BUILT`), which another session fills in.
@@ -198,7 +198,7 @@ phone's side is its branch of the same name (tonalite-ios, docs/PANORAMA.md, "Th
 
 ## Frames made to meet along the seams (2026-12-24), branch `panorama-seams-meet`
 
-Stacked on `panorama-light-change`; not merged, no pull request. The phone's side is its branch of the same name
+Stacked on `panorama-light-change`; merged and live (pull request #68). The phone's side is its branch of the same name
 (tonalite-ios, docs/PANORAMA.md, "Seams", step 5, and "Frames made to meet"; PEER P-59), and **the two land
 together**, after `panorama-light-change` on both sides: between them a phone's `merge.json` is another method's
 here. What it is for and what was measured:
@@ -526,7 +526,7 @@ above): the owner had chosen flat as the rule, as this section has it. The rule 
 
 ## Pictures larger than a texture (2026-12-23), branch `full-size`
 
-Stacked on `panorama-agree` (82361bb); not merged, no pull request. The owner's answer that day to "whether to lift
+Stacked on `panorama-agree` (82361bb); merged and live (pull request #64). The owner's answer that day to "whether to lift
 the editor's 16,384 px limit": "Yes". The design is DESIGN.md §15, "Pictures larger than a texture"; what the phone
 needs is PEER S-47.
 
