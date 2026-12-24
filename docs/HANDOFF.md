@@ -220,8 +220,9 @@ lot of different colour patches". What was wrong and what was measured:
   decided, the phone's picture but for 0.0056 % of its values, by 0.00024 of white at the farthest (13 s). Looked at
   opened four stops: no patches.
 - **Checks run:** `./dev/run ./dev/ci-checks` whole on the software renderer, after a `fetch` in this worktree: all
-  eleven steps passed. In them, `stitch::contract` against the phone's new file, every number 0.0 apart, and
-  `colours`' new one, the phone's of the same name. On the card, `tonality-dev pano-package … --solve` on both
+  eleven steps passed. In them, `stitch::contract` against the phone's new file, every number 0.0 apart, and one new
+  in `colours`, of a place's weight. The phone's test of a made-up dark scene merged whole
+  (`aDarkScenesFramesAgreeAndItsSeamsKeepFromTheirNoise`) was not written again here. On the card, `tonality-dev pano-package … --solve` on both
   captures and `--way phone` on one.
 - **Not checked, and what it leaves:** (1) Nothing through the worker's job or in a browser. (2) This server's own
   solve (`pano`, the `server` and `cylinder` ways) still reads its gains, colours and tones as it did: on a dark
