@@ -92,6 +92,10 @@ pub struct Node {
     /// The editor tab that saved it, so its own checkpoints fold together and another device's never do.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,
+    /// Where it was saved from: `device:<id>` for a paired device's save, `web` for the browser's. Metadata as
+    /// `session` is: nothing merges, forks or amends by it. Nodes saved before it was kept have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
     /// The root: the complete edit. Any other node: only the fields that differ from its parent.
     pub delta: Value,
     /// Dotted paths the parent had and this node clears (an optional field turned off). XMP has no null, so
@@ -136,6 +140,8 @@ pub struct Commit<'a> {
     pub checkpoint: bool,
     pub session: Option<&'a str>,
     pub user: Option<&'a str>,
+    /// Where the save came from, recorded as each node it creates' `by`: `device:<id>` or `web`.
+    pub by: Option<&'a str>,
     /// The conflicting save this one settles: the node a conflict answered as `yours`. Sent with `base` set to
     /// the conflict's `theirs`, the save goes on top of it as the person chose, without merging again.
     pub resolves: Option<&'a str>,
@@ -343,6 +349,7 @@ impl History {
             label: None,
             user: None,
             session: None,
+            by: None,
             delta: canonical(&original),
             removed: Vec::new(),
             merged: None,
@@ -353,7 +360,7 @@ impl History {
             copies: Vec::new(),
         };
         if etag_of(current) != h.nodes[0].etag {
-            h.push(ORIGINAL, current, NodeKind::Imported, None, None)
+            h.push(ORIGINAL, current, NodeKind::Imported, None, None, None)
                 .expect("the root exists");
             // Until the first save stores it, this history is rebuilt on every read, so the node's id must come
             // out the same each time: the editor sends it back as the base of its save, and a random id would
@@ -483,6 +490,7 @@ impl History {
         kind: NodeKind,
         session: Option<&str>,
         user: Option<&str>,
+        by: Option<&str>,
     ) -> Result<String> {
         let (delta, removed) = self.delta_from(parent, edit)?;
         let etag = etag_of(edit);
@@ -496,6 +504,7 @@ impl History {
             label: None,
             user: user.map(String::from),
             session: session.map(String::from),
+            by: by.map(String::from),
             delta,
             removed,
             merged: None,
@@ -532,7 +541,7 @@ impl History {
         // The person's choice after a conflict, made on top of `theirs`, while their own branch is still the head.
         if let Some(yours) = c.resolves.filter(|y| *y == self.head && *y != c.base) {
             let yours = yours.to_string();
-            let node = self.push(c.base, c.edit, NodeKind::Save, c.session, c.user)?;
+            let node = self.push(c.base, c.edit, NodeKind::Save, c.session, c.user, c.by)?;
             self.node_mut(&node).expect("just pushed").merged = Some(yours.clone());
             self.head = node.clone();
             self.prune(exported);
@@ -600,8 +609,12 @@ impl History {
             }
             let n = self.node_mut(c.base).expect("checked");
             (n.delta, n.removed, n.etag, n.kind) = (delta, removed, etag, kind);
+            // The same session's checkpoint, so the same place; kept to the latest save's word all the same.
+            if let Some(by) = c.by {
+                n.by = Some(by.to_string());
+            }
         } else {
-            self.head = self.push(c.base, c.edit, kind, c.session, c.user)?;
+            self.head = self.push(c.base, c.edit, kind, c.session, c.user, c.by)?;
         }
         self.prune(exported);
         Ok(plain(self.head.clone()))
@@ -652,7 +665,7 @@ impl History {
             .map(|p| setting(p).to_string())
             .collect();
 
-        let yours = self.push(c.base, c.edit, kind, c.session, c.user)?;
+        let yours = self.push(c.base, c.edit, kind, c.session, c.user, c.by)?;
         // Nothing happened on their side since the save's base (the head went back to an older version, say):
         // the save simply goes on.
         if theirs_touched.is_empty() {
@@ -724,7 +737,7 @@ impl History {
         let node = if etag_of(&together) == self.node(&theirs).expect("the head").etag {
             theirs.clone()
         } else {
-            let node = self.push(&theirs, &together, NodeKind::Save, c.session, c.user)?;
+            let node = self.push(&theirs, &together, NodeKind::Save, c.session, c.user, c.by)?;
             self.node_mut(&node).expect("just pushed").merged = Some(yours.clone());
             node
         };
@@ -908,6 +921,18 @@ impl SidecarDoc {
             .and_then(|v| serde_json::from_value::<History>(v).ok())
             .filter(|h| h.node(&h.head).is_some())
             .unwrap_or_else(|| History::begin(&self.edit()))
+    }
+
+    /// The version the photo — or its virtual copy `copy` — is at, when it has been edited: its history's head
+    /// as stored. `None` for one never edited (the head the original), a sidecar without a stored history (an
+    /// edit from before history, whose rebuilt node would carry today's time), or a copy it doesn't have.
+    pub fn last_edit(&self, copy: Option<&str>) -> Option<Node> {
+        let h: History = serde_json::from_value(self.sidecar.get("history")?.clone()).ok()?;
+        let head = match copy {
+            Some(id) => &h.copy(id)?.head,
+            None => &h.head,
+        };
+        h.node(head).filter(|n| n.id != ORIGINAL).cloned()
     }
 
     fn set_history(&mut self, h: &History) -> Result<()> {

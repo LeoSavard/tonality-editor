@@ -260,6 +260,69 @@ pub(crate) struct RecentItem {
     opened_at: String,
 }
 
+/// A Recent entry as answered: the photo as kept, and the last edit its sidecar holds (`last_edit`).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RecentEntry {
+    #[serde(flatten)]
+    item: RecentItem,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last_edit: Option<LastEdit>,
+}
+
+/// The version a photo (or virtual copy) is at: when it was saved, and from where (docs/DEVICES.md, "Recent").
+#[derive(Serialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+struct LastEdit {
+    at: String,
+    /// Unknown for a version saved before saves recorded it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    by: Option<EditedBy>,
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+struct EditedBy {
+    /// `device` or `web`.
+    kind: &'static str,
+    /// The device's name as it is now; left out for the web, and for a device since removed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
+    /// The device asking is the one that saved it. Only ever `true`; left out otherwise.
+    #[serde(rename = "self", skip_serializing_if = "std::ops::Not::not")]
+    is_self: bool,
+}
+
+/// Who is asking, as far as an edit's history cares: a paired device (put on the request by `devices::layer`, its
+/// id here) or the browser (`None`).
+pub(crate) struct Asker(Option<String>);
+
+impl<S: Send + Sync> axum::extract::FromRequestParts<S> for Asker {
+    type Rejection = std::convert::Infallible;
+
+    async fn from_request_parts(
+        parts: &mut axum::http::request::Parts,
+        _: &S,
+    ) -> Result<Self, Self::Rejection> {
+        #[cfg(feature = "devices")]
+        if let Some(d) = parts.extensions.get::<devices::Device>() {
+            return Ok(Asker(Some(d.id.clone())));
+        }
+        let _ = parts;
+        Ok(Asker(None))
+    }
+}
+
+impl Asker {
+    /// What a save it makes records as its history nodes' `by`.
+    fn by(&self) -> String {
+        match &self.0 {
+            Some(id) => format!("device:{id}"),
+            None => "web".into(),
+        }
+    }
+}
+
 pub(crate) fn cant_open(file_name: &str) -> String {
     format!("Tonalité can't open {file_name} — it edits RAW files, JPEG, HEIC, PNG and TIFF.")
 }
@@ -367,7 +430,11 @@ struct Forget {
 
 /// `POST /api/recent/remove` `{ keys }`: those photos taken off the person's Recent (the owner, 2026-12-19). The
 /// files, their edits and their sidecars stay; a photo opened again comes back. Answers Recent as it then is.
-async fn recent_remove(State(app): State<Arc<App>>, Json(f): Json<Forget>) -> Response {
+async fn recent_remove(
+    State(app): State<Arc<App>>,
+    asker: Asker,
+    Json(f): Json<Forget>,
+) -> Response {
     let saved = app
         .store
         .update("desk", &crate::person::id(), |found: Option<Desk>| {
@@ -377,12 +444,14 @@ async fn recent_remove(State(app): State<Arc<App>>, Json(f): Json<Forget>) -> Re
         })
         .await;
     match saved {
-        Ok(_) => recent(State(app)).await,
+        Ok(_) => recent(State(app), asker).await,
         Err(e) => internal(e),
     }
 }
 
-async fn recent(State(app): State<Arc<App>>) -> Response {
+/// `GET /api/recent` (and a device's `GET /api/device/library/recent`): the photos the person opened last, the
+/// latest first, each with its last edit when it has one (`lastEdit`, docs/DEVICES.md, "Recent").
+async fn recent(State(app): State<Arc<App>>, asker: Asker) -> Response {
     let d: Desk = app
         .store
         .get("desk", &crate::person::id())
@@ -394,7 +463,88 @@ async fn recent(State(app): State<Arc<App>>) -> Response {
         .into_iter()
         .filter(|r| split_key(&r.asset_key).is_some())
         .collect();
-    Json(openable).into_response()
+    let mut wanted = Vec::with_capacity(openable.len());
+    for r in &openable {
+        let (key, copy) = split_key(&r.asset_key).expect("filtered");
+        // Where it was when opened; one moved since is found again when it is opened, not here.
+        let path = app
+            .store
+            .get::<AssetRecord>("assets", key)
+            .await
+            .map(|a| a.path);
+        wanted.push((path, copy.map(String::from)));
+    }
+    // Every sidecar read in one go off the runtime; one unreadable or missing just has no last edit.
+    let heads = tokio::task::spawn_blocking(move || {
+        wanted
+            .into_iter()
+            .map(|(path, copy)| {
+                let path = path.filter(|p| p.is_file())?;
+                if !tonality_xmp::sidecar_path_for(&path).is_file() {
+                    return None;
+                }
+                SidecarDoc::load(&path).ok()?.last_edit(copy.as_deref())
+            })
+            .collect::<Vec<_>>()
+    })
+    .await
+    .unwrap_or_default();
+    let mut names = std::collections::HashMap::new();
+    let mut entries = Vec::with_capacity(openable.len());
+    for (item, head) in openable
+        .into_iter()
+        .zip(heads.into_iter().chain(std::iter::repeat(None)))
+    {
+        let last_edit = match head {
+            Some(n) => Some(LastEdit {
+                at: n.created,
+                by: match n.by {
+                    Some(by) => edited_by(&app, &asker, &by, &mut names).await,
+                    None => None,
+                },
+            }),
+            None => None,
+        };
+        entries.push(RecentEntry { item, last_edit });
+    }
+    Json(entries).into_response()
+}
+
+/// A history node's `by` as Recent says it: the device's current name, looked up once per answer (`names`), and
+/// whether it is the one asking. `None` for a value this build doesn't know.
+async fn edited_by(
+    app: &App,
+    asker: &Asker,
+    by: &str,
+    names: &mut std::collections::HashMap<String, Option<String>>,
+) -> Option<EditedBy> {
+    if by == "web" {
+        return Some(EditedBy {
+            kind: "web",
+            name: None,
+            is_self: false,
+        });
+    }
+    let id = by.strip_prefix("device:")?;
+    if !names.contains_key(id) {
+        #[cfg(feature = "devices")]
+        let name = app
+            .store
+            .get::<devices::Device>(devices::DEVICES, id)
+            .await
+            .map(|d| d.name);
+        #[cfg(not(feature = "devices"))]
+        let name = {
+            let _ = app;
+            None
+        };
+        names.insert(id.to_string(), name);
+    }
+    Some(EditedBy {
+        kind: "device",
+        name: names[id].clone(),
+        is_self: asker.0.as_deref() == Some(id),
+    })
 }
 
 pub(crate) fn valid_key(key: &str) -> bool {
@@ -1091,9 +1241,12 @@ struct Save {
 async fn put_edit(
     State(app): State<Arc<App>>,
     Path(key): Path<String>,
+    asker: Asker,
     headers: HeaderMap,
     Json(body): Json<SaveBody>,
 ) -> Response {
+    // Recorded on every node the save makes, so Recent can say where the photo was last edited.
+    let by = asker.by();
     let Some((key, copy)) = split_key(&key).map(|(k, c)| (k.to_string(), c.map(String::from)))
     else {
         return StatusCode::NOT_FOUND.into_response();
@@ -1136,6 +1289,7 @@ async fn put_edit(
                         checkpoint: false,
                         session: None,
                         user: None,
+                        by: Some(&by),
                         resolves: None,
                     },
                     &key,
@@ -1152,6 +1306,7 @@ async fn put_edit(
             checkpoint: save.checkpoint,
             session: save.session.as_deref(),
             user: None,
+            by: Some(&by),
             resolves: save.resolves.as_deref(),
         };
         doc.commit_to(into.as_deref(), &c, &key)
@@ -2157,6 +2312,7 @@ mod tests {
             .unwrap();
         let r = recent_remove(
             State(app.clone()),
+            Asker(None),
             Json(Forget {
                 keys: vec![key('b'), key('f')],
             }),
@@ -2358,6 +2514,7 @@ mod tests {
                 checkpoint: false,
                 session: None,
                 user: None,
+                by: None,
                 resolves: None,
             };
             d.commit_to(None, &c, "aaaa").map(|_| ())
