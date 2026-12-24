@@ -342,7 +342,7 @@ in the editor are already there.
 | Method | Path | Purpose |
 |---|---|---|
 | POST | `/api/device/pair` | A pairing code for a token (above) |
-| GET | `/api/device/capabilities` | This server's modules, models and limits, so the app offers only what it can do; `panoramas` (`{ receive: true, merge, ways }`, or `null` without module `video`) says a panorama's package is taken through `/api/device/push`, whether this server merges it (`merge`: its worker's `panoramaMerge`) and the ways it can (`ways`: `["phone", "larger", "server", "cylinder"]`, "Panoramas" below; `[]` where it merges none; `contract/server/capabilities-panoramas.json`); `events` (`{ path, kinds, resume }`, or `null` without module `video-editor`) names the event stream and the kinds it sends (`kinds`: `timeline`, `edit`); `masks` (`{ assets: true }`, or `null` without module `masks`) says the routes below give a photo's masks; `limits` (`{ upload, device, keepDays }`, bytes and days) bound the uploads |
+| GET | `/api/device/capabilities` | This server's modules, models and limits, so the app offers only what it can do; `panoramas` (`{ receive: true, finished, merge, ways }`, or `null` without module `video`) says a panorama's package is taken through `/api/device/push`, whether the phone's own merge of it is taken in place of its frames (`finished`, "Panoramas" below), whether this server merges it (`merge`: its worker's `panoramaMerge`) and the ways it can (`ways`: `["phone", "larger", "server", "cylinder"]`, "Panoramas" below; `[]` where it merges none; `contract/server/capabilities-panoramas.json`); `events` (`{ path, kinds, resume }`, or `null` without module `video-editor`) names the event stream and the kinds it sends (`kinds`: `timeline`, `edit`); `masks` (`{ assets: true }`, or `null` without module `masks`) says the routes below give a photo's masks; `limits` (`{ upload, device, keepDays }`, bytes and days) bound the uploads |
 | DELETE | `/api/device/self` | Unpaired on the phone: the device is removed here too, and its token stops working |
 | POST | `/api/device/assets/{key}/claim` | "I have this photo": `{ nonce, expiresIn, proved }`, a challenge, or `404` if the server doesn't have it (below) |
 | POST | `/api/device/assets/{key}/claim/answer` | `{ nonce, answer }`: the challenge answered. `200` with the photo as held, `{ key, uploaded, size, expiresIn }`; `403` for a wrong answer; `409` for a challenge not open |
@@ -584,6 +584,19 @@ chosen, and a package that is the first folder itself is refused), then each fil
 goes in the plan's body, or in an upload's to override it; the package keeps the choice its first file came with. The
 last piece of each file answers `panorama`, the package as it then stands.
 
+**The phone's own merge in place of the frames** (the owner, 2026-12-24: "I would send the finished panorama and its
+seam map instead of the original files"; `capabilities.panoramas.finished`). A phone that merged the package sends
+three files of its folder: `merged_<package>.dng`, the picture it made; `merge.json`, what its merge decided, the
+seams between the frames included; and `panorama.json`, last, which says how each frame was taken and the noise each
+burst's merge measured. That picture is the package's first merge: filed as it is, by the same name and on the same
+day as one made here, nothing merged and the worker not asked. The package then says `finished: true`, and in `unsent`
+the files a merge here would need: until they come (in another plan, the same way, at any time) no further way is
+offered, and asking for one answers `409`. A package that has both the picture and the frames is filed the same way,
+with every way on offer. **A burst's kept frames are not needed**: each direction's own DNG was merged from them, so a
+package is whole without them, and only a plan that lists them has them waited for; the server's own merge merges a
+burst again only where all of its frames are here. A server without `finished` in its capabilities waits for every
+file the record names: send it those.
+
 **The record goes last.** A package is whole once every file its `panorama.json` names is here, and what the phone's
 merge decided (`merge.json`, which the record does not name) is not one of them: sent after the last frame, it would
 arrive at a package already merging, by the phone's method deciding for itself instead of drawing what the phone
@@ -598,8 +611,8 @@ where it stands. Not in the photo folder nor the videos folder: Immich scans bot
 size is `here` when sent again; one of another size is refused, never replaced; a package of that name sent by
 someone else (another person) is refused.
 
-**Its states.** `receiving` (`missing` the record's files not here yet; `["panorama.json"]` until it is) → `ready`
-(every file `Package::files` names is here) → `queued` → `merging` (`progress`, `stage`) → `merged` (`result: { path,
+**Its states.** `receiving` (`missing` the files not here yet; `["panorama.json"]` until it is) → `ready`
+(every file its first merge needs is here: the phone's own merge, or the record's files) → `queued` → `merging` (`progress`, `stage`) → `merged` (`result: { path,
 key }`), or `failed` (`error`) or `cancelled`, both of which can be merged again. On arrival, `ready` goes straight on
 to `queued`. A merge under way when the server stopped reads `failed` ("The merge stopped when this server did: start
 it again.").
@@ -690,6 +703,9 @@ A package (`contract/server/panorama.json`):
 
 `stage` (what the merge is doing) and `error` (a sentence) appear while they mean something; `result` once merged
 (`key` `null`, with `error`, where the DNG was filed but this server couldn't read it).
+
+A package the phone merged has `"finished": true`, and `"unsent": ["motion.csv", "001-main.dng", …]` until its frames
+are sent too (`contract/server/panorama-finished.json`).
 
 The same package once its first merge is filed, the larger made, and this server's own and the same on a
 cylinder on offer, the first needing more memory than is free (`contract/server/panorama-ways.json`):

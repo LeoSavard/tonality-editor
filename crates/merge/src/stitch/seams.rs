@@ -11,6 +11,7 @@
 use super::frame::{EDGE, Frame};
 use super::maxflow::MaxFlow;
 use super::photometric::Photometric;
+use super::picture::{Picture, lost};
 use super::render::Plan;
 use super::steady;
 use rayon::prelude::*;
@@ -22,6 +23,14 @@ const KEPT: usize = 4;
 const SHARPNESS: f64 = 0.1;
 /// The level, of white 1, where the detail is believed by half (`Look::light`).
 const DIM: f32 = 0.01;
+/// How far from its frame's edge a detail is claimed whole (`Look::inner`): nearer, by the share of the way there. The
+/// first and last of the sensor's rows have two to four times the noise of the middle ones, at any light, and a cut
+/// that took it for detail ran along the frames' ends, and gave whole places to the noisier frame.
+const CLAIMED: f32 = 0.25;
+/// What a frame given twice the other's light, or more, costs a cell where its own is lost and the other's is not
+/// (`Look::blown`); less where it was given less than twice, and nothing between frames of one exposure, which lose
+/// the same but for their shading.
+const LOST: f64 = 1.0;
 
 pub struct Seams {
     /// Pixels of the plan a cell is wide and high.
@@ -257,6 +266,7 @@ pub(crate) fn laid(
     let mut laid_inner = vec![0.0f32; gw * gh];
     let mut laid_detail = vec![0.0f32; gw * gh];
     let mut laid_light = vec![0.0f32; gw * gh];
+    let mut laid_blown = vec![0.0f32; gw * gh];
     let mut cost: i64 = 0;
     let mut shared = 0usize;
     for (step, &k) in order.iter().enumerate() {
@@ -278,6 +288,7 @@ pub(crate) fn laid(
                     laid_inner[g] = look.inner[at];
                     laid_detail[g] = look.detail[at];
                     laid_light[g] = look.light[at];
+                    laid_blown[g] = look.blown[at];
                 } else {
                     node[at] = cells.len() as i32;
                     cells.push((x, y));
@@ -305,13 +316,29 @@ pub(crate) fn laid(
                 let mut keep = 0.05 * (1.0 - laid_inner[g]) as f64;
                 let mut take = 0.05 * (1.0 - look.inner[i]) as f64;
                 // A frame blurred where the other is sharp is worse, by how much detail it lacks. Only where there
-                // is light: in a dark scene the cut ran along the frames' very ends, where their noise is most.
-                let sharper = ((look.detail[i] - laid_detail[g]).min(2.0).max(-2.0)
-                    * look.light[i].min(laid_light[g])) as f64;
+                // is light: in a dark scene the cut ran along the frames' very ends, where their noise is most; and
+                // less near the end of the frame that claims it, where at any light the noise is more.
+                let more = (look.detail[i] - laid_detail[g]).min(2.0).max(-2.0);
+                let claim = ((if more > 0.0 {
+                    look.inner[i]
+                } else {
+                    laid_inner[g]
+                }) / CLAIMED)
+                    .min(1.0);
+                let sharper = (more * look.light[i].min(laid_light[g]) * claim) as f64;
                 if sharper > 0.0 {
                     keep += SHARPNESS * sharper;
                 } else {
                     take -= SHARPNESS * sharper;
+                }
+                // A frame that lost its light there gives way to one that was given less and has it.
+                let gone = (laid_blown[g] - look.blown[i]) as f64;
+                let given =
+                    (looks[labels[g] as usize].exposure - look.exposure) / std::f64::consts::LN_2;
+                if gone > 0.0 {
+                    keep += LOST * gone * given.max(0.0).min(1.0);
+                } else {
+                    take -= LOST * gone * (-given).max(0.0).min(1.0);
                 }
                 // Neighbours not in the graph: the laid alone (the cut must not take this frame beside it
                 // without paying) or this frame alone (the same, the other way).
@@ -361,6 +388,7 @@ pub(crate) fn laid(
                 laid_inner[g] = look.inner[i];
                 laid_detail[g] = look.detail[i];
                 laid_light[g] = look.light[i];
+                laid_blown[g] = look.blown[i];
             }
         }
         if !progress(0.1 + 0.8 * (step + 1) as f64 / order.len() as f64) {
@@ -434,6 +462,10 @@ pub(crate) struct Look {
     /// How far that is to be believed, up to 1: in the dark the noise is what is fine, and the frame with more of
     /// it is the worse one.
     pub(crate) light: Vec<f32>,
+    /// How far its light there is lost, 0 to 1: a channel at the sensor's white or next to it.
+    pub(crate) blown: Vec<f32>,
+    /// The light its frame was given (`Frame::exposure`).
+    pub(crate) exposure: f64,
 }
 
 impl Look {
@@ -452,6 +484,26 @@ impl Look {
     }
 }
 
+/// How far the light is lost about `p`: the brightest of the three channels at nine places up to `reach` pixels away
+/// (`picture::lost`), their mean.
+fn blown(picture: &Picture, p: (f64, f64), reach: f64) -> f32 {
+    let mut sum = 0.0f32;
+    for dy in -1..=1 {
+        for dx in -1..=1 {
+            let x = (p.0 + dx as f64 * reach).round();
+            let y = (p.1 + dy as f64 * reach).round();
+            let Some(c) = picture.sample(
+                x.max(0.0).min((picture.width - 1) as f64),
+                y.max(0.0).min((picture.height - 1) as f64),
+            ) else {
+                continue;
+            };
+            sum += lost(c[0].max(c[1]).max(c[2]));
+        }
+    }
+    sum / 9.0
+}
+
 /// Frame `i` on the grid: for each cell its outline covers, the log of its luminance (corrected by its exposure,
 /// from the luminance level nearest the cell's size), how far in from its edges, and its detail.
 fn look(
@@ -463,28 +515,17 @@ fn look(
     gh: usize,
     photometric: &Photometric,
 ) -> Look {
-    let (mut lo, mut hi) = ((i64::MAX, i64::MAX), (i64::MIN, i64::MIN));
-    let (w, h, n) = (v.picture.width as f64, v.picture.height as f64, 32);
-    for k in 0..=n {
-        let t = k as f64 / n as f64;
-        for (x, y) in [(t * w, 0.0), (t * w, h), (0.0, t * h), (w, t * h)] {
-            let Some(p) = plan
-                .projection
-                .place(plan.middle.apply(v.direction(x - 0.5, y - 0.5)))
-            else {
-                continue;
-            };
-            let (px, py) = (
-                ((p.0 * plan.focal + plan.origin.0) / cell as f64) as i64,
-                ((p.1 * plan.focal + plan.origin.1) / cell as f64) as i64,
-            );
-            lo = (lo.0.min(px), lo.1.min(py));
-            hi = (hi.0.max(px), hi.1.max(py));
-        }
-    }
-    if !(lo.0 <= hi.0) {
+    let (w, h) = (v.picture.width as f64, v.picture.height as f64);
+    let Some((from, to)) = Plan::bounds(v, plan.projection, &plan.middle, 32) else {
         return Look::default();
-    }
+    };
+    let at = |p: (f64, f64)| {
+        (
+            ((p.0 * plan.focal + plan.origin.0) / cell as f64) as i64,
+            ((p.1 * plan.focal + plan.origin.1) / cell as f64) as i64,
+        )
+    };
+    let (lo, hi) = (at(from), at(to));
     let (x0, y0) = ((lo.0 - 1).max(0), (lo.1 - 1).max(0));
     let (x1, y1) = ((hi.0 + 1).min(gw as i64 - 1), (hi.1 + 1).min(gh as i64 - 1));
     if !(x0 <= x1 && y0 <= y1) {
@@ -501,6 +542,8 @@ fn look(
         inner: vec![-1.0; lw * lh],
         detail: vec![],
         light: vec![0.0; lw * lh],
+        blown: vec![0.0; lw * lh],
+        exposure: v.exposure,
     };
     // The level whose pixels are nearest a cell's size in the frame: the frame's pixels a plan pixel, at its
     // middle.
@@ -514,6 +557,9 @@ fn look(
     let (lum, fine) = (&v.levels[level], &v.levels[0]);
     let mut raw = vec![-1.0f32; lw * lh];
     let half = 0.5 * w.min(h);
+    // What the frame was given beyond the reference is not counted as light: it may be the sensor's gain, which
+    // makes the noise brighter with the rest.
+    let less = steady::exp(-v.exposure.max(0.0)) as f32;
     let lg = |j: usize| -> f32 { steady::lnf(fine.values[j].max(1e-4)) };
     for cy in y0..=y1 {
         for cx in x0..=x1 {
@@ -537,7 +583,9 @@ fn look(
             let k = (cy - y0) * lw + (cx - x0);
             look.value[k] = steady::lnf(l.max(1e-4) / photometric.factor(i, v, p.0, p.1));
             look.inner[k] = (edge / half).min(1.0) as f32;
-            look.light[k] = l * l / (l * l + DIM * DIM);
+            let least = l * less;
+            look.light[k] = least * least / (least * least + DIM * DIM);
+            look.blown[k] = blown(&v.picture, p, ratio / 2.0);
             // The detail: the Laplacian at the finest level, at points a pixel or more apart across the cell.
             let (fx, fy) = (
                 (p.0 + 0.5) / fine.scale - 0.5,

@@ -1750,7 +1750,7 @@ fn round_up(v: usize, m: usize) -> usize {
 
 /// How far from the picture's middle, across and up, a frame may reach for the picture to be drawn flat when that
 /// is asked for (`flat_reach`, `own::Shape::straight`), in degrees: what Tonalité for iPhone's own merge allows
-/// (`stitch`'s `shape`), so a capture the phone draws with its straight lines straight can be drawn so here. A
+/// (`stitch::projections`; beyond it, only with the far edges cut), so a capture the phone draws with its straight lines straight can be drawn so here. A
 /// flat picture stretches by 1 / cos² of that angle at its edge: three times at 55°.
 pub const FLAT_REACH: f64 = 55.0;
 
@@ -2426,6 +2426,10 @@ impl Canvas {
             detail: vec![0.0; lw * lh],
             // No detail is read here, and so none is weighed.
             light: vec![0.0; lw * lh],
+            // Nor is what a frame lost (each frame's light comes from its file, `Input::light`, and is brought to the
+            // reference's by the solve).
+            blown: vec![0.0; lw * lh],
+            exposure: 0.0,
         };
         for v in 0..lh {
             let py = ((y0 + v) * cell + cell / 2).min(lay.h - 1);

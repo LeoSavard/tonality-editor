@@ -21,6 +21,12 @@
 //! merge on a cylinder, for less memory and a smaller file (`merged_<package>_cylinder.dng`; the owner: "I would
 //! once again give the option to the user").
 //!
+//! A phone that merged the package sends its own picture instead of the frames (the owner, 2026-12-24: "I would send
+//! the finished panorama and its seam map instead of the original files"): `merged_<package>.dng`, with `merge.json`
+//! and `panorama.json`. That picture is the first merge, filed as it is; nothing is merged here. The further ways need
+//! the frames, which can be sent after (`unsent` names those not here). A burst's kept frames are never waited for
+//! unless the plan announced them.
+//!
 //! Where a package stands is kept beside its files, in `<package>/.tonality.json`: whose it is, the choice, the state
 //! (`receiving`, `ready`, `queued`, `merging`, `merged`, `failed`, `cancelled`), the files still to come, the merge's
 //! progress, why it failed, and where its DNG went; then the same for each further way asked for (`renders`). A
@@ -39,6 +45,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use tonality_merge::package::{self, Package};
 use tonality_merge::ways::Way;
 
 use crate::App;
@@ -176,6 +183,12 @@ struct Record {
     /// The files its record names that aren't here yet; `panorama.json` until it is.
     #[serde(default)]
     missing: Vec<String>,
+    /// The phone's own merge came with it: its first merge.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    finished: bool,
+    /// Of a package whole without them, the files a merge here would need: the phone sent its own merge instead.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    unsent: Vec<String>,
     /// Where the package stands, and its first merge: `state`, `progress`, `stage`, `error`, `result`, `job`, `made`.
     #[serde(flatten)]
     first: Going,
@@ -237,6 +250,10 @@ impl Record {
                 Some("It is being merged that way already.".into())
             }
             Some(Standing::Merged) => Some("It is merged that way already.".into()),
+            _ if !self.unsent.is_empty() => Some(
+                "The phone sent the picture it made, not its frames: send them from the phone first."
+                    .into(),
+            ),
             _ => None,
         }
     }
@@ -310,23 +327,52 @@ fn save(dir: &FsPath, r: &Record) {
     }
 }
 
-/// The record's files not in `dir` yet, or why the record doesn't read; `panorama.json` until it is here.
+/// The files the package's first merge waits for, not in `dir` yet, or why the record doesn't read: `panorama.json`
+/// until it is here; then the phone's own merge, where a plan announced it, and no frame; else the record's files, a
+/// burst's kept frames only where a plan announced them.
 fn missing(dir: &FsPath) -> Result<Vec<String>, String> {
-    if !dir.join(tonality_merge::package::FILE).is_file() {
-        return Ok(vec![tonality_merge::package::FILE.to_string()]);
+    if !dir.join(package::FILE).is_file() {
+        return Ok(vec![package::FILE.to_string()]);
     }
-    let package = tonality_merge::package::Package::read(dir)?;
-    let mut out: Vec<String> = package
+    let record = Package::read(dir)?;
+    if package::finished(dir).is_some() {
+        return Ok(vec![]);
+    }
+    let coming = announced(dir).unwrap_or_default();
+    if let Some(name) = package::finished_name(dir).filter(|n| coming.contains(n)) {
+        return Ok(vec![name]);
+    }
+    let needed = record.needed();
+    let mut out: Vec<String> = record
         .files()
         .into_iter()
-        .filter(|f| !dir.join(f).is_file())
+        .filter(|f| !dir.join(f).is_file() && (needed.contains(f) || coming.contains(f)))
         .collect();
     out.dedup();
     Ok(out)
 }
 
+/// The files a merge here needs that aren't in `dir`.
+fn unsent(dir: &FsPath) -> Vec<String> {
+    let needed = Package::read(dir).map(|p| p.needed()).unwrap_or_default();
+    needed
+        .into_iter()
+        .filter(|f| !dir.join(f).is_file())
+        .collect()
+}
+
 /// `r` brought up to what has arrived, while it is still arriving.
 fn refresh(dir: &FsPath, r: &mut Record) {
+    settle(dir, r);
+    // Once it is whole: the frames may still come after the phone's own merge is filed.
+    r.finished = package::finished(dir).is_some();
+    r.unsent = match r.first.state {
+        Standing::Receiving => vec![],
+        _ => unsent(dir),
+    };
+}
+
+fn settle(dir: &FsPath, r: &mut Record) {
     if !matches!(r.first.state, Standing::Receiving | Standing::Ready) {
         return;
     }
@@ -386,17 +432,18 @@ pub(crate) async fn announce(app: &App, plan: &[crate::push::Planned]) {
     }
 }
 
+/// The files the last plan announced for the package in `dir`; `None` where no plan said.
+fn announced(dir: &FsPath) -> Option<Vec<String>> {
+    serde_json::from_slice(&std::fs::read(dir.join(ANNOUNCED)).ok()?).ok()
+}
+
 /// Whether every file the last plan announced for the package in `dir` is here (true where no plan said).
 fn announced_here(dir: &FsPath) -> bool {
-    let Ok(text) = std::fs::read(dir.join(ANNOUNCED)) else {
-        return true;
-    };
-    let Ok(files) = serde_json::from_slice::<Vec<String>>(&text) else {
-        return true;
-    };
-    files
-        .iter()
-        .all(|f| f.split('/').all(plain) && dir.join(f).is_file())
+    announced(dir).is_none_or(|files| {
+        files
+            .iter()
+            .all(|f| f.split('/').all(plain) && dir.join(f).is_file())
+    })
 }
 
 pub(crate) async fn belongs(app: &App, package: &str, owner: &str, person: &str) -> bool {
@@ -458,7 +505,8 @@ fn ways_view(r: &Record, offers: Option<&Value>) -> Vec<Value> {
             }
             None => continue,
         };
-        if let Some(o) = offer.filter(|_| open) {
+        // The phone's own merge is filed, not made: it needs nothing.
+        if let Some(o) = offer.filter(|_| open && !(way == Way::Phone && r.finished)) {
             for k in ["width", "height", "times", "needs", "fits"] {
                 if !o[k].is_null() {
                     e[k] = o[k].clone();
@@ -491,8 +539,9 @@ async fn offers(app: &App, dir: &FsPath) -> Option<Value> {
 }
 
 /// A package as the routes answer it: `{ id, owner, merge, state, day, missing, files, progress, stage?, error?,
-/// result?, made?, ways }`: `state` to `result` the package's and its first merge's, `made` that picture's size, `ways`
-/// every merge of it asked for (`ways_view`; a single package's answer adds the ways on offer, and `memoryFree`).
+/// result?, made?, finished?, unsent?, ways }`: `state` to `result` the package's and its first merge's, `made` that
+/// picture's size, `finished` and `unsent` the phone's own merge sent in place of its frames, `ways` every merge of it
+/// asked for (`ways_view`; a single package's answer adds the ways on offer, and `memoryFree`).
 fn view(dir: &FsPath, r: &Record) -> Value {
     let id = dir
         .file_name()
@@ -520,6 +569,12 @@ fn view(dir: &FsPath, r: &Record) -> Value {
         "progress": r.first.progress,
         "ways": ways_view(r, None),
     });
+    if r.finished {
+        v["finished"] = json!(true);
+    }
+    if !r.unsent.is_empty() {
+        v["unsent"] = json!(r.unsent);
+    }
     for (k, x) in [
         ("stage", json!(r.first.stage)),
         ("error", json!(r.first.error)),
@@ -545,6 +600,8 @@ pub(crate) async fn arrived(app: &Arc<App>, package: &str, from: &Sender) -> Opt
             merge: from.merge,
             day: from.day.clone(),
             missing: vec![],
+            finished: false,
+            unsent: vec![],
             first: Going::new(Standing::Receiving),
             renders: vec![],
         });
@@ -726,11 +783,29 @@ async fn by_worker(app: &App, dir: &FsPath, out: &FsPath, way: Way) -> Ended {
     }
 }
 
-/// Merge the package in `dir` one `way`, file the DNG, and keep how it ended.
+/// The phone's own merge as `merge.json` beside it says it, where that came with it and reads.
+fn phones_picture(dir: &FsPath) -> Option<Picture> {
+    let d = tonality_merge::stitch::Decided::read(dir)?;
+    Some(Picture {
+        width: d.solution.width,
+        height: d.solution.height,
+        method: d.method,
+        times: None,
+    })
+}
+
+/// Merge the package in `dir` one `way`, file the DNG, and keep how it ended. The phone's way of a package whose
+/// merge the phone sent is that file, which stays with the package.
 async fn run(app: &Arc<App>, package: &str, dir: &FsPath, way: Way) {
-    let out = dir.join(out_name(way));
-    let _ = std::fs::remove_file(&out);
-    let ended = by_worker(app, dir, &out, way).await;
+    let own = (way == Way::Phone)
+        .then(|| package::finished(dir))
+        .flatten();
+    let written = dir.join(out_name(way));
+    let _ = std::fs::remove_file(&written);
+    let (out, ended) = match own {
+        Some(f) => (f, Ended::Merged(phones_picture(dir))),
+        None => (written.clone(), by_worker(app, dir, &written, way).await),
+    };
     // Given up meanwhile: nothing is filed.
     let (day, wanted) = {
         let _g = LOCK.lock().await;
@@ -746,7 +821,7 @@ async fn run(app: &Arc<App>, package: &str, dir: &FsPath, way: Way) {
         Ended::Merged(_) => Some(Err("The worker wrote no DNG.".to_string())),
         _ => None,
     };
-    let _ = std::fs::remove_file(&out);
+    let _ = std::fs::remove_file(&written);
     let _g = LOCK.lock().await;
     let Some(mut r) = load_running(dir) else {
         return;
@@ -904,9 +979,11 @@ async fn stop(app: &App, package: &str, way: Option<Way>) -> Result<(), (StatusC
     Ok(())
 }
 
-/// What `/api/device/capabilities` says of panoramas: `{ receive, merge, ways }`, `merge` whether this server's
-/// worker merges them (`/v1/capabilities`' `panoramaMerge`), `ways` the ways it can (`panoramaWays`: `phone`, the
-/// first, then `larger` and `server`, asked for once the first is filed); none where it merges none.
+/// What `/api/device/capabilities` says of panoramas: `{ receive, finished, merge, ways }`, `finished` whether the
+/// phone's own merge of a package is taken in place of its frames, and a burst's kept frames not waited for; `merge`
+/// whether this server's worker merges them (`/v1/capabilities`' `panoramaMerge`), `ways` the ways it can
+/// (`panoramaWays`: `phone`, the first, then `larger` and `server`, asked for once the first is filed); none where it
+/// merges none.
 pub async fn capabilities(app: &App) -> Value {
     let said = app
         .http
@@ -927,7 +1004,7 @@ pub async fn capabilities(app: &App) -> Value {
         (_, true) => json!([Way::Phone]),
         _ => json!([]),
     };
-    json!({ "receive": true, "merge": merge, "ways": ways })
+    json!({ "receive": true, "finished": cfg!(feature = "intake"), "merge": merge, "ways": ways })
 }
 
 // ---------- the routes
@@ -1639,6 +1716,142 @@ pub(crate) mod tests {
         ]
     }
 
+    /// What the phone sends of a package it merged: its own picture, what its merge decided, and the record.
+    fn finished(pano: &str) -> Vec<(String, Vec<u8>)> {
+        let case: Value =
+            serde_json::from_str(include_str!("../../../contract/phone/panorama-merge.json"))
+                .unwrap();
+        let decided = json!({ "version": 1, "method": "Tonalité stitch 6", "notes": [],
+                              "solution": case["cases"][0]["solution"] });
+        let record = package(pano).remove(1);
+        let at = |f: &str| format!("Tonalité/Shots/{pano}/{f}");
+        vec![
+            (
+                at(&format!("merged_{pano}.dng")),
+                b"the phone's picture".to_vec(),
+            ),
+            (at("merge.json"), decided.to_string().into_bytes()),
+            record,
+        ]
+    }
+
+    /// The phone's own merge sent in place of its frames: filed as it is, the worker asked for nothing; the further
+    /// ways wait for the frames, which are sent after without the first merge being touched.
+    #[tokio::test]
+    async fn the_phones_own_merge_is_filed_as_it_is() {
+        let pano = "pano-20261220-101011";
+        let s = server().await;
+        *s.does.lock().unwrap() = Does::Fails;
+        let files = finished(pano);
+        let plan = s.plan(&files, "arrival").await;
+        // Whatever comes first, the picture and what was decided are waited for, and no frame.
+        let first = s.send(&plan, &files[2].0, &files[2].1).await;
+        assert_eq!(first["panorama"]["state"], "receiving", "{first}");
+        assert_eq!(
+            first["panorama"]["missing"],
+            json!([format!("merged_{pano}.dng")])
+        );
+        assert!(first["panorama"]["unsent"].is_null(), "{first}");
+        s.send(&plan, &files[0].0, &files[0].1).await;
+        s.send(&plan, &files[1].0, &files[1].1).await;
+        let v = s.settled(pano).await;
+        assert_eq!(
+            (&v["state"], &v["finished"]),
+            (&json!("merged"), &json!(true)),
+            "{v}"
+        );
+        assert_eq!(
+            std::fs::read(s.merged(pano)).unwrap(),
+            b"the phone's picture"
+        );
+        assert_eq!(
+            v["result"]["key"],
+            tonality_xmp::sha1_file(&s.merged(pano)).unwrap()
+        );
+        assert_eq!(v["made"]["method"], "Tonalité stitch 6", "{v}");
+        assert!(v["made"]["width"].as_u64().unwrap() > 0);
+        let kept = s.tmp.path().join("state/panoramas").join(pano);
+        assert!(kept.join(format!("merged_{pano}.dng")).is_file());
+
+        // Its frames are on the phone: no other way of it yet, and why.
+        assert_eq!(
+            v["unsent"],
+            json!(["motion.csv", "001-main.dng", "002-main.dng"])
+        );
+        assert_eq!(v["ways"].as_array().unwrap().len(), 1, "{v}");
+        let (st, why) = s.refused(pano, "larger").await;
+        assert_eq!(st, StatusCode::CONFLICT);
+        assert!(why.contains("not its frames"), "{why}");
+
+        // Sent after, but for the burst's kept frame.
+        *s.does.lock().unwrap() = Does::Writes;
+        let frames: Vec<_> = package(pano)
+            .into_iter()
+            .filter(|(p, _)| !p.ends_with("-b01.dng"))
+            .collect();
+        let plan = s.plan(&frames, "arrival").await;
+        for (p, b) in &frames {
+            s.send(&plan, p, b).await;
+        }
+        let v = s.settled(pano).await;
+        assert!(v["unsent"].is_null(), "{v}");
+        assert_eq!(v["state"], "merged");
+        assert_eq!(way(&v, "larger")["state"], "offered", "{v}");
+        let (st, _) = s.ask(pano, json!({ "way": "larger" })).await;
+        assert_eq!(st, StatusCode::ACCEPTED);
+        let v = s.settled(pano).await;
+        assert_eq!(way(&v, "larger")["state"], "merged", "{v}");
+        assert_eq!(
+            std::fs::read(s.merged(pano)).unwrap(),
+            b"the phone's picture"
+        );
+    }
+
+    /// The phone's own merge, to be merged later: it waits, and needs nothing of the worker to be filed.
+    #[tokio::test]
+    async fn the_phones_own_merge_waits_when_asked_to() {
+        let pano = "pano-20261220-101012";
+        let s = server().await;
+        *s.does.lock().unwrap() = Does::Fails;
+        let files = finished(pano);
+        let plan = s.plan(&files, "later").await;
+        for (p, b) in &files {
+            s.send(&plan, p, b).await;
+        }
+        let v = s.settled(pano).await;
+        assert_eq!(v["state"], "ready", "{v}");
+        assert_eq!(
+            way(&v, "phone"),
+            &json!({ "way": "phone", "state": "offered" })
+        );
+        let (st, _) = s.ask(pano, json!({})).await;
+        assert_eq!(st, StatusCode::ACCEPTED);
+        assert_eq!(s.settled(pano).await["state"], "merged");
+        assert_eq!(
+            std::fs::read(s.merged(pano)).unwrap(),
+            b"the phone's picture"
+        );
+    }
+
+    /// A burst's kept frames the plan didn't announce stay on the phone: the package is whole without them.
+    #[tokio::test]
+    async fn a_bursts_kept_frames_are_not_waited_for() {
+        let pano = "pano-20261220-101013";
+        let s = server().await;
+        let mut files = package(pano);
+        files.retain(|(p, _)| !p.ends_with("-b01.dng"));
+        let record = files.remove(1);
+        files.push(record);
+        let plan = s.plan(&files, "arrival").await;
+        for (p, b) in &files {
+            s.send(&plan, p, b).await;
+        }
+        let v = s.settled(pano).await;
+        assert_eq!(v["state"], "merged", "{v}");
+        assert_eq!(std::fs::read(s.merged(pano)).unwrap(), b"merged DNG");
+        assert!(v["finished"].is_null() && v["unsent"].is_null(), "{v}");
+    }
+
     /// Merge on arrival: the package arrives file by file into this server's storage (`receiving`, with what is still
     /// to come), the last one starts the merge, and the merge is filed in the photo folder on the package's day as
     /// `merged_<package>.dng`, known by its key; sent again, every file is here, and one of another size is refused.
@@ -1901,7 +2114,8 @@ pub(crate) mod tests {
         .unwrap();
         assert_eq!(
             capabilities(&app).await,
-            json!({ "receive": true, "merge": true, "ways": ["phone", "larger", "server", "cylinder"] })
+            json!({ "receive": true, "finished": true, "merge": true,
+                    "ways": ["phone", "larger", "server", "cylinder"] })
         );
         // The list says what was made, and asks the worker nothing.
         let (_, all) = s.json("GET", "/api/panoramas", Value::Null).await;
