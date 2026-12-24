@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! The merge's contract with the phone: `contract/phone/panorama-merge.json` holds what Tonalité for iPhone's merge
-//! decides of two made-up panoramas (its `StitchTests/ContractTests.swift` makes the file). The same pictures are
+//! decides of three made-up panoramas (its `StitchTests/ContractTests.swift` makes the file). The same pictures are
 //! drawn here, merged by this crate's writing of the method, and held to the phone's numbers.
 //!
 //! The world is the phone's `ContractWorld`, written again: a wall painted with noise, seen by pinhole cameras
@@ -12,6 +12,7 @@
 use super::frame::Frame;
 use super::picture::{Picture, code};
 use super::rotation::{Intrinsics, Rotation};
+use super::steady;
 use super::{Decided, Limits, Merged, Options, Solution, drawn, drawn_larger, panorama};
 use serde::Deserialize;
 
@@ -74,6 +75,7 @@ fn picture(
     tint: [f64; 3],
     vignette: f64,
     bump: f64,
+    clipped: bool,
 ) -> Picture {
     let mut rgb = vec![0u16; width * height * 3];
     let r = &rotation.0;
@@ -108,9 +110,10 @@ fn picture(
             let (dx, dy) = (x as f64 + 0.5 - cx, y as f64 + 0.5 - cy);
             let k = gain * (1.0 - vignette * (dx * dx + dy * dy) / half2) / 4.0;
             let i = (y * width + x) * 3;
-            rgb[i] = code((sum[0] * k * tint[0]) as f32);
-            rgb[i + 1] = code((sum[1] * k * tint[1]) as f32);
-            rgb[i + 2] = code((sum[2] * k * tint[2]) as f32);
+            let most = if clipped { 1.0f32 } else { f32::INFINITY };
+            rgb[i] = code(((sum[0] * k * tint[0]) as f32).min(most));
+            rgb[i + 1] = code(((sum[1] * k * tint[1]) as f32).min(most));
+            rgb[i + 2] = code(((sum[2] * k * tint[2]) as f32).min(most));
         }
     }
     Picture::new(width, height, rgb)
@@ -118,7 +121,8 @@ fn picture(
 
 /// One frame of a case: where the phone's motion said it looked (the sines of its yaw and pitch), how far from
 /// there it truly looked, where the camera stood, its exposure, what its red, green and blue are each multiplied by
-/// besides (the light's colour when it was taken), and how far its middle is drawn aside.
+/// besides (the light's colour when it was taken), how far its middle is drawn aside, and the light its exposure is
+/// said to have given it against the first's (seconds × ISO).
 #[derive(Clone, Copy)]
 struct Shot {
     yaw: f64,
@@ -128,6 +132,7 @@ struct Shot {
     gain: f64,
     tint: [f64; 3],
     bump: f64,
+    light: f64,
 }
 
 struct Scene {
@@ -136,6 +141,8 @@ struct Scene {
     focal: f64,
     vignette: f64,
     shots: Vec<Shot>,
+    /// Its pictures end at the sensor's white, 1.
+    clipped: bool,
 }
 
 const WIDTH: usize = 384;
@@ -157,6 +164,7 @@ fn turned() -> Scene {
             [1.0; 3]
         },
         bump: 0.0,
+        light: 1.0,
     };
     Scene {
         said: 520.0,
@@ -168,6 +176,7 @@ fn turned() -> Scene {
             shot(0.15, -0.11, (0.001, 0.003), 0.5),
             shot(-0.15, -0.11, (-0.002, -0.002), 1.03),
         ],
+        clipped: false,
     }
 }
 
@@ -189,13 +198,42 @@ fn moved() -> Scene {
                     gain: 1.0,
                     tint: [1.0; 3],
                     bump: if k == 1 { 3.0 } else { 0.0 },
+                    light: 1.0,
                 }
             })
             .collect(),
+        clipped: false,
     }
 }
 
-/// The scene's frames as a panorama's come in: looking where the motion said.
+/// Four frames in a row, each given its own exposure and saying it, near enough: four times the first's light, twice
+/// and half. What is brightest in the second is lost there, and whole in the frames beside it where they see it.
+fn exposed() -> Scene {
+    let shot = |yaw, pitch, off, gain, light| Shot {
+        yaw,
+        pitch,
+        off,
+        position: [0.0; 3],
+        gain,
+        tint: [1.0; 3],
+        bump: 0.0,
+        light,
+    };
+    Scene {
+        said: 520.0,
+        focal: 520.0,
+        vignette: 0.2,
+        shots: vec![
+            shot(0.3, 0.0, (0.001, -0.002), 0.4, 1.0),
+            shot(0.1, 0.01, (-0.002, 0.001), 1.65, 4.0),
+            shot(-0.1, -0.01, (0.002, 0.001), 0.78, 2.0),
+            shot(-0.3, 0.0, (-0.001, 0.002), 0.2, 0.5),
+        ],
+        clipped: true,
+    }
+}
+
+/// The scene's frames as a panorama's come in: looking where the motion said, and lost light as `develop` has it.
 fn frames(scene: &Scene) -> Vec<Frame> {
     scene
         .shots
@@ -212,8 +250,10 @@ fn frames(scene: &Scene) -> Vec<Frame> {
                 s.tint,
                 scene.vignette,
                 s.bump,
-            );
-            Frame::new(
+                scene.clipped,
+            )
+            .whitened(s.light as f32);
+            let mut frame = Frame::new(
                 &format!("{:03}-main.dng", k + 1),
                 "main",
                 picture,
@@ -223,7 +263,9 @@ fn frames(scene: &Scene) -> Vec<Frame> {
                     cx: WIDTH as f64 / 2.0,
                     cy: HEIGHT as f64 / 2.0,
                 },
-            )
+            );
+            frame.exposure = steady::ln(s.light);
+            frame
         })
         .collect()
 }
@@ -563,7 +605,11 @@ fn the_merge_is_the_phones() {
         contract.method,
         super::METHOD
     );
-    let scenes = [("turned", turned()), ("moved", moved())];
+    let scenes = [
+        ("turned", turned()),
+        ("moved", moved()),
+        ("exposed", exposed()),
+    ];
     assert_eq!(
         contract
             .cases
@@ -748,7 +794,11 @@ fn averaged(merged: &Merged, by: usize) -> Vec<Option<[f32; 3]>> {
 /// picture, averaged back down two by two, the small one.
 #[test]
 fn what_was_decided_is_drawn_larger() {
-    for (name, scene) in [("turned", turned()), ("moved", moved())] {
+    for (name, scene) in [
+        ("turned", turned()),
+        ("moved", moved()),
+        ("exposed", exposed()),
+    ] {
         let notes = vec!["panorama, main, exposure held".to_string()];
         let whole = panorama(
             frames(&scene),

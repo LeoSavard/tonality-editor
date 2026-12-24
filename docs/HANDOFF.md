@@ -34,6 +34,9 @@ machine without a GPU encoder catches the contract's machine-dependent values (b
 2026-12-22).
 
 **Landed since 2026-12-21** (newest first; PEER.md has the details the phone needs):
+- **The phone's method takes frames each exposed on its own, here too** (branch `panorama-each-exposure`, stacked on
+  `panorama-even-light`, not merged; PEER S-58; "Frames each exposed on its own", below): `Tonalité stitch 5`, for the
+  phone's new switch Vary. To land with the phone's branch of the same name.
 - **The phone's method reads the dark, here too** (branch `panorama-even-light`, from main, not merged; PEER S-57;
   "The phone's method in a dark scene", below): `Tonalité stitch 4`, `stitch::tones`, the exposure, colour and tone
   fits weighed by light, the seams' preference for detail too. To land with the phone's branch of the same name.
@@ -164,8 +167,8 @@ renders to be the same, or have both versions coexist in peace." What was built 
 phone's side is its branch of the same name (tonalite-ios, docs/PANORAMA.md, "The same merge on the server").
 
 - **Built, in `tonality-merge`:** `stitch`, the phone's merge written again file for file (`METHOD`, "Tonalité
-  stitch 1" then; 2 since `panorama-light-change`, 3 since `panorama-seams-meet` and 4 since `panorama-even-light`,
-  above); `stitch::Decided` and `stitch::drawn`, a picture drawn from what a merge decided (the package's
+  stitch 1" then; 2 since `panorama-light-change`, 3 since `panorama-seams-meet`, 4 since `panorama-even-light`
+  and 5 since `panorama-each-exposure`, above); `stitch::Decided` and `stitch::drawn`, a picture drawn from what a merge decided (the package's
   `merge.json`, which the phone's merge now writes); `stitch::editor` (feature `editor`), the editor's ingest and DNG
   writer around it: `merge_package(gpu, ingest, folder, out, software, options, progress)` is a folder in and the
   merged file out. `pano::METHOD` names the server's own solve.
@@ -199,6 +202,32 @@ phone's side is its branch of the same name (tonalite-ios, docs/PANORAMA.md, "Th
   offers more ("A choice after the first render", next).
 - **Waiting on the owner:** whether the software renderer's ingest of clipped highlights is looked at (the research
   section, "What is not known", 3).
+
+## Frames each exposed on its own (2026-12-24), branch `panorama-each-exposure`
+
+Stacked on `panorama-even-light`; not merged, no pull request. The phone's side is its branch of the same name
+(tonalite-ios fb2b93e, docs/PANORAMA.md, "Each direction exposed on its own"; PEER P-61), and **the two land
+together**, after method 4's two. The owner, of the iPhone's own camera: it "exposes the photos for a different amount
+of time depending on the darkness of the scene, but it matches the overall brightness very well". The phone has a
+switch for it now (Vary, off by default until the owner has compared both), and the merge had to be ready:
+[research/multi-frame-and-denoise.md](research/multi-frame-and-denoise.md), "Frames each exposed on its own".
+
+- **Built, in `stitch`** (`METHOD`, "Tonalité stitch 5"): `Frame::exposure`, from the record's `exposureSeconds` and
+  `iso` (`develop`); `Photometric::fit` begins from it; `Picture::whitened`; `seams::Look::blown`, and the costs
+  `LOST` and `CLAIMED`. `contract/phone/panorama-merge.json` is the phone's new one, with a third case, `exposed`,
+  copied by hand as before (`SOURCE` says its commit). What a `merge.json` carries has the same shape.
+- **Checks run:** `./dev/run ./dev/ci-checks` whole on the software renderer, in a worktree: all eleven steps passed.
+  In them, `stitch::contract` against the phone's new file, three cases, every number 0.0 apart, decided here and drawn
+  as decided, and one new in `stitch`, of a frame's exposure read from the record.
+- **Measured** on the NVIDIA card, on six of the owner's captures of one exposure (read where they are, nothing of
+  them here): the two frames of a seam are less far apart along it than with method 4 on all six, under half on three;
+  6 to 21 s each. The same captures with their sensels multiplied and clipped, as if each direction had had its own
+  exposure: the picture looks as the one of one exposure does, by this method and by this server's own solve.
+- **Not checked:** (1) No capture has directions of truly different exposures yet: that the raw follows seconds × ISO is
+  assumed, and the fits take up what it doesn't. (2) Nothing through the worker's job or in a browser. (3) This
+  server's own solve (`pano`) knows nothing of the exposures or of what a frame lost: it was looked at on one such
+  made-up capture, small, and no more.
+- **For the phone:** PEER S-58. Nothing to change there beyond its own branch.
 
 ## The phone's method in a dark scene (2026-12-24), branch `panorama-even-light`
 

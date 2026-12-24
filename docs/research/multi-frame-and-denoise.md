@@ -249,8 +249,9 @@ differs). Two methods give two pictures. So the phone's is now here too, and is 
 (`align`, `matches`, `adjust`, `lens`, `photometric`, `seams`, `maxflow`, `render`, `picture`, `mosaic` and the
 top-level `merge`), in the phone's order and at its precision: `f32` where it has `Float`, sums added in the same
 sequence, the first of equals where it takes the first; what runs on every core is what gives the same answer in any
-order. `stitch::METHOD` ("Tonalité stitch 4"; 1 until 2026-12-24, then 2, "A frame taken when the light had changed"
-below, 3, "Frames made to meet along the seams", and 4, "The fits read the dark", all the same day)
+order. `stitch::METHOD` ("Tonalité stitch 5"; 1 until 2026-12-24, then 2, "A frame taken when the light had changed"
+below, 3, "Frames made to meet along the seams", 4, "The fits read the dark", and 5, "Frames each exposed on its own", all the
+same day)
 is the phone's `Merge.method`: the last of a merge's notes before the picture's size, so in the merged file's
 description. The solve of the section above stays, for any camera's frames
 (`pano`) and for a package by `pano-package --own`, and says `method: Tonalité pano 3` in what it makes. The
@@ -385,6 +386,33 @@ decided. On the capture of 37 telephoto frames, on the card: decided here, 11 49
 middle stretch before and 0.044 after, where the scene and its noise alone make 0.034 to 0.045. What it leaves: a
 frame's darkest places are lifted a little by their noise, more in a noisier frame; and this server's own solve
 (`pano`) has none of this.
+
+**Frames each exposed on its own (2026-12-24, `Tonalité stitch 5`).** One exposure held through a panorama has to serve
+its brightest direction and its darkest. The phone can now give each direction its own, within two stops of its
+neighbours' (its docs/PANORAMA.md, "Each direction exposed on its own"; PEER P-61), and `stitch` follows its method,
+file for file:
+
+- **What is known is not fitted.** Where the record says every frame's seconds and ISO, a frame is developed as its own
+  exposure made it, and its gain begins from its light over the first frame's (`Frame::exposure`); the fit, and the
+  levelling on the middle one, are of what is left. The picture is as bright as the first photo's exposure made it, and
+  a frame that shares no place with another still has the right gain. Before, a frame was scaled by its DNG's
+  `BaselineExposure`, which is what the camera would brighten it by for a normal picture and says nothing of its light.
+- **Lost light stays white.** A lamp clipped in a frame given two stops more would come out two stops under the same
+  lamp clipped in the first: a grey one. Where all three channels are lost, they are brought to the first's white
+  (`Picture::whitened`).
+- **The seams keep what was not lost.** A cell lost in the frame given more light, and whole in the other, costs the
+  first (`seams::Look::blown`, `LOST`): nothing between frames of one exposure, all of it at a stop apart or more.
+- **Detail is claimed less near a frame's ends** (`CLAIMED`), where the sensor's noise is most at any light, and what a
+  frame was given beyond the first is not counted as light there: it may be the sensor's gain, which brightens the noise
+  with the rest. This is the one change that moves the seams of captures of one exposure.
+
+Held to the phone by the contract's three cases, the third four frames given 1, 4, 2 and 0.5 times the light and clipped
+at white: every number 0.0 apart, decided here and drawn as decided. On six captures of one exposure, how far
+apart the two frames of a seam are along it (the mean over the seams' cells of the difference in the log of the light,
+1 at most a cell), method 4 and then 5: 0.156 to 0.015, 0.043 to 0.019, 0.170 to 0.100, 0.289 to 0.143, 0.049 to 0.044
+and 0.057 to 0.033. On two captures whose sensels were multiplied and clipped
+as if each direction had had its own exposure, of some 5 400 cells lost in one frame and whole in another, 10 and 5
+were taken from the frame that lost them; without the cost, 3 247 and 3 388.
 
 **What was decided goes with the package.** One method is not enough for one picture. The develop is the editor's
 ingest on each side's own graphics hardware, and the phone's and this server's results differ in 0.001 to 0.016 % of

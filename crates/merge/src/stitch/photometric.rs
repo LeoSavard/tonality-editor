@@ -353,6 +353,10 @@ impl Photometric {
     /// overlap, no change. A lens's fall-off is believed from 3 stops down to half a stop up at the farthest point
     /// measured; a fit beyond is a fit of something else (parallax, a lamp, moving things): gains alone instead.
     /// `sights`: the places the frames share, each believed by its light.
+    ///
+    /// Frames exposed each on its own (`Frame::exposure`) begin from what their exposures gave them: what is fitted,
+    /// and levelled, is what is left. So the picture is as bright as the reference exposure made it, however many
+    /// frames were given more light or less, and a frame that shares no place with another still has its own.
     pub fn fit(frames: &[Frame], sights: &[Sight], reference: usize, level: bool) -> Photometric {
         let lenses = lenses_to_fit(frames, reference);
         let fitted = Self::fit_with(frames, sights, reference, &lenses, level);
@@ -379,8 +383,12 @@ impl Photometric {
         // Unknowns: a gain for each frame, then a and b for each lens.
         let n_gains = frames.len();
         let unknowns = n_gains + 2 * lenses.len();
+        let known = || Photometric {
+            gains: frames.iter().map(|f| f.exposure).collect(),
+            ..Self::none(n_gains)
+        };
         if !(n_gains >= 2 && sights.len() >= 20 * unknowns) {
-            return Self::none(n_gains);
+            return known();
         }
         // Each frame's lens among those fitted.
         let lens_of: Vec<Option<usize>> = frames
@@ -404,12 +412,12 @@ impl Photometric {
             }
             rows.push(Row {
                 coef,
-                value: s.apart(3),
+                value: s.apart(3) - (frames[s.a].exposure - frames[s.b].exposure),
                 weight: s.weight(3),
             });
         }
         let Some((solution, residual)) = settle(&rows, unknowns) else {
-            return Self::none(n_gains);
+            return known();
         };
         // The others' against the reference's; or against the middle one of those that share places.
         let shares = sharing(n_gains, sights);
@@ -419,7 +427,7 @@ impl Photometric {
             solution[reference]
         };
         let gains = (0..n_gains)
-            .map(|i| if shares[i] { solution[i] - zero } else { 0.0 })
+            .map(|i| frames[i].exposure + if shares[i] { solution[i] - zero } else { 0.0 })
             .collect();
         let mut falloff = BTreeMap::new();
         let mut reach = BTreeMap::new();

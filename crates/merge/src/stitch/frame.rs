@@ -22,6 +22,10 @@ pub struct Frame {
     pub camera: Intrinsics,
     /// How much this frame counts where frames overlap.
     pub priority: f32,
+    /// The light its exposure gave it against the reference frame's (seconds × ISO), as a log, where it is known: its
+    /// picture is as its own exposure made it, 1 the sensor's white, and its gain begins from this. 0, the
+    /// reference's own, or a picture brought to it already.
+    pub exposure: f64,
     /// Its luminance, smaller and smaller, for the alignment and the exposure fit.
     pub levels: Vec<Luminance>,
     /// The lens's distortion and what is left after it: none until `adjust` finds them.
@@ -47,6 +51,7 @@ impl Frame {
             rotation,
             camera,
             priority: 1.0,
+            exposure: 0.0,
             levels,
             distortion: Distortion::none(),
             warp: None,

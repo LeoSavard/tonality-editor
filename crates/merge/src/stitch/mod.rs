@@ -67,7 +67,7 @@ use std::path::Path;
 /// 4 (2026-12-24): the fits read the dark places two frames share, each believed by its light, where they read
 /// only what is over a hundredth of white; the tone smoothing gives way to what moved and is held less; the seams
 /// take the noise of a dark place for detail no more (`colours::Sight::weight`, `tones`, `seams::Look::light`).
-pub const METHOD: &str = "Tonalité stitch 4";
+pub const METHOD: &str = "Tonalité stitch 5";
 
 /// The exposure Tonalité's editor shows a camera's mosaic DNG at, whatever the file's own BaselineExposure: a
 /// merge of the camera's frames is written to open as bright as its middle frame does in the editor.
@@ -589,8 +589,17 @@ pub fn develop(
     }
     let read =
         |name: &str| mosaic::Mosaic::read(&folder.join(name)).map_err(|e| format!("{name}: {e}"));
+    // The light each frame's exposure gave it, against the first's, where the record says every one's: each is
+    // developed as its own exposure made it. Else the DNG's own gain (`BaselineExposure`), which is what the camera
+    // would brighten the frame by for a normal picture, and no measure of the light.
+    let lights: Vec<f64> = pano
+        .frames
+        .iter()
+        .map(|f| f.exposure_seconds.unwrap_or(0.0) * f.iso.unwrap_or(0.0))
+        .collect();
+    let said = lights.iter().all(|l| *l > 0.0 && l.is_finite());
     let mut reference: Option<f32> = None;
-    let mut frames = Vec::with_capacity(count);
+    let mut frames: Vec<Frame> = Vec::with_capacity(count);
     let (mut bursts, mut burst_frames, mut light) = (0usize, 0usize, 0.0f64);
     for (k, f) in pano.frames.iter().enumerate() {
         if !progress("Developing", k as f64 / count as f64) {
@@ -625,7 +634,17 @@ pub fn develop(
         let picture = match (pictures, &dng) {
             (Pictures::Developed(develop), Some(dng)) => {
                 let first = *reference.get_or_insert(dng.baseline_exposure);
-                mosaic::develop(dng, steady::exp2f(dng.baseline_exposure - first), develop)
+                let scale = if said {
+                    1.0
+                } else {
+                    steady::exp2f(dng.baseline_exposure - first)
+                };
+                let picture = mosaic::develop(dng, scale, develop);
+                if said {
+                    picture.map(|p| p.whitened((lights[k] / lights[0]) as f32))
+                } else {
+                    picture
+                }
             }
             (Pictures::Given(given), _) => given(&f.file),
             (Pictures::Developed(_), None) => unreachable!("a frame developed here was read"),
@@ -637,13 +656,11 @@ pub fn develop(
                     .map(|v| Intrinsics::from_field_of_view(v, f.width, f.height))
             })
             .unwrap_or_else(|| Intrinsics::from_field_of_view(70.0, picture.width, picture.height));
-        frames.push(Frame::new(
-            &f.file,
-            &pano.lens,
-            picture,
-            Rotation(f.rotation.m),
-            camera,
-        ));
+        let mut frame = Frame::new(&f.file, &pano.lens, picture, Rotation(f.rotation.m), camera);
+        if said {
+            frame.exposure = steady::ln(lights[k] / lights[0]);
+        }
+        frames.push(frame);
     }
     let mut notes = vec![format!(
         "panorama of {count} frames, {}{}",
@@ -658,6 +675,17 @@ pub fn develop(
         notes.push(format!(
             "{bursts} directions merged from {burst_frames} of the sensor's frames, {:.1} frames' light each on average",
             light / bursts as f64
+        ));
+    }
+    let most = frames
+        .iter()
+        .fold(f64::NEG_INFINITY, |m, f| m.max(f.exposure));
+    let least = frames.iter().fold(f64::INFINITY, |m, f| m.min(f.exposure));
+    if most - least > 0.1 * std::f64::consts::LN_2 {
+        notes.push(format!(
+            "each direction exposed on its own, {:+.1} to {:+.1} stops from the first",
+            least / std::f64::consts::LN_2,
+            most / std::f64::consts::LN_2
         ));
     }
     Ok(Developed {
@@ -1219,7 +1247,42 @@ fn draw(
 
 #[cfg(test)]
 mod tests {
-    use super::taken_local;
+    use super::{Pictures, develop, picture::Picture, taken_local};
+
+    /// A frame's light is what its record says of its exposure, against the first's; where one frame's record says
+    /// nothing, no frame has one.
+    #[test]
+    fn a_frames_exposure_is_what_the_record_says() {
+        let tmp = tempfile::tempdir().unwrap();
+        let record = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../contract/phone/panorama.json");
+        let mut record: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(record).unwrap()).unwrap();
+        let mut read = |seconds: serde_json::Value| {
+            record["frames"][0]["exposureSeconds"] = 0.01.into();
+            record["frames"][0]["iso"] = 100.into();
+            record["frames"][1]["exposureSeconds"] = seconds;
+            record["frames"][1]["iso"] = 200.into();
+            std::fs::write(tmp.path().join(crate::package::FILE), record.to_string()).unwrap();
+            let given = |_: &str| Ok(Picture::new(80, 64, vec![1000; 80 * 64 * 3]));
+            let d = develop(tmp.path(), &Pictures::Given(&given), &|_, _| true).unwrap();
+            let on_its_own = d.notes.iter().any(|n| {
+                n == "each direction exposed on its own, +0.0 to +2.0 stops from the first"
+            });
+            (
+                d.frames.iter().map(|f| f.exposure).collect::<Vec<_>>(),
+                on_its_own,
+            )
+        };
+        // Twice as long at twice the ISO: four times the light.
+        let (exposures, noted) = read(0.02.into());
+        assert_eq!(exposures[0], 0.0);
+        assert!(
+            (exposures[1] - 4f64.ln()).abs() < 1e-12 && noted,
+            "{exposures:?}"
+        );
+        assert_eq!(read(serde_json::Value::Null), (vec![0.0, 0.0], false));
+    }
 
     /// The date a merged picture's file carries is the phone's own clock's, told from the folder's name.
     #[test]

@@ -2426,6 +2426,10 @@ impl Canvas {
             detail: vec![0.0; lw * lh],
             // No detail is read here, and so none is weighed.
             light: vec![0.0; lw * lh],
+            // Nor is what a frame lost (each frame's light comes from its file, `Input::light`, and is brought to the
+            // reference's by the solve).
+            blown: vec![0.0; lw * lh],
+            exposure: 0.0,
         };
         for v in 0..lh {
             let py = ((y0 + v) * cell + cell / 2).min(lay.h - 1);
