@@ -1721,7 +1721,7 @@ pub(crate) mod tests {
         let case: Value =
             serde_json::from_str(include_str!("../../../contract/phone/panorama-merge.json"))
                 .unwrap();
-        let decided = json!({ "version": 1, "method": "Tonalité stitch 5", "notes": [],
+        let decided = json!({ "version": 1, "method": "Tonalité stitch 6", "notes": [],
                               "solution": case["cases"][0]["solution"] });
         let record = package(pano).remove(1);
         let at = |f: &str| format!("Tonalité/Shots/{pano}/{f}");
@@ -1768,7 +1768,7 @@ pub(crate) mod tests {
             v["result"]["key"],
             tonality_xmp::sha1_file(&s.merged(pano)).unwrap()
         );
-        assert_eq!(v["made"]["method"], "Tonalité stitch 5", "{v}");
+        assert_eq!(v["made"]["method"], "Tonalité stitch 6", "{v}");
         assert!(v["made"]["width"].as_u64().unwrap() > 0);
         let kept = s.tmp.path().join("state/panoramas").join(pano);
         assert!(kept.join(format!("merged_{pano}.dng")).is_file());

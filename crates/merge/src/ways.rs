@@ -172,12 +172,17 @@ pub fn fitted_own(frames: u64, memory: u64) -> u64 {
 /// says so and makes nothing (`own::CYLINDER_FLAT`).
 const CYLINDER_FROM: f64 = 90.0;
 
+/// The farthest a flat picture of the phone's may reach from its middle, degrees, for this server's own solve to
+/// draw it flat too (`pano::FLAT_REACH` and `own`'s leeway). Since the phone's method 6 its flat pictures go to 65°,
+/// the far edges of the view cut: there the own merge is not flat by itself, and has no cylinder beside it.
+const OWN_FLAT_TO: f64 = 57.0;
+
 /// A flat picture the phone decided, as this server's own solve would see it: `Some` where that solve by itself
 /// takes a cylinder of it (`CYLINDER_FROM`), with how much smaller a cylinder's picture is than the flat one's. Across, a
 /// cylinder is as wide as the angle where the flat picture is as wide as its tangents; up, the flat picture's top
 /// and bottom rise toward its sides by 1 / cos of the angle there, and a cylinder's do not: 0.44 in all at 52°
 /// either side (0.51 measured on the owner's widest package, where this says 0.52). `None` for a picture that is not
-/// flat, or narrow.
+/// flat, or narrow, or flat and wider than this server's own merge draws flat (`OWN_FLAT_TO`).
 fn wide_and_flat(d: &Decided) -> Option<f64> {
     let s = &d.solution;
     if s.projection != stitch::render::Projection::Flat
@@ -196,7 +201,10 @@ fn wide_and_flat(d: &Decided) -> Option<f64> {
     };
     let (across, left, right) = edges(s.origin[0], s.width);
     let (_, top, bottom) = edges(s.origin[1], s.height);
-    ((right - left).max(bottom - top).to_degrees() >= CYLINDER_FROM && across > 0.0)
+    let reach = (-left).max(right).max(-top).max(bottom).to_degrees();
+    ((right - left).max(bottom - top).to_degrees() >= CYLINDER_FROM
+        && reach < OWN_FLAT_TO
+        && across > 0.0)
         .then(|| ((right - left) / across * left.abs().max(right.abs()).cos()).min(1.0))
 }
 
@@ -612,6 +620,12 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert!(!ways(&narrow).contains(&Way::Cylinder));
+        // Flat to 65° from its middle, its far edges cut: wider than the own merge draws flat, which is then a
+        // cylinder or a sphere by itself.
+        let mut cut = decided_small();
+        (cut.solution.width, cut.solution.height) = (8578, 8578);
+        cut.solution.origin = vec![4289.0, 4289.0];
+        assert!(!ways(&cut).contains(&Way::Cylinder));
         // Not flat on the phone: too wide for a flat picture there, so here, and the own merge is the cylinder.
         wide.solution.projection = stitch::render::Projection::Cylinder;
         assert!(!ways(&wide).contains(&Way::Cylinder));

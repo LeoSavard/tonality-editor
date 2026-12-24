@@ -515,28 +515,17 @@ fn look(
     gh: usize,
     photometric: &Photometric,
 ) -> Look {
-    let (mut lo, mut hi) = ((i64::MAX, i64::MAX), (i64::MIN, i64::MIN));
-    let (w, h, n) = (v.picture.width as f64, v.picture.height as f64, 32);
-    for k in 0..=n {
-        let t = k as f64 / n as f64;
-        for (x, y) in [(t * w, 0.0), (t * w, h), (0.0, t * h), (w, t * h)] {
-            let Some(p) = plan
-                .projection
-                .place(plan.middle.apply(v.direction(x - 0.5, y - 0.5)))
-            else {
-                continue;
-            };
-            let (px, py) = (
-                ((p.0 * plan.focal + plan.origin.0) / cell as f64) as i64,
-                ((p.1 * plan.focal + plan.origin.1) / cell as f64) as i64,
-            );
-            lo = (lo.0.min(px), lo.1.min(py));
-            hi = (hi.0.max(px), hi.1.max(py));
-        }
-    }
-    if !(lo.0 <= hi.0) {
+    let (w, h) = (v.picture.width as f64, v.picture.height as f64);
+    let Some((from, to)) = Plan::bounds(v, plan.projection, &plan.middle, 32) else {
         return Look::default();
-    }
+    };
+    let at = |p: (f64, f64)| {
+        (
+            ((p.0 * plan.focal + plan.origin.0) / cell as f64) as i64,
+            ((p.1 * plan.focal + plan.origin.1) / cell as f64) as i64,
+        )
+    };
+    let (lo, hi) = (at(from), at(to));
     let (x0, y0) = ((lo.0 - 1).max(0), (lo.1 - 1).max(0));
     let (x1, y1) = ((hi.0 + 1).min(gw as i64 - 1), (hi.1 + 1).min(gh as i64 - 1));
     if !(x0 <= x1 && y0 <= y1) {

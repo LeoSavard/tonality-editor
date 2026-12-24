@@ -1750,7 +1750,7 @@ fn round_up(v: usize, m: usize) -> usize {
 
 /// How far from the picture's middle, across and up, a frame may reach for the picture to be drawn flat when that
 /// is asked for (`flat_reach`, `own::Shape::straight`), in degrees: what Tonalité for iPhone's own merge allows
-/// (`stitch`'s `shape`), so a capture the phone draws with its straight lines straight can be drawn so here. A
+/// (`stitch::projections`; beyond it, only with the far edges cut), so a capture the phone draws with its straight lines straight can be drawn so here. A
 /// flat picture stretches by 1 / cos² of that angle at its edge: three times at 55°.
 pub const FLAT_REACH: f64 = 55.0;
 

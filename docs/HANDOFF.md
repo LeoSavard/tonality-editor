@@ -34,6 +34,9 @@ machine without a GPU encoder catches the contract's machine-dependent values (b
 2026-12-22).
 
 **Landed since 2026-12-21** (newest first; PEER.md has the details the phone needs):
+- **The phone's method draws a wide panorama flat, and one all the way round whole, here too** (branch
+  `panorama-wide-flat`, stacked on `panorama-stated-gain`, not merged; PEER S-61; "Flat with its far edges cut", below):
+  `Tonalité stitch 6`, `stitch::projections`. To land with the phone's branch of the same name.
 - **The phone's own panorama taken in place of its frames** (branch `panorama-finished`, stacked on
   `panorama-each-exposure`, not merged; PEER S-59; "A panorama sent finished", below).
 - **The phone's method takes frames each exposed on its own, here too** (branch `panorama-each-exposure`, stacked on
@@ -223,6 +226,31 @@ the finished panorama and its seam map instead of the original files." A package
   sends every file as before to a server without it. It offers to send the frames only of a panorama it drew smaller
   than they allow (the owner: "only for panoramas that would get a different result on the computer than the phone"),
   so most packages keep their `unsent`. Either side can land first.
+
+## Flat with its far edges cut (2026-12-24), branch `panorama-wide-flat`
+
+Stacked on `panorama-stated-gain`; not merged, no pull request. The phone's side is its branch of the same name
+(tonalite-ios 32ff545, docs/PANORAMA.md, "Which projection"; PEER P-67), and **the two land together**, after method 5's
+two. The owner chose, of panoramas that came out as bowed spheres, a flat picture that cuts off the far edges where that
+is under a third of the view, ending 65° from its middle; and had a panorama all the way round keep the 16° opposite its
+middle that it lost.
+
+- **Built, in `stitch`** (`METHOD`, "Tonalité stitch 6"): `projections` (`own`, `plan`, `left_out`), the rule that was
+  `shape`, now decided before the frames are aligned; `Plan::bounds`, how far a frame reaches in a picture, for the plan,
+  the render's rows and the seams' cells; the note `beyond its edges`. A `merge.json` has the same shape.
+- **`contract/phone/panorama-merge.json`** is the phone's new one (`SOURCE` says its commit): its three cases as they
+  were, and eight views without pictures, `views`, for the projection each takes and where each projection's picture ends
+  (`stitch::contract::the_views_are_the_phones`).
+- **The ways** (`ways::wide_and_flat`): a flat picture of the phone's that reaches 57° or more from its middle offers no
+  `cylinder`. This server's own solve draws nothing flat that wide (`pano::FLAT_REACH`): it is a cylinder or a sphere by
+  itself there, and the way would have been refused every time. So **for such a view the phone's picture is flat and
+  this server's own is not**; `phone` and `larger` are flat.
+- **Checks run:** `./dev/run ./dev/ci-checks` whole on the software renderer, in a worktree: all eleven steps passed. And
+  one of the owner's captures that goes all the way round (21 frames, 17,610 × 8,518): drawn here as the phone's merge
+  decided, 0.0024 % of the values differ, by 0.0002 of white at the farthest; decided here from its own developed frames
+  it is 17,614 × 8,516, the frames placed a little otherwise.
+- **Not checked:** through the worker's job or in a browser; a real capture that this method draws flat with its edges
+  cut (the contract's views have no pictures).
 
 ## Frames each exposed on its own (2026-12-24), branch `panorama-each-exposure`
 

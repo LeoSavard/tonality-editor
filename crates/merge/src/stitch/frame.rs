@@ -81,6 +81,16 @@ impl Frame {
         self.project_turned(d, &self.rotation)
     }
 
+    /// Whether a world direction falls on the frame.
+    pub fn sees(&self, d: V3) -> bool {
+        self.project(d).is_some_and(|p| {
+            p.0 >= 0.0
+                && p.1 >= 0.0
+                && p.0 <= (self.picture.width - 1) as f64
+                && p.1 <= (self.picture.height - 1) as f64
+        })
+    }
+
     /// `project` for the frame turned to `rotation`.
     #[inline(always)]
     pub fn project_turned(&self, d: V3, rotation: &Rotation) -> Option<(f64, f64)> {

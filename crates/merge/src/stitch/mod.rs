@@ -39,6 +39,7 @@ pub mod meet;
 pub mod mosaic;
 pub mod photometric;
 pub mod picture;
+pub mod projections;
 pub mod render;
 pub mod rotation;
 pub mod seams;
@@ -67,7 +68,11 @@ use std::path::Path;
 /// 4 (2026-12-24): the fits read the dark places two frames share, each believed by its light, where they read
 /// only what is over a hundredth of white; the tone smoothing gives way to what moved and is held less; the seams
 /// take the noise of a dark place for detail no more (`colours::Sight::weight`, `tones`, `seams::Look::light`).
-pub const METHOD: &str = "Tonalité stitch 5";
+///
+/// 6 (2026-12-24): a view too wide for a flat picture is drawn flat all the same, its far edges cut, where that
+/// leaves out under a third of it, chosen before the frames are aligned (`projections`); a picture all the way
+/// round, or up to a pole, is whole, where it ended 8° short of each end (`Plan::bounds`).
+pub const METHOD: &str = "Tonalité stitch 6";
 
 /// The exposure Tonalité's editor shows a camera's mosaic DNG at, whatever the file's own BaselineExposure: a
 /// merge of the camera's frames is written to open as bright as its middle frame does in the editor.
@@ -857,6 +862,9 @@ pub fn panorama(
         return Err("a panorama needs two frames".into());
     }
     let motion: Vec<Rotation> = frames.iter().map(|f| f.rotation).collect();
+    // Chosen from where the motion said the frames look, as the phone's is, whose screen says the choice before
+    // the merge.
+    let projection = projections::own(&frames);
     let (max_pixels, max_edge) = (options.max_pixels, options.max_edge);
     // The search about where the motion said is half a degree wide, no more: what the motion leaves, the matches
     // find, which look much farther on their own and are weighed by how surely each is known.
@@ -864,11 +872,9 @@ pub fn panorama(
         frames,
         EDITOR_EXPOSURE,
         &|frames| {
-            let (projection, middle) = shape(frames);
-            Plan::covering(
+            projections::plan(
                 frames,
                 projection,
-                middle,
                 frames[0].camera.focal,
                 max_pixels,
                 max_edge,
@@ -886,104 +892,6 @@ pub fn panorama(
         options.meet.then(meet::Options::default),
         progress,
     )
-}
-
-/// The projection for a panorama, and its middle: flat if every frame is within 55° of the middle, else a
-/// cylinder if within 60° up and down, else a sphere. The middle's rows level: the horizon stays level; but a flat
-/// picture of a steep view (over 60° down or up) has the frames' own rows.
-fn shape(frames: &[Frame]) -> (Projection, Rotation) {
-    // The middle: the frames' mean direction, by their forward vectors.
-    let mut f = [0.0f64; 3];
-    for v in frames {
-        let d = v.forward();
-        f = [f[0] + d[0], f[1] + d[1], f[2] + d[2]];
-    }
-    let yaw = steady::atan2(f[1], f[0]);
-    let n = (f[0] * f[0] + f[1] * f[1] + f[2] * f[2]).sqrt();
-    let pitch = steady::asin((f[2] / n.max(1e-9)).min(1.0).max(-1.0));
-    let mut flat = Rotation::camera(yaw, pitch, 0.0);
-    let level = Rotation::camera(yaw, 0.0, 0.0);
-    // A view steeply down or up has no heading to speak of: at the pole the mean direction's yaw turns with the
-    // slightest lean, and the picture with it. There the picture's rows are the frames' own, by the quarter turn
-    // nearest the level picture.
-    if pitch.abs() > STEEP && n > 1e-9 {
-        let z = [f[0] / n, f[1] / n, f[2] / n];
-        let mut r = [0.0f64; 3];
-        for v in frames {
-            let m = &v.rotation.0;
-            r = [r[0] + m[0], r[1] + m[1], r[2] + m[2]];
-        }
-        let along = r[0] * z[0] + r[1] * z[1] + r[2] * z[2];
-        r = [
-            r[0] - along * z[0],
-            r[1] - along * z[1],
-            r[2] - along * z[2],
-        ];
-        let length = (r[0] * r[0] + r[1] * r[1] + r[2] * r[2]).sqrt();
-        // Frames held every which way have no rows in common: the level picture stays.
-        if length > 0.5 * frames.len() as f64 {
-            let x = [r[0] / length, r[1] / length, r[2] / length];
-            let y = [
-                z[1] * x[2] - z[2] * x[1],
-                z[2] * x[0] - z[0] * x[2],
-                z[0] * x[1] - z[1] * x[0],
-            ];
-            let heading = flat;
-            let mut best = f64::NEG_INFINITY;
-            for quarter in 0..4 {
-                let (c, s) = (
-                    [1.0, 0.0, -1.0, 0.0][quarter],
-                    [0.0, 1.0, 0.0, -1.0][quarter],
-                );
-                let own = Rotation([
-                    c * x[0] + s * y[0],
-                    c * x[1] + s * y[1],
-                    c * x[2] + s * y[2],
-                    c * y[0] - s * x[0],
-                    c * y[1] - s * x[1],
-                    c * y[2] - s * x[2],
-                    z[0],
-                    z[1],
-                    z[2],
-                ]);
-                let agrees = (0..6).fold(0.0, |sum, k| sum + own.0[k] * heading.0[k]);
-                if agrees > best {
-                    (best, flat) = (agrees, own);
-                }
-            }
-        }
-    }
-    let corners: Vec<[f64; 3]> = frames
-        .iter()
-        .flat_map(|v| {
-            let (w, h) = (v.picture.width as f64, v.picture.height as f64);
-            [(0.0, 0.0), (w, 0.0), (0.0, h), (w, h)].map(|c| v.direction(c.0, c.1))
-        })
-        .collect();
-    // Flat if every corner is within 55° of the middle, across and up, seen from the middle itself.
-    let limit = 55.0 * steady::PI / 180.0;
-    let flat_fits = corners.iter().all(|c| {
-        let d = flat.apply(*c);
-        d[2] > 0.0
-            && steady::atan2(d[0], d[2]).abs() < limit
-            && steady::atan2(d[1], d[2]).abs() < limit
-    });
-    if flat_fits {
-        return (Projection::Flat, flat);
-    }
-    // Wider: a cylinder around the vertical while every corner is within 60° of level, else a sphere.
-    let mut up = 0.0f64;
-    for c in &corners {
-        let d = level.apply(*c);
-        let length = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
-        up = up.max(steady::asin((d[1] / length.max(1e-9)).min(1.0).max(-1.0)).abs());
-    }
-    let projection = if up < 60.0 * steady::PI / 180.0 {
-        Projection::Cylinder
-    } else {
-        Projection::Sphere
-    };
-    (projection, level)
 }
 
 /// Frames that look where they were said to, into a picture: the phone's `Merge.finish`.
@@ -1034,6 +942,12 @@ fn finish(
         }
     }
     let plan = make_plan(&frames);
+    // What the frames, as they were placed, saw beyond the picture's edges.
+    let beyond = if level {
+        projections::left_out(&frames, &plan)
+    } else {
+        0.0
+    };
     let mut seams = None;
     if let Some(cells) = seam_cells {
         step("Cutting seams")?;
@@ -1128,6 +1042,12 @@ fn finish(
     }
     if let Some(met) = &met {
         lines.push(met.notes());
+    }
+    if beyond >= 0.005 {
+        lines.push(format!(
+            "beyond its edges: {:.0} % of what the frames saw",
+            beyond * 100.0
+        ));
     }
     lines.push(format!("method: {METHOD}"));
     draw(

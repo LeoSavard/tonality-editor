@@ -11,7 +11,7 @@
         "tones smoothed, at most 0.01 stops",
         "seams cut on a grid of 594 × 450 (1 px a cell), 212267 cells seen twice or more, cost 4698.0",
         "frames met at the seams: at 69 places of 121 they were 0.1 px apart (nine in ten under 0.3), then 0.0 (0.1); warped by up to 0.3 px",
-        "method: Tonalité stitch 5",
+        "method: Tonalité stitch 6",
         "594 × 450, flat, 7.8 % unseen"
       ],
       "probes" : [
@@ -810,7 +810,7 @@
         ],
         "headroom" : 1.2582637,
         "height" : 450,
-        "method" : "Tonalité stitch 5",
+        "method" : "Tonalité stitch 6",
         "middle" : [
           0.0014187704377908485,
           -0.999998993544716,
@@ -866,7 +866,7 @@
         "tones smoothed, at most 0.01 stops",
         "seams cut on a grid of 646 × 338 (1 px a cell), 358525 cells seen twice or more, cost 9484.9",
         "frames met at the seams: at 115 places of 271 they were 0.2 px apart (nine in ten under 1.9), then 0.0 (0.1); warped by up to 1.8 px",
-        "method: Tonalité stitch 5",
+        "method: Tonalité stitch 6",
         "646 × 338, flat, 11.1 % unseen"
       ],
       "probes" : [
@@ -1825,7 +1825,7 @@
         ],
         "headroom" : 1.0229837,
         "height" : 338,
-        "method" : "Tonalité stitch 5",
+        "method" : "Tonalité stitch 6",
         "middle" : [
           0.007439952277537313,
           -0.9999723231720506,
@@ -1889,7 +1889,7 @@
         "tones smoothed, at most 0.01 stops",
         "seams cut on a grid of 806 × 344 (1 px a cell), 228459 cells seen twice or more, cost 6977.2",
         "frames met at the seams: at 101 places of 257 they were 0.1 px apart (nine in ten under 0.3), then 0.1 (0.2); warped by up to 0.3 px",
-        "method: Tonalité stitch 5",
+        "method: Tonalité stitch 6",
         "806 × 344, flat, 10.8 % unseen"
       ],
       "probes" : [
@@ -2688,7 +2688,7 @@
         ],
         "headroom" : 1.2332317,
         "height" : 344,
-        "method" : "Tonalité stitch 5",
+        "method" : "Tonalité stitch 6",
         "middle" : [
           -0.0019567020533404382,
           -0.9999980856567048,
@@ -2734,5 +2734,675 @@
       ]
     }
   ],
-  "method" : "Tonalité stitch 5"
+  "method" : "Tonalité stitch 6",
+  "views" : [
+    {
+      "focal" : 238,
+      "frames" : [
+        [
+          12,
+          3,
+          0
+        ],
+        [
+          -8,
+          3,
+          0
+        ]
+      ],
+      "height" : 298,
+      "name" : "narrow",
+      "own" : "flat",
+      "pictures" : [
+        {
+          "height" : 354,
+          "leaves" : 0,
+          "origin" : [
+            285.85893112098216,
+            179.54168562454143
+          ],
+          "projection" : "flat",
+          "width" : 572
+        },
+        {
+          "height" : 298,
+          "leaves" : 0.000715307582260372,
+          "origin" : [
+            211.94948203318788,
+            166.95068892131707
+          ],
+          "projection" : "cylinder",
+          "width" : 424
+        },
+        {
+          "height" : 266,
+          "leaves" : 0,
+          "origin" : [
+            211.94948203318788,
+            145.58797832609068
+          ],
+          "projection" : "sphere",
+          "width" : 424
+        }
+      ],
+      "width" : 400
+    },
+    {
+      "focal" : 238,
+      "frames" : [
+        [
+          48,
+          28,
+          0
+        ],
+        [
+          0,
+          28,
+          0
+        ],
+        [
+          -48,
+          28,
+          0
+        ],
+        [
+          48,
+          -20,
+          0
+        ],
+        [
+          0,
+          -20,
+          0
+        ],
+        [
+          -48,
+          -20,
+          0
+        ]
+      ],
+      "height" : 298,
+      "name" : "cut",
+      "own" : "flat",
+      "pictures" : [
+        {
+          "height" : 1020,
+          "leaves" : 0.2958565543978677,
+          "origin" : [
+            510.3926422,
+            510.3926422
+          ],
+          "projection" : "flat",
+          "width" : 1020
+        },
+        {
+          "height" : 718,
+          "leaves" : 0,
+          "origin" : [
+            427.73127189626734,
+            413.0374891017971
+          ],
+          "projection" : "cylinder",
+          "width" : 854
+        },
+        {
+          "height" : 466,
+          "leaves" : 0,
+          "origin" : [
+            427.73127189626734,
+            249.4350688197532
+          ],
+          "projection" : "sphere",
+          "width" : 854
+        }
+      ],
+      "width" : 400
+    },
+    {
+      "focal" : 238,
+      "frames" : [
+        [
+          74,
+          2,
+          0
+        ],
+        [
+          37,
+          2,
+          0
+        ],
+        [
+          0,
+          2,
+          0
+        ],
+        [
+          -37,
+          2,
+          0
+        ],
+        [
+          -74,
+          2,
+          0
+        ]
+      ],
+      "height" : 298,
+      "name" : "wide",
+      "own" : "cylinder",
+      "pictures" : [
+        {
+          "height" : 1020,
+          "leaves" : 0.42032545287073997,
+          "origin" : [
+            510.3926422,
+            510.3926422
+          ],
+          "projection" : "flat",
+          "width" : 1020
+        },
+        {
+          "height" : 298,
+          "leaves" : 0,
+          "origin" : [
+            476.38289843937696,
+            160.82717291368257
+          ],
+          "projection" : "cylinder",
+          "width" : 952
+        },
+        {
+          "height" : 266,
+          "leaves" : 0,
+          "origin" : [
+            476.38289843937696,
+            141.43409470634413
+          ],
+          "projection" : "sphere",
+          "width" : 952
+        }
+      ],
+      "width" : 400
+    },
+    {
+      "focal" : 238,
+      "frames" : [
+        [
+          75,
+          55,
+          0
+        ],
+        [
+          25,
+          55,
+          0
+        ],
+        [
+          -25,
+          55,
+          0
+        ],
+        [
+          -75,
+          55,
+          0
+        ],
+        [
+          75,
+          0,
+          0
+        ],
+        [
+          25,
+          0,
+          0
+        ],
+        [
+          -25,
+          0,
+          0
+        ],
+        [
+          -75,
+          0,
+          0
+        ],
+        [
+          75,
+          -55,
+          0
+        ],
+        [
+          25,
+          -55,
+          0
+        ],
+        [
+          -25,
+          -55,
+          0
+        ],
+        [
+          -75,
+          -55,
+          0
+        ]
+      ],
+      "height" : 298,
+      "name" : "tall",
+      "own" : "sphere",
+      "pictures" : [
+        {
+          "height" : 1020,
+          "leaves" : 0.5719459534754144,
+          "origin" : [
+            510.3926422,
+            510.3926422
+          ],
+          "projection" : "flat",
+          "width" : 1020
+        },
+        {
+          "height" : 1020,
+          "leaves" : 0.10906811533639783,
+          "origin" : [
+            668.2162016932406,
+            510.3926422
+          ],
+          "projection" : "cylinder",
+          "width" : 1336
+        },
+        {
+          "height" : 722,
+          "leaves" : 0,
+          "origin" : [
+            668.2162016932406,
+            361.5899265529087
+          ],
+          "projection" : "sphere",
+          "width" : 1336
+        }
+      ],
+      "width" : 400
+    },
+    {
+      "focal" : 238,
+      "frames" : [
+        [
+          -170,
+          4,
+          0
+        ],
+        [
+          -125,
+          4,
+          0
+        ],
+        [
+          -80,
+          4,
+          0
+        ],
+        [
+          -35,
+          4,
+          0
+        ],
+        [
+          10,
+          4,
+          0
+        ],
+        [
+          55,
+          4,
+          0
+        ],
+        [
+          100,
+          4,
+          0
+        ],
+        [
+          145,
+          4,
+          0
+        ]
+      ],
+      "height" : 298,
+      "name" : "round",
+      "own" : "cylinder",
+      "pictures" : [
+        {
+          "height" : 1020,
+          "leaves" : 0.8159367161875362,
+          "origin" : [
+            510.3926422,
+            510.3926422
+          ],
+          "projection" : "flat",
+          "width" : 1020
+        },
+        {
+          "height" : 300,
+          "leaves" : 0.0009646922631680494,
+          "origin" : [
+            747.6990515543707,
+            173.22601969700168
+          ],
+          "projection" : "cylinder",
+          "width" : 1494
+        },
+        {
+          "height" : 266,
+          "leaves" : 0.0009646922631680494,
+          "origin" : [
+            747.6990515543707,
+            149.74186194583714
+          ],
+          "projection" : "sphere",
+          "width" : 1494
+        }
+      ],
+      "width" : 400
+    },
+    {
+      "focal" : 238,
+      "frames" : [
+        [
+          -170,
+          45,
+          0
+        ],
+        [
+          -125,
+          45,
+          0
+        ],
+        [
+          -80,
+          45,
+          0
+        ],
+        [
+          -35,
+          45,
+          0
+        ],
+        [
+          10,
+          45,
+          0
+        ],
+        [
+          55,
+          45,
+          0
+        ],
+        [
+          100,
+          45,
+          0
+        ],
+        [
+          145,
+          45,
+          0
+        ],
+        [
+          -170,
+          0,
+          0
+        ],
+        [
+          -125,
+          0,
+          0
+        ],
+        [
+          -80,
+          0,
+          0
+        ],
+        [
+          -35,
+          0,
+          0
+        ],
+        [
+          10,
+          0,
+          0
+        ],
+        [
+          55,
+          0,
+          0
+        ],
+        [
+          100,
+          0,
+          0
+        ],
+        [
+          145,
+          0,
+          0
+        ],
+        [
+          -170,
+          -45,
+          0
+        ],
+        [
+          -125,
+          -45,
+          0
+        ],
+        [
+          -80,
+          -45,
+          0
+        ],
+        [
+          -35,
+          -45,
+          0
+        ],
+        [
+          10,
+          -45,
+          0
+        ],
+        [
+          55,
+          -45,
+          0
+        ],
+        [
+          100,
+          -45,
+          0
+        ],
+        [
+          145,
+          -45,
+          0
+        ],
+        [
+          0,
+          90,
+          0
+        ],
+        [
+          0,
+          -90,
+          0
+        ]
+      ],
+      "height" : 298,
+      "name" : "all",
+      "own" : "sphere",
+      "pictures" : [
+        {
+          "height" : 1020,
+          "leaves" : 0.6933,
+          "origin" : [
+            510.3926422,
+            510.3926422
+          ],
+          "projection" : "flat",
+          "width" : 1020
+        },
+        {
+          "height" : 1020,
+          "leaves" : 0.0945,
+          "origin" : [
+            747.6990515543707,
+            510.3926422
+          ],
+          "projection" : "cylinder",
+          "width" : 1494
+        },
+        {
+          "height" : 748,
+          "leaves" : 0.0009,
+          "origin" : [
+            747.6990515543707,
+            373.84952577718536
+          ],
+          "projection" : "sphere",
+          "width" : 1494
+        }
+      ],
+      "width" : 400
+    },
+    {
+      "focal" : 238,
+      "frames" : [
+        [
+          80,
+          5,
+          0
+        ],
+        [
+          0,
+          5,
+          0
+        ],
+        [
+          -80,
+          5,
+          0
+        ],
+        [
+          80,
+          50,
+          0
+        ],
+        [
+          0,
+          50,
+          0
+        ],
+        [
+          -80,
+          50,
+          0
+        ],
+        [
+          0,
+          88,
+          0
+        ]
+      ],
+      "height" : 298,
+      "name" : "up",
+      "own" : "sphere",
+      "pictures" : [
+        {
+          "height" : 1020,
+          "leaves" : 0.41355410088563727,
+          "origin" : [
+            510.3926422,
+            510.3926422
+          ],
+          "projection" : "flat",
+          "width" : 1020
+        },
+        {
+          "height" : 632,
+          "leaves" : 0.09010396611474779,
+          "origin" : [
+            747.6990515543707,
+            510.3926422
+          ],
+          "projection" : "cylinder",
+          "width" : 1494
+        },
+        {
+          "height" : 486,
+          "leaves" : 0,
+          "origin" : [
+            747.6990515543707,
+            373.84952577718536
+          ],
+          "projection" : "sphere",
+          "width" : 1494
+        }
+      ],
+      "width" : 400
+    },
+    {
+      "focal" : 238,
+      "frames" : [
+        [
+          20,
+          -88,
+          0
+        ],
+        [
+          20,
+          -60,
+          0
+        ]
+      ],
+      "height" : 298,
+      "name" : "down",
+      "own" : "flat",
+      "pictures" : [
+        {
+          "height" : 494,
+          "leaves" : 0,
+          "origin" : [
+            244.24783468660183,
+            246.8752994652504
+          ],
+          "projection" : "flat",
+          "width" : 488
+        },
+        {
+          "height" : 412,
+          "leaves" : 0.29385964912280704,
+          "origin" : [
+            747.6990515543707,
+            -98.30996153685831
+          ],
+          "projection" : "cylinder",
+          "width" : 1494
+        },
+        {
+          "height" : 280,
+          "leaves" : 0.0006265664160401002,
+          "origin" : [
+            747.6990515543707,
+            -93.22938111018063
+          ],
+          "projection" : "sphere",
+          "width" : 1494
+        }
+      ],
+      "width" : 400
+    }
+  ]
 }

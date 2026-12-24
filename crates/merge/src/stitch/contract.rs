@@ -11,6 +11,8 @@
 
 use super::frame::Frame;
 use super::picture::{Picture, code};
+use super::projections;
+use super::render::Projection;
 use super::rotation::{Intrinsics, Rotation};
 use super::steady;
 use super::{Decided, Limits, Merged, Options, Solution, drawn, drawn_larger, panorama};
@@ -275,6 +277,32 @@ fn frames(scene: &Scene) -> Vec<Frame> {
 struct Contract {
     method: String,
     cases: Vec<Case>,
+    views: Vec<View>,
+}
+
+/// Frames that look somewhere, no pictures in them, and what the phone's merge makes of them: the projection it
+/// takes by itself, and where each projection's picture ends.
+#[derive(Deserialize)]
+struct View {
+    name: String,
+    /// Each frame's size and focal length, pixels.
+    width: usize,
+    height: usize,
+    focal: f64,
+    /// Where each frame looks: yaw, pitch and roll, degrees.
+    frames: Vec<[f64; 3]>,
+    own: Projection,
+    pictures: Vec<Ends>,
+}
+
+#[derive(Deserialize)]
+struct Ends {
+    projection: Projection,
+    /// The share of what the frames saw that is beyond its edges.
+    leaves: f64,
+    origin: [f64; 2],
+    width: usize,
+    height: usize,
 }
 
 #[derive(Deserialize)]
@@ -726,6 +754,56 @@ fn the_merge_is_the_phones() {
             merged.picture.baseline_exposure
         );
         assert_eq!(twice.picture.whole, merged.picture.whole);
+    }
+}
+
+/// Each of the contract's views takes the projection the phone gives it, and each projection's picture ends where the
+/// phone's does: all the way round, with a pole in it, or cut.
+#[test]
+fn the_views_are_the_phones() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../contract/phone/panorama-merge.json");
+    let contract: Contract =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).expect("the contract reads");
+    assert!(contract.views.len() >= 8);
+    for view in &contract.views {
+        let (w, h) = (view.width, view.height);
+        let frames: Vec<Frame> = view
+            .frames
+            .iter()
+            .map(|look| {
+                let [yaw, pitch, roll] = look.map(|a| a * steady::PI / 180.0);
+                Frame::new(
+                    "a frame",
+                    "main",
+                    Picture::new(w, h, vec![0; w * h * 3]),
+                    Rotation::camera(yaw, pitch, roll),
+                    Intrinsics {
+                        focal: view.focal,
+                        cx: w as f64 / 2.0,
+                        cy: h as f64 / 2.0,
+                    },
+                )
+            })
+            .collect();
+        assert_eq!(projections::own(&frames), view.own, "{}", view.name);
+        for theirs in &view.pictures {
+            let what = format!("{}, {}", view.name, theirs.projection.name());
+            let plan = projections::plan(&frames, theirs.projection, view.focal, usize::MAX, 0);
+            assert_eq!(
+                (plan.width, plan.height),
+                (theirs.width, theirs.height),
+                "{what}"
+            );
+            let leaves = projections::left_out(&frames, &plan);
+            assert!((leaves - theirs.leaves).abs() < 3e-4, "{what}: {leaves}");
+            assert!(
+                (plan.origin.0 - theirs.origin[0]).abs() < 1e-3
+                    && (plan.origin.1 - theirs.origin[1]).abs() < 1e-3,
+                "{what}: {:?}",
+                plan.origin
+            );
+        }
     }
 }
 

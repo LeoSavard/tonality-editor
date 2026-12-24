@@ -249,9 +249,9 @@ differs). Two methods give two pictures. So the phone's is now here too, and is 
 (`align`, `matches`, `adjust`, `lens`, `photometric`, `seams`, `maxflow`, `render`, `picture`, `mosaic` and the
 top-level `merge`), in the phone's order and at its precision: `f32` where it has `Float`, sums added in the same
 sequence, the first of equals where it takes the first; what runs on every core is what gives the same answer in any
-order. `stitch::METHOD` ("Tonalité stitch 5"; 1 until 2026-12-24, then 2, "A frame taken when the light had changed"
-below, 3, "Frames made to meet along the seams", 4, "The fits read the dark", and 5, "Frames each exposed on its own", all the
-same day)
+order. `stitch::METHOD` ("Tonalité stitch 6"; 1 until 2026-12-24, then 2, "A frame taken when the light had changed"
+below, 3, "Frames made to meet along the seams", 4, "The fits read the dark", 5, "Frames each exposed on its own", and 6, a
+wide view drawn flat with its far edges cut, HANDOFF.md's "Flat with its far edges cut", all the same day)
 is the phone's `Merge.method`: the last of a merge's notes before the picture's size, so in the merged file's
 description. The solve of the section above stays, for any camera's frames
 (`pano`) and for a package by `pano-package --own`, and says `method: Tonalité pano 3` in what it makes. The
