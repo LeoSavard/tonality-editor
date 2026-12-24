@@ -881,7 +881,7 @@ fn warp(samples: &[Pull], width: usize, height: usize, cap: f64) -> Option<Warp>
     // The nodes' displacements: every x, then every y (an edge ties the two together).
     let mut g = vec![0.0f64; size];
     let at = |s: &Pull| -> ([usize; 4], [f64; 4]) {
-        let (u0, v0, fu, fv) = Warp::around(s.x, s.y, w, h);
+        let (u0, v0, fu, fv) = Warp::around(s.x, s.y, w, h, n);
         let i = v0 * n + u0;
         (
             [i, i + 1, i + n, i + n + 1],
@@ -957,12 +957,12 @@ fn warp(samples: &[Pull], width: usize, height: usize, cap: f64) -> Option<Warp>
     if !(most >= 0.2) {
         return None;
     }
-    Some(Warp {
-        width: w,
-        height: h,
-        dx: gx.iter().map(|v| *v as f32).collect(),
-        dy: gy.iter().map(|v| *v as f32).collect(),
-    })
+    Warp::new(
+        w,
+        h,
+        gx.iter().map(|v| *v as f32).collect(),
+        gy.iter().map(|v| *v as f32).collect(),
+    )
 }
 
 /// Adjusts `frames` together: their rotations (`root`'s held), their lenses, where the camera stood for each if

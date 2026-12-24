@@ -177,8 +177,9 @@ pub struct Stand {
     pub surface: Surface,
 }
 
-/// What is left between frames after their rotations and the lens: a displacement at each point of a grid of
-/// `NODES` × `NODES` over the frame, bilinear between them.
+/// What is left between frames after their rotations and the lens: a displacement at each point of a square grid
+/// over the frame, bilinear between them. The adjustment fits one of `NODES` points a side to its matches
+/// (`adjust`); where the seams then run, the frames are brought together on a finer one (`meet`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Warp {
     /// The displacement at each grid point, pixels of the frame, row-major: the picture's content at (x, y) is
@@ -188,15 +189,42 @@ pub struct Warp {
     /// The frame's size, pixels.
     pub width: f64,
     pub height: f64,
+    /// The grid's points a side.
+    side: usize,
 }
 
 impl Warp {
+    /// The points a side of the grid the adjustment fits.
     pub const NODES: usize = 8;
 
-    /// The four grid points around (x, y) and their bilinear weights.
+    /// The points a side of a square grid of `count` points, two at least; `None` if `count` is no such grid's.
+    pub fn side_of(count: usize) -> Option<usize> {
+        if count < 4 {
+            return None;
+        }
+        let n = (count as f64).sqrt().round() as usize;
+        (n * n == count).then_some(n)
+    }
+
+    /// A warp of a frame `width` × `height`: a displacement a point of a square grid, or `None`.
+    pub fn new(width: f64, height: f64, dx: Vec<f32>, dy: Vec<f32>) -> Option<Warp> {
+        let side = Self::side_of(dx.len()).filter(|_| dy.len() == dx.len())?;
+        Some(Warp {
+            dx,
+            dy,
+            width,
+            height,
+            side,
+        })
+    }
+
+    pub fn side(&self) -> usize {
+        self.side
+    }
+
+    /// The four points around (x, y) of a grid of `n` points a side, and their bilinear weights.
     #[inline(always)]
-    pub fn around(x: f64, y: f64, width: f64, height: f64) -> (usize, usize, f64, f64) {
-        let n = Self::NODES;
+    pub fn around(x: f64, y: f64, width: f64, height: f64, n: usize) -> (usize, usize, f64, f64) {
         let u = ((x + 0.5) / width).max(0.0).min(1.0) * (n - 1) as f64;
         let v = ((y + 0.5) / height).max(0.0).min(1.0) * (n - 1) as f64;
         let (u0, v0) = ((u as usize).min(n - 2), (v as usize).min(n - 2));
@@ -206,9 +234,10 @@ impl Warp {
     /// The displacement at (x, y).
     #[inline(always)]
     pub fn at(&self, x: f64, y: f64) -> (f64, f64) {
-        let (u0, v0, fu, fv) = Self::around(x, y, self.width, self.height);
-        let i = v0 * Self::NODES + u0;
-        let j = i + Self::NODES;
+        let n = self.side;
+        let (u0, v0, fu, fv) = Self::around(x, y, self.width, self.height, n);
+        let i = v0 * n + u0;
+        let j = i + n;
         let (w00, w10, w01, w11) = (
             (1.0 - fu) * (1.0 - fv),
             fu * (1.0 - fv),
@@ -244,6 +273,7 @@ impl Warp {
             height: self.height / factor,
             dx: self.dx.iter().map(|v| v / factor as f32).collect(),
             dy: self.dy.iter().map(|v| v / factor as f32).collect(),
+            side: self.side,
         }
     }
 }
