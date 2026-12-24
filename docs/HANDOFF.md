@@ -119,7 +119,9 @@ once it passes every check (live since 54d0449; `main` = pull request #64). Late
 stack above `full-size` (`own-straight-lines`, `denoise-zero-gain`, `straight-lines-option`, `merge-crop`) lands as
 one, with **flat (straight lines kept) as the default** of the server's own merge and the choice still offered ("I did
 choose flat as the default"); pull requests #58 and #60 fixed and merged after the Beelink passes, #59 reworked as a
-planner on top of `dev/ci-checks`. The golden renders were blessed on 2026-12-22.
+planner on top of `dev/ci-checks`. 2026-12-24 (S12): `panorama-light-change` (stitch 2, pano 3) lands, live on the
+server the same day the phone's branch of the same name merges, as their merge methods must match. The golden renders
+were blessed on 2026-12-22.
 
 **From the phone:** S-10 was answered by P-11 (absent grade fields read as 0); the phone writes process version 14
 (P-37) and plays the Level slider while it moves (P-38), on its branch `web-ui-port`. Answered in S-38: P-23,
