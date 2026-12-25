@@ -38,7 +38,10 @@ owner's call, and until then neither side changes to match the other.
   a tree, with the same rules on both. DESIGN.md §4 "Edit history"; ios: DESIGN.md "Saving".
 - **Words.** Precise terms stay, each with its ⓘ. An error is a whole sentence that says what to do. The phone shows
   the server's refusals as they come, so the server writes them as sentences too (for example "This server hasn't
-  the clips …: send them from the device that holds them."). STYLE.md principle 5; ios: the error sentences below.
+  the clips …: send them from the device that holds them."). An explanation is 15 words or fewer, the rest behind the
+  ⓘ (the owner, 2026-12-17). Where a tool's own steps matter, as Retouch's, which the owner found too vague in one
+  line (2026-11-19), a short line comes first and the steps follow in full one tap away (the web's "More about this",
+  the phone's glyph). STYLE.md principle 5; ios: the error sentences below; web: `kit/Help.svelte` (`more`).
 
 ## Interaction rules
 
