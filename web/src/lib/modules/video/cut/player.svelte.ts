@@ -7,7 +7,9 @@
  * moment before its cut (running, unseen and unheard, so the cut shows no gap). The clip on screen plays as a film
  * plays alone, its speed never touched and never sought but where the playhead is moved, and the clock keeps to its
  * picture (`follow`): it stands while that film stalls or has no frame to show. The other clips are nudged faster or
- * slower where they stray from the clock, and sought again only where they stray far. Each sound is at its clip's
+ * slower where they stray from the clock, and sought again only where they stray far. Where a film covers another
+ * whose sound is the one heard, the one on screen is the one that covers: the film under it is kept to the clock for
+ * its sound, as a sound apart is (`leader`). Each sound is at its clip's
  * level with its piece's own added, through its fades. A clip with no frame to show is asked to play at once and waited for as it plays (a
  * phone's browser loads nothing of a paused film), the viewer keeping its still over it (`showing`); one that can't
  * be had is said (`stuck`).
@@ -16,7 +18,7 @@
  * own, which is how its level is set (on an iPhone, the only way), into the mix the level meter reads.
  */
 import { soundOnly } from '../copies';
-import { covers, cue, follow, level, type Sound } from './compose';
+import { covers, cue, follow, leading, level, type Sound } from './compose';
 import { Mixer } from './mixer';
 
 /** A clip the player keeps to the clock: a layer's film (seen, and heard where `sound` is its own), or a sound apart
@@ -51,6 +53,12 @@ const SEEK = 0.3;
  *  the most its speed is changed for it: gently, so neither its picture nor its sound shows it. */
 const GAIN = 2;
 const MOST = 0.12;
+/** How far a clip heard under the film on screen (veiled, playing on for its sound) may stray before it is nudged,
+ *  seconds, and the steps its speed is then changed by: its picture unseen, only its sound says where it is, against
+ *  another film's picture, and a sound left at its own speed is a sound unharmed. Under a film that keeps the page's
+ *  time its speed is never touched, as when it led. */
+const UNDER = 0.08;
+const UNDER_STEP = 0.02;
 /** How long the clock waits for the clips under the playhead to start turning over when Play is pressed, ms. */
 const START = 400;
 /** How long the clock waits for a clip that has no frame, or whose film has stalled, before going on without it
@@ -156,7 +164,7 @@ export type Measured = {
 	seeks: number;
 };
 
-type Slot = { id: string; el: HTMLMediaElement; track: Track | null; /** Where it is to be sent once the seek under way ends (or, while the playhead is dragged, once it rests); `rough`: it was last sent roughly, to `roughAt`, and its very frame is owed. */ pending: number | null; rough: boolean; roughAt: number; /** Watches for a seek that never ends; when it was loaded afresh, lately; and where its time was a moment ago, to tell one that creeps. */ guard?: ReturnType<typeof setTimeout>; reloads: number[]; mark: { at: number; ct: number } | null; /** Since when, playing, it has been at a seek with frames to show (the page's time), else 0; and when it was last paused by the player itself. */ seekingSince: number; stopped: number; waitingSince: number | null; gaveUp: boolean; rate: number; first: boolean; /** Its film is turning over. */ rolling: boolean; /** When it was last asked to play (the page's time). */ asked: number; /** A film whose frames are told as they are shown: the last one's own time, and when it was shown (the page's). */ frames: boolean; shown: { media: number; at: number } | null; /** Muted because the browser refused to start its sound without a tap: heard again at the next one. */ hushed?: boolean; /** The level last asked of it. */ level: number; /** A tap has played it: the browser lets its sound come and go from then on. */ unlocked: boolean; /** When its last seek was asked while paused (the page's time); and since when, asked to play, it has waited for a seek under way to somewhere else, else 0. */ soughtAt: number; /** Its film came with no picture (`soundOnly`): nothing of it is ever on show. */ blind: boolean; /** What the debug overlay reads (`Player.debug`): its last media events with their times, how its last `play()` ended, the frames told since Play, and how often it was asked again while waited for (`urge`). */ log: string[]; played: string; told: number; urged: number };
+type Slot = { id: string; el: HTMLMediaElement; track: Track | null; /** Where it is to be sent once the seek under way ends (or, while the playhead is dragged, once it rests); `rough`: it was last sent roughly, to `roughAt`, and its very frame is owed. */ pending: number | null; rough: boolean; roughAt: number; /** Watches for a seek that never ends; when it was loaded afresh, lately; and where its time was a moment ago, to tell one that creeps. */ guard?: ReturnType<typeof setTimeout>; reloads: number[]; mark: { at: number; ct: number } | null; /** Since when, playing, it has been at a seek with frames to show (the page's time), else 0; and when it was last paused by the player itself. */ seekingSince: number; stopped: number; waitingSince: number | null; gaveUp: boolean; rate: number; first: boolean; /** Its film is turning over. */ rolling: boolean; /** When it was last asked to play (the page's time). */ asked: number; /** A film whose frames are told as they are shown: the last one's own time, and when it was shown (the page's). */ frames: boolean; shown: { media: number; at: number } | null; /** Muted because the browser refused to start its sound without a tap: heard again at the next one. */ hushed?: boolean; /** The level last asked of it. */ level: number; /** A tap has played it: the browser lets its sound come and go from then on. */ unlocked: boolean; /** When its last seek was asked while paused (the page's time); and since when, asked to play, it has waited for a seek under way to somewhere else, else 0. */ soughtAt: number; /** Its film came with no picture (`soundOnly`): nothing of it is ever on show. */ blind: boolean; /** What the debug overlay reads (`Player.debug`): its last media events with their times, how its last `play()` ended, the frames told since Play, and how often it was asked again while waited for (`urge`). */ log: string[]; played: string; told: number; urged: number; /** How far it has strayed from the clock lately, seconds of the timeline, where it is heard under the film on screen (`UNDER`). */ astray: number };
 
 export class Player {
 	/** Where the timeline is, seconds: the clock's while playing, else where it was last shown. */
@@ -286,7 +294,7 @@ export class Player {
 	attach(id: string, el: HTMLMediaElement) {
 		const had = this.slots.get(id);
 		if (had?.el === el) return;
-		const slot: Slot = { id, blind: false, level: 0, unlocked: false, soughtAt: 0, rough: false, roughAt: 0, reloads: [], mark: null, seekingSince: 0, stopped: 0, log: [], played: '', told: 0, urged: 0, el, track: this.tracks.get(id) ?? null, pending: null, waitingSince: null, gaveUp: false, rate: 1, first: true, rolling: false, asked: 0, frames: 'requestVideoFrameCallback' in el, shown: null };
+		const slot: Slot = { id, astray: 0, blind: false, level: 0, unlocked: false, soughtAt: 0, rough: false, roughAt: 0, reloads: [], mark: null, seekingSince: 0, stopped: 0, log: [], played: '', told: 0, urged: 0, el, track: this.tracks.get(id) ?? null, pending: null, waitingSince: null, gaveUp: false, rate: 1, first: true, rolling: false, asked: 0, frames: 'requestVideoFrameCallback' in el, shown: null };
 		this.slots.set(id, slot);
 		el.preservesPitch = true;
 		el.addEventListener('seeked', () => {
@@ -500,6 +508,7 @@ export class Player {
 		slot.soughtAt = performance.now();
 		slot.shown = null;
 		slot.mark = null;
+		slot.astray = 0;
 		const fast = rough && typeof el.fastSeek === 'function';
 		if (fast) {
 			el.fastSeek(at);
@@ -782,14 +791,17 @@ export class Player {
 			this.starting = 0;
 			// The clips began turning over at their own moments, a little before now: the clock takes up where the
 			// picture is.
-			const ahead: number[] = [];
+			// (The pictures seen: one playing under another says where it is only where no other does.)
+			let ahead: number[] = [];
+			const under: number[] = [];
 			for (const slot of this.slots.values()) {
 				const track = slot.track;
 				if (!track?.seen || !slot.rolling || !covers(track, t, this.fps)) continue;
 				// Where its picture is now: its last frame shown and the time since, or what it says.
 				const at = slot.shown ? slot.shown.media + (Math.max(page - slot.shown.at, 0) / 1000) * track.speed : slot.el.currentTime;
-				ahead.push((at - cue(track, t).at) / track.speed);
+				(veil(track, t) ? under : ahead).push((at - cue(track, t).at) / track.speed);
 			}
+			if (!ahead.length) ahead = under;
 			ahead.sort((a, b) => a - b);
 			const lead = ahead.length ? ahead[Math.floor(ahead.length / 2)] : 0;
 			if (lead > -0.2 && lead < 0.5) this.t0 = Math.max(this.t0 + lead, 0);
@@ -915,20 +927,31 @@ export class Player {
 	};
 
 	/** The clip the clock follows at `t`, the one on screen: seen under the playhead, past its cut, with more of its
-	 *  film to play; the one heard first, then the earliest; none in a gap. It leads whether or not its film is turning
-	 *  over: while it stalls or starts, the clock stands for it. */
+	 *  film to play; one of which something is seen before one veiled there, then the one heard, then the earliest
+	 *  (`leading`); none in a gap. It leads whether or not its film is turning over: while it stalls or starts, the
+	 *  clock stands for it.
+	 *
+	 *  A clip veiled by the film over it never leads while that film can: playing on under it for its sound (on a
+	 *  phone the one film heard, the film over it muted), it is not the one on screen. It led once, being the one
+	 *  heard (the owner's recording, 2026-12-25, a storyline clip under a clip on the lane above for nine seconds):
+	 *  the film on screen was then the one kept to the clock, its speed changed many times a second and held at the
+	 *  most allowed, falling behind all the same (a phone decoding two films), and sought as it played, each seek
+	 *  leaving it behind again and putting its still over it: the picture stuttered and jumped until the clip under
+	 *  it was alone again. The film on screen now plays as a film plays alone; the one under it is nudged and, far
+	 *  off, sought, unseen, as a sound apart is. Where the film on screen stalls the clock stands with it and, after
+	 *  a moment, the sound waits too (`frozen`), as a clip's own sound does when its film stalls: a clock kept to the
+	 *  sound would run on past the picture, and the picture be sought after it on screen, which is the fault. */
 	private leader(t: number): { slot: Slot; track: Track } | null {
-		let best: { slot: Slot; track: Track } | null = null;
+		const able: { slot: Slot; track: Track; start: number; sound: Sound | null; veiled: Track['veiled'] }[] = [];
 		for (const slot of this.slots.values()) {
 			const track = slot.track;
 			const el = slot.el;
 			if (!track?.seen || slot.gaveUp || !covers(track, t, this.fps) || t < track.start || this.rests(track, t)) continue;
 			// At its film's end its last frame is held: nothing to follow.
 			if (el.ended || (Number.isFinite(el.duration) && track.inS + (t - track.start) * track.speed >= el.duration - 0.04)) continue;
-			if (!best) best = { slot, track };
-			else if (!!track.sound !== !!best.track.sound ? !!track.sound : track.start < best.track.start) best = { slot, track };
+			able.push({ slot, track, start: track.start, sound: track.sound, veiled: track.veiled });
 		}
-		return best;
+		return leading(able, t);
 	}
 
 	/** Whether a clip rests at `t`: nothing of it seen (`Track.veiled`) nor heard, and not about to be seen again. */
@@ -979,7 +1002,8 @@ export class Player {
 			if (el.error) return;
 			// Started before its cut, it is put where it will be once it turns over, so it needs no catching up.
 			// (So too one about to be seen again from under another, `rests`.)
-			const unseen = early || (track.seen && !!veil(track, t));
+			const under = track.seen && !!veil(track, t);
+			const unseen = early || under;
 			const from = unseen && !this.starting ? Math.min(want + this.latency * track.speed, Math.max(track.outS, track.inS)) : want;
 			// The one the clock follows, started again as it plays (after a wait): from where it stands, the clock
 			// keeping to it; a seek there would only stall it again. Elsewhere, it is sent to its place; going
@@ -990,7 +1014,11 @@ export class Player {
 			// paused film while another plays, and the clip waiting at its cut never came (taken for wedged, it was
 			// loaded afresh at every cut: the owner's second recording). Its place is asked once that seek ends (`land`).
 			// (Where it waited for its cut is where it starts from, give or take a page frame.)
-			if (slot.rough || Math.abs(el.currentTime - from) > (leads === 'near' && !this.starting ? SEEK : early && !this.starting ? 0.05 * track.speed : 0.02)) {
+			// One heard under the film on screen, stopped as the clock stood for that film, goes on from where it stands
+			// too, and is nudged the rest of the way: sought back the little it ran on, its sound would say again what
+			// it had just said.
+			const loose = !this.starting && (leads === 'near' || (under && !early && sounding(track)));
+			if (slot.rough || Math.abs(el.currentTime - from) > (loose ? SEEK : early && !this.starting ? 0.05 * track.speed : 0.02)) {
 				if (!this.seek(slot, from, 'to play') && !unloaded(el) && performance.now() - slot.soughtAt < SEEK_WAIT) return;
 			} else if (slot.pending !== null) {
 				// Going there already.
@@ -1026,9 +1054,21 @@ export class Player {
 		// How far it has strayed, in the timeline's seconds: sought where far, else nudged back.
 		const drift = (el.currentTime - want) / track.speed;
 		if (Math.abs(drift) > SEEK) {
+			// (Its film stays on show as it goes: a moment off, where its still would be of where playing began. Each
+			// such seek of a film on screen put that still over it and took it away again.)
 			this.seek(slot, want, `strayed ${drift.toFixed(2)}`);
-			this.show1(slot.id, false);
 			if (this.measured) this.measured.seeks++;
+			return;
+		}
+		// One heard under the film on screen: left alone a little way off, and brought back from past that, by how far
+		// it has been lately (a frame's reading is rough), in steps, each kept until it is a whole step out: its speed
+		// changes a few times in all, not at every frame.
+		if (veil(track, t) && sounding(track)) {
+			slot.astray += (drift - slot.astray) * 0.1;
+			const past = Math.sign(slot.astray) * Math.max(Math.abs(slot.astray) - UNDER, 0);
+			const by = Math.min(Math.max(past * GAIN, -MOST), MOST);
+			const had = 1 - slot.rate / track.speed;
+			this.rate(slot, track.speed * (1 - (by !== 0 && Math.abs(by - had) < UNDER_STEP - 1e-6 ? had : Math.round(by / UNDER_STEP) * UNDER_STEP)));
 			return;
 		}
 		this.rate(slot, Math.abs(drift) > NUDGE ? track.speed * (1 - Math.min(Math.max(drift * GAIN, -MOST), MOST)) : track.speed);
