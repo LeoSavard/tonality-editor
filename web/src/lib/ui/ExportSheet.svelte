@@ -5,6 +5,7 @@ file to this device: on a desktop it downloads as soon as it is made; on a phone
 opens the share sheet, which only a tap may open. The render runs whether or not this page stays open. The format,
 quality and size chosen are kept for the next export on this device; the colour space follows the editor's. -->
 <script lang="ts">
+	import { chipLook } from '$lib/ui/kit/look';
 	import Info from '$lib/ui/kit/Info.svelte';
 	import ExportDestination from '$lib/modules/immich/ExportDestination.svelte';
 	type Settings = { format: 'jpeg' | 'tiff'; quality: number; longEdge: number | null; colorSpace: 'srgb' | 'display-p3' | 'rec2020' };
@@ -162,7 +163,7 @@ quality and size chosen are kept for the next export on this device; the colour 
 					<legend class="mb-1 text-xs text-fg-2">Format</legend>
 					<div class="grid grid-cols-2 gap-2">
 						{#each [['jpeg', 'JPEG'], ['tiff', 'TIFF, 16-bit']] as [value, label] (value)}
-							<button type="button" aria-pressed={settings.format === value} class="h-10 rounded {settings.format === value ? 'bg-fg text-ground' : 'bg-raised'}" onclick={() => (settings.format = value as Settings['format'])}>{label}</button>
+							<button type="button" aria-pressed={settings.format === value} class="min-h-control rounded-control {chipLook(settings.format === value)}" onclick={() => (settings.format = value as Settings['format'])}>{label}</button>
 						{/each}
 					</div>
 				</fieldset>
@@ -176,7 +177,7 @@ quality and size chosen are kept for the next export on this device; the colour 
 					<legend class="mb-1 text-xs text-fg-2">Size</legend>
 					<div class="grid grid-cols-4 gap-2">
 						{#each SIZES as [label, value] (label)}
-							<button type="button" aria-pressed={settings.longEdge === value} class="h-10 rounded text-xs {settings.longEdge === value ? 'bg-fg text-ground' : 'bg-raised'}" onclick={() => (settings.longEdge = value)}>{label}</button>
+							<button type="button" aria-pressed={settings.longEdge === value} class="min-h-control rounded-control text-xs {chipLook(settings.longEdge === value)}" onclick={() => (settings.longEdge = value)}>{label}</button>
 						{/each}
 					</div>
 				</fieldset>
@@ -184,7 +185,7 @@ quality and size chosen are kept for the next export on this device; the colour 
 					<legend class="mb-1 text-xs text-fg-2">Colour</legend>
 					<div class="grid grid-cols-3 gap-2">
 						{#each [['srgb', 'sRGB'], ['display-p3', 'Display P3'], ['rec2020', 'Rec.2020']] as [value, label] (value)}
-							<button type="button" aria-pressed={settings.colorSpace === value} class="h-10 rounded {settings.colorSpace === value ? 'bg-fg text-ground' : 'bg-raised'}" onclick={() => (settings.colorSpace = value as Settings['colorSpace'])}>{label}</button>
+							<button type="button" aria-pressed={settings.colorSpace === value} class="min-h-control rounded-control {chipLook(settings.colorSpace === value)}" onclick={() => (settings.colorSpace = value as Settings['colorSpace'])}>{label}</button>
 						{/each}
 					</div>
 					{#if settings.colorSpace === 'rec2020'}

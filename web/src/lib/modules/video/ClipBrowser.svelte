@@ -7,6 +7,7 @@ clip opens its page, or with `onpick`, is chosen. It opens where it was last lef
 folder open), or, given `place` (a timeline's Add a clip), where it was last left there. Its tiles take as many
 columns as its width holds. -->
 <script lang="ts">
+	import { chipLook } from '$lib/ui/kit/look';
 	import { onDestroy, onMount } from 'svelte';
 	import Chip from '$lib/ui/kit/Chip.svelte';
 	import Tabs from '$lib/ui/kit/Tabs.svelte';
@@ -162,7 +163,7 @@ columns as its width holds. -->
 		{:else}
 			<div class="mt-3 grid gap-2 @lg:grid-cols-2 @4xl:grid-cols-3">
 				{#each library.folders as f (f.index)}
-					<button type="button" aria-pressed={root === f.index} class="flex min-h-14 items-center gap-3 rounded-lg px-4 text-left text-base {root === f.index ? 'bg-fg text-ground' : 'bg-panel text-fg hover:bg-raised'}" onclick={() => show(f.index)}>
+					<button type="button" aria-pressed={root === f.index} class="flex min-h-14 items-center gap-3 rounded-lg px-4 text-left text-base {chipLook(root === f.index, 'border border-transparent bg-panel text-fg hover:bg-raised')}" onclick={() => show(f.index)}>
 						<span aria-hidden="true" class="text-xl">📁</span>
 						<span class="min-w-0 flex-1 truncate">{f.name}</span>
 					</button>

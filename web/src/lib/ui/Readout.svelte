@@ -4,6 +4,7 @@ The measurement under the histogram: how much of the rendering is at white or at
 place holds. A second column appears once the compared version has been seen, so flipping to it and back leaves
 both renderings' numbers on screen (DESIGN.md §8). -->
 <script lang="ts">
+	import { chipLook } from '$lib/ui/kit/look';
 	import { asText, rows, type Reading } from '$lib/measure';
 
 	type Props = {
@@ -57,7 +58,7 @@ both renderings' numbers on screen (DESIGN.md §8). -->
 		<button
 			type="button"
 			aria-pressed={probing}
-			class="inline-flex min-h-control min-w-control items-center justify-center rounded-control px-2 py-0.5 {probing ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}"
+			class="inline-flex min-h-control min-w-control items-center justify-center rounded-control px-2 py-0.5 {chipLook(probing)}"
 			title="Read one place in the picture: tap it on the photo"
 			onclick={() => onprobe(!probing)}>Probe</button
 		>

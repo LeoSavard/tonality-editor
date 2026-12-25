@@ -2,6 +2,7 @@
 Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 Lens correction (DESIGN.md §15): the file's own profile or lensfun's, on or off, and each correction's strength. -->
 <script lang="ts">
+	import { chipLook } from '$lib/ui/kit/look';
 	import More from '$lib/ui/kit/More.svelte';
 	import Help from '$lib/ui/kit/Help.svelte';
 	import Info from '$lib/ui/kit/Info.svelte';
@@ -49,7 +50,7 @@ Lens correction (DESIGN.md §15): the file's own profile or lensfun's, on or off
 	{:else}
 		<div class="flex items-center justify-between text-xs">
 			<span class="text-fg-2">{profile.label}</span>
-			<button type="button" aria-pressed={!!edit.lens} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control px-3 py-1 {edit.lens ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}" onclick={() => setOn(!edit.lens)}>{edit.lens ? 'On' : 'Off'}</button>
+			<button type="button" aria-pressed={!!edit.lens} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control px-3 py-1 {chipLook(!!edit.lens)}" onclick={() => setOn(!edit.lens)}>{edit.lens ? 'On' : 'Off'}</button>
 		</div>
 		{#if profile.required && !edit.lens}
 			<p class="text-xs text-warning">This lens needs software correction; without it, the frame is distorted.</p>

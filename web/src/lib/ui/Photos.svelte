@@ -90,9 +90,9 @@ The photos: those opened lately, and the folders Tonalité is configured for. Ho
 		<ul class="grid grid-cols-2 gap-3 sm:grid-cols-4">
 			{#each recent as r (r.assetKey)}
 				<li>
-					<a href="/edit/{r.assetKey}{back ? `?back=${encodeURIComponent(here)}` : ''}" class="relative block overflow-hidden rounded bg-panel hover:bg-raised {selected.includes(r.assetKey) ? 'ring-2 ring-fg' : ''}" onclick={(e) => toggleSelect(e, r.assetKey)}>
+					<a href="/edit/{r.assetKey}{back ? `?back=${encodeURIComponent(here)}` : ''}" class="relative block overflow-hidden rounded bg-panel hover:bg-raised {selected.includes(r.assetKey) ? 'ring-2 ring-pick' : ''}" onclick={(e) => toggleSelect(e, r.assetKey)}>
 						{#if selecting}
-							<span class="absolute top-1.5 left-1.5 grid size-6 place-items-center rounded-full text-xs {selected.includes(r.assetKey) ? 'bg-fg text-ground' : 'bg-ground text-transparent ring-1 ring-fg-2'}" aria-hidden="true">✓</span>
+							<span class="absolute top-1.5 left-1.5 grid size-6 place-items-center rounded-full text-xs {selected.includes(r.assetKey) ? 'bg-pick text-ground' : 'bg-ground text-transparent ring-1 ring-fg-2'}" aria-hidden="true">✓</span>
 							<span class="sr-only">{selected.includes(r.assetKey) ? 'Selected:' : 'Not selected:'}</span>
 						{/if}
 						<img src={thumb(r.assetKey)} alt="" class="aspect-[3/2] w-full object-cover {shown[r.assetKey] ? 'bg-raised' : 'animate-pulse bg-raised'}" loading="lazy" onload={() => (shown = { ...shown, [r.assetKey]: true })} />

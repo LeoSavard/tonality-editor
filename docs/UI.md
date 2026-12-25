@@ -18,6 +18,13 @@ owner's call, and until then neither side changes to match the other.
   `pick-ground` #2F3F55). The layout is the same on both: a top bar, the photo on mid-grey, the open group's sheet,
   and the tool strip. Every control is one height and a rounded rectangle, never a pill. STYLE.md (tokens,
   principles); ios: `App/Tonalite/Style.swift`, DESIGN.md "Look".
+- **White to press, blue for what is chosen** (the owner, 2026-12-25, on the phone's question "white for what you
+  press, blue only for what is chosen", the web to follow: "Go with the suggestion"). The one strong action on a screen
+  is `fg` with `ground` words: Export, Send, New timeline, the timeline's +, Connect a phone. Everything chosen or on has one
+  look, a `pick-ground` fill with a `pick` border, as a chip: Export's format, size, colour and destination, Settings'
+  cards, the film and LUT choices, a folder's tile, a version marked Current, a selected photo (its ring and tick in
+  `pick`). Until then the phone drew chosen things four ways (blue, white, grey, a tick) and half its main buttons
+  blue. STYLE.md "States"; web: `lib/ui/kit/look.ts`, `Button.svelte`; ios: docs/UX-REVIEW.md, "What matters most".
 - **The typeface.** IBM Plex Sans on the web; the system typeface on the phone, as IBM Plex's licence isn't one the
   app takes. STYLE.md "Type"; ios: DESIGN.md "Look". This is agreed: the two differ only in the typeface.
 - **The port rule.** The phone has the web's screens, words, defaults and rules, and goes native only where the web

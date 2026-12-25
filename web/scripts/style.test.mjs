@@ -57,6 +57,18 @@ test('a control is a squircle, never a pill', () => {
 	assert.deepEqual(found, [], 'rounded-control on controls (docs/STYLE.md, "Shape")');
 });
 
+test('what is chosen is the one blue, and white is for what is pressed to act (docs/STYLE.md, "States")', () => {
+	const look = readFileSync(join(src, 'lib', 'ui', 'kit', 'look.ts'), 'utf8');
+	const token = (name) => look.match(new RegExp(`export const ${name} = '([^']*)'`))?.[1] ?? '';
+	assert.match(token('CHOSEN'), /(?<![\w-])border-pick(?![\w-]).*(?<![\w-])bg-pick-ground(?![\w-])/, 'chosen: a pick-ground fill and a pick border');
+	assert.match(token('PRIMARY'), /(?<![\w-])bg-fg(?![\w/-]).*(?<![\w-])text-ground(?![\w/-])/, 'the main action: fg with ground words');
+	assert.match(readFileSync(join(src, 'lib', 'ui', 'kit', 'Button.svelte'), 'utf8'), /primary: `\$\{PRIMARY\}/, "Button's primary is the main action's look");
+	// A state drawn as `on ? '…' : '…'` whose lit branch is the main action's white: a chosen option that reads as a button.
+	const white = /\?\s*'[^']*(?<![\w:/-])bg-fg(?![\w/-])[^']*(?<![\w:/-])text-ground(?![\w/-])[^']*'\s*:/g;
+	const found = files.flatMap(({ rel, text }) => [...text.matchAll(white)].map((m) => `${rel}: ${m[0].slice(0, 80)}`));
+	assert.deepEqual(found, [], 'what is chosen takes chipLook or CHOSEN from kit/look.ts, not white');
+});
+
 test('a scrolling row fades on the edge that hides something, and only there', () => {
 	assert.equal(hiddenEdges(0, 300, 300), null);
 	assert.equal(hiddenEdges(0, 600, 300), 'end');

@@ -5,6 +5,7 @@ through its own curve, as a colour film's layers each have theirs, with interlay
 colour stock this install has imported (docs/STOCKS.md), rendered from its datasheet end to end. The controls of
 the Colour film look (`MonoSection`), for a RAW; `startColourFilm` turns it on. -->
 <script lang="ts">
+	import { chipLook } from '$lib/ui/kit/look';
 	import More from '$lib/ui/kit/More.svelte';
 	import Help from '$lib/ui/kit/Help.svelte';
 	import Slider from '$lib/ui/Slider.svelte';
@@ -92,7 +93,7 @@ the Colour film look (`MonoSection`), for a RAW; `startColourFilm` turns it on. 
 		busy = false;
 	}
 
-	const choice = (on: boolean) => `inline-flex min-h-control min-w-control items-center justify-center rounded-control px-2.5 py-1 ${on ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}`;
+	const choice = (on: boolean) => `inline-flex min-h-control min-w-control items-center justify-center rounded-control px-2.5 py-1 ${chipLook(on)}`;
 </script>
 
 {#if developed}

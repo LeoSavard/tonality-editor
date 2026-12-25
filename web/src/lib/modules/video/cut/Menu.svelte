@@ -8,6 +8,7 @@ it; the arrow keys go through its entries. An entry with `checked` is one choice
 	import type { Snippet } from 'svelte';
 	import { tick } from 'svelte';
 	import CutIcon, { type CutIconName } from './CutIcon.svelte';
+	import { CHOSEN, IDLE, PRIMARY } from '$lib/ui/kit/look';
 
 	export type Entry = { label: string; icon?: CutIconName; onclick: () => void; checked?: boolean; danger?: boolean; disabled?: boolean; hint?: string };
 	type Props = {
@@ -71,13 +72,7 @@ it; the arrow keys go through its entries. An entry with `checked` is one choice
 		if (!open || list?.contains(e.target as Node) || button?.contains(e.target as Node)) return;
 		close(false);
 	}
-	const look = $derived(
-		pressed || tone === 'primary'
-			? 'border border-pick bg-pick-ground text-fg'
-			: tone === 'quiet'
-				? 'text-fg hover:bg-raised'
-				: 'border border-line bg-raised text-fg'
-	);
+	const look = $derived(pressed ? CHOSEN : tone === 'primary' ? PRIMARY : tone === 'quiet' ? 'text-fg hover:bg-raised' : IDLE);
 </script>
 
 <svelte:window onpointerdown={outside} onresize={() => open && close(false)} />

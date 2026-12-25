@@ -3,6 +3,7 @@ Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality
 What the model masks add to a mask layer (module `masks`): a colour range kept to skin, and a depth layer's band of
 distance. -->
 <script lang="ts">
+	import { chipLook } from '$lib/ui/kit/look';
 	import Help from '$lib/ui/kit/Help.svelte';
 	import Slider from '$lib/ui/Slider.svelte';
 	import { decimals } from '$lib/ui/format';
@@ -20,7 +21,7 @@ distance. -->
 	};
 	let { layer, i, set, disabled = false, onchange, oncommit }: Props = $props();
 
-	const chip = (on: boolean) => `inline-flex min-h-control min-w-control items-center justify-center rounded-control px-2.5 py-1 ${on ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}`;
+	const chip = (on: boolean) => `inline-flex min-h-control min-w-control items-center justify-center rounded-control px-2.5 py-1 ${chipLook(on)}`;
 </script>
 
 {#if layer.mask === COLOR && layer.color && set?.names.includes('skin')}

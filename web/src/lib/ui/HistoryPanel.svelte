@@ -10,6 +10,7 @@ row opens that version. On a phone it is the phone app's (`HistoryPanel.swift`; 
 Take snapshot… (the current version, unnamed) or Name…; Copy look…, Save as preset…, New virtual copy…; Use a section of
 it, Delete later versions…. Each that asks something asks it as the phone does. -->
 <script lang="ts">
+	import { chipLook } from '$lib/ui/kit/look';
 	import { selectName } from '$lib/ui/kit/select';
 	import type { HistoryNode, HistoryState } from '$lib/types';
 	import { describeChanges, PICKS } from '$lib/state/edit-view';
@@ -165,7 +166,7 @@ it, Delete later versions…. Each that asks something asks it as the phone does
 			</div>
 			<div class="flex flex-wrap gap-1.5">
 				<button type="button" class="inline-flex min-h-control min-w-control items-center justify-center rounded-control bg-fg px-2.5 py-1 text-ground disabled:opacity-40" disabled={busy || sel.id === history.head} onclick={() => onopen(sel.id)}>{sel.id === history.head ? 'Current' : 'Open'}</button>
-				<button type="button" aria-pressed={compareId === sel.id} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control px-2.5 py-1 {compareId === sel.id ? 'bg-fg text-ground' : 'bg-panel'}" onclick={() => oncompare(compareId === sel.id ? null : sel.id)}>Compare</button>
+				<button type="button" aria-pressed={compareId === sel.id} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control px-2.5 py-1 {chipLook(compareId === sel.id, 'border border-transparent bg-panel')}" onclick={() => oncompare(compareId === sel.id ? null : sel.id)}>Compare</button>
 				<button type="button" class="inline-flex min-h-control min-w-control items-center justify-center rounded-control bg-panel px-2.5 py-1" onclick={() => (renaming = true)}>{sel.label ? 'Rename' : 'Name'}</button>
 				{#if ondelete && doomed && doomed.count > 0}
 					<button type="button" class="inline-flex min-h-control min-w-control items-center justify-center rounded-control bg-panel px-2.5 py-1 text-danger disabled:opacity-40" disabled={busy} onclick={() => (confirming = true)}>Delete later versions</button>
@@ -215,7 +216,7 @@ it, Delete later versions…. Each that asks something asks it as the phone does
 		{#snippet row(n: HistoryNode)}
 			<span class="flex min-w-0 items-center gap-1.5 overflow-hidden text-sm">
 				<span class="truncate {n.id === history.head ? 'font-medium text-fg' : 'text-fg'}">{title(n)}</span>
-				{#if n.id === history.head}<span class="shrink-0 rounded bg-fg px-1 text-xs text-ground">Current</span>{/if}
+				{#if n.id === history.head}<span class="shrink-0 rounded border border-pick bg-pick-ground px-1 text-xs text-fg">Current</span>{/if}
 				{#if compareId === n.id}<span class="shrink-0 rounded bg-raised px-1 text-xs text-fg">Comparing</span>{/if}
 				{#each n.exports as e, i (i)}<span class="shrink-0 rounded border border-line px-1 text-xs text-fg-2">{exportBadge(e) || 'Exported'}</span>{/each}
 			</span>
