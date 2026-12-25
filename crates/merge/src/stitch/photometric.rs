@@ -477,7 +477,7 @@ fn middle_of(x: &[f64], shares: &[bool]) -> f64 {
 }
 
 /// The middle one of `values`: of an even number, the mean of the two in the middle.
-fn middle(values: &[f64]) -> f64 {
+pub(super) fn middle(values: &[f64]) -> f64 {
     if values.is_empty() {
         return 0.0;
     }

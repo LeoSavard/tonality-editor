@@ -34,6 +34,11 @@ machine without a GPU encoder catches the contract's machine-dependent values (b
 2026-12-22).
 
 **Landed since 2026-12-21** (newest first; PEER.md has the details the phone needs):
+- **The phone's method opens a panorama as bright as its frames, here too** (branch `panorama-own-exposure`, from main, not
+  merged; PEER S-64): `Tonalité stitch 7`, `stitch::opens`. The values are method 6's; only `BaselineExposure` differs. To
+  land with the phone's branch of the same name, and with P-74 (a photo of the phone's own camera opened at the gain it
+  states), which is not in it: without P-74 a package's frames open here at 1.15 beside a panorama that does not. The
+  server's own solve (`own`) writes its middle frame's colour, so it follows P-74 by itself.
 - **The phone's method draws a wide panorama flat, and one all the way round whole, here too** (branch
   `panorama-wide-flat`, stacked on `panorama-stated-gain`, not merged; PEER S-61; "Flat with its far edges cut", below):
   `Tonalité stitch 6`, `stitch::projections`. To land with the phone's branch of the same name.
@@ -237,7 +242,7 @@ two. The owner chose, of panoramas that came out as bowed spheres, a flat pictur
 is under a third of the view, ending 65° from its middle; and had a panorama all the way round keep the 16° opposite its
 middle that it lost.
 
-- **Built, in `stitch`** (`METHOD`, "Tonalité stitch 6"): `projections` (`own`, `plan`, `left_out`), the rule that was
+- **Built, in `stitch`** (`METHOD`, "Tonalité stitch 6" then): `projections` (`own`, `plan`, `left_out`), the rule that was
   `shape`, now decided before the frames are aligned; `Plan::bounds`, how far a frame reaches in a picture, for the plan,
   the render's rows and the seams' cells; the note `beyond its edges`. A `merge.json` has the same shape.
 - **`contract/phone/panorama-merge.json`** is the phone's new one (`SOURCE` says its commit): its three cases as they
