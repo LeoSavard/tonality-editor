@@ -7,7 +7,7 @@ quality and size chosen are kept for the next export on this device; the colour 
 <script lang="ts">
 	import Info from '$lib/ui/kit/Info.svelte';
 	import ExportDestination from '$lib/modules/immich/ExportDestination.svelte';
-	type Settings = { format: 'jpeg' | 'tiff'; quality: number; longEdge: number | null; colorSpace: 'srgb' | 'display-p3' | 'rec2020' };
+	type Settings = { format: 'jpeg' | 'png' | 'tiff'; quality: number; longEdge: number | null; colorSpace: 'srgb' | 'display-p3' | 'rec2020' };
 	type Props = { assetKey: string; colorSpace: Settings['colorSpace']; prepare: () => Promise<string | null>; onclose: () => void };
 	let { assetKey, colorSpace, prepare, onclose }: Props = $props();
 
@@ -160,8 +160,8 @@ quality and size chosen are kept for the next export on this device; the colour 
 			<div class="grid gap-4 text-sm">
 				<fieldset class="grid gap-2">
 					<legend class="mb-1 text-xs text-fg-2">Format</legend>
-					<div class="grid grid-cols-2 gap-2">
-						{#each [['jpeg', 'JPEG'], ['tiff', 'TIFF, 16-bit']] as [value, label] (value)}
+					<div class="grid grid-cols-3 gap-2">
+						{#each [['jpeg', 'JPEG'], ['png', 'PNG'], ['tiff', 'TIFF, 16-bit']] as [value, label] (value)}
 							<button type="button" aria-pressed={settings.format === value} class="h-10 rounded {settings.format === value ? 'bg-fg text-ground' : 'bg-raised'}" onclick={() => (settings.format = value as Settings['format'])}>{label}</button>
 						{/each}
 					</div>
