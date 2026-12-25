@@ -3,7 +3,7 @@
 *Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
 Where the work stands, what waits on the owner, and what comes next. Read this first, then ARCHITECTURE.md (the
-code map) and DESIGN.md (the specification). The sections below are dated, newest first. Last updated 2026-12-22.
+code map) and DESIGN.md (the specification). The sections below are dated, newest first. Last updated 2026-12-25.
 
 ## What this repository is
 
@@ -872,11 +872,18 @@ A photo's edit made on one device reached another only when it opened the photo 
   writing `event-edit.json` then holding it); `npm run check`; `npm test` (`web/scripts/edit-events.test.mjs`).
 - **The phone:** PEER.md S-43 (the event, the key's form, `capabilities.events.kinds`, and the ask: read again on a
   differing head with nothing unsaved, else let the save merge).
-- **Not done:** the stream itself is still module `video-editor`'s (`events` is `#[cfg(feature = "video-editor")]`),
-  so a build without it has no live photo events; making it the core's is a few `cfg` lines in `lib.rs` and a line
-  in DEVICES.md, the owner's call. An export recorded in the sidecar (`export.rs`, `record_export`) changes no head
-  and sends no event. The web shows nothing for `behind` yet, and gives no word when a reload replaced what was
-  shown (the timeline page's "Changed on another device" notice is the model).
+- **Built (2026-12-23, branch `helper/events-core`, stacked on this one):** the stream is the core's, the owner's
+  decision of 2026-12-23 ("ungate in a follow-up PR"). `events`, `App.events`, `GET /api/events`,
+  `GET /api/device/library/events` and the `edit` push in `write_sidecar` lost their `video-editor` cfg; only
+  `events::timeline` (and its callers in `video/timelines.rs`) keep it. `events::capabilities(path)` names the
+  asker's path and the kinds the build sends (`["edit"]` in the core, `["timeline", "edit"]` with the module), under
+  `events` in `/api/device/capabilities` as before and now in `/api/capabilities` too; the web editor listens where
+  `capabilities.events` is there (`hasEvents`, `web/src/lib/modules.ts`) instead of where module `video-editor` is.
+  PEER.md S-67 tells the phone. The stream needed no dependency beyond the core's (`tokio`'s `Notify`, axum's SSE). `cargo test -p tonality-api`
+  without features runs the events tests now; the device test, which makes timelines, stays under `video-editor`.
+- **Not done:** an export recorded in the sidecar (`export.rs`, `record_export`) changes no head and sends no
+  event. The web shows nothing for `behind` yet, and gives no word when a reload replaced what was shown (the
+  timeline page's "Changed on another device" notice is the model).
 
 ## The pipeline as a contract with the phone (2026-12-22), branch `helper/pipeline-contract`
 

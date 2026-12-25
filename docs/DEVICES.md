@@ -75,7 +75,7 @@ grant, behind the token as everything under the prefix.
 | GET, PUT, DELETE | `/api/device/library/video/timelines/{id}` | `/api/video/timelines/{id}`: its version as `head` and `ETag`; a save names the version it was made from (`If-Match`) and its session (`X-Tonality-Session`), and one from a version since moved past is merged, or kept apart with its clash (VIDEO.md, "A timeline's history") |
 | GET, POST, PUT, DELETE | `/api/device/library/video/timelines/{id}/history`, `…/history/checkout`, `…/history/{node}`, `…/history/{node}/label`, `…/history/{node}/after` | its versions (each with `session` and `summary`, what changed from its parent in the phone's words), one made current again, what one holds (read without opening it), one named, every version after one deleted |
 | POST | `/api/device/library/video/timelines/{id}/export` | `/api/video/timelines/{id}/export` (`{ codec, edits }`): the saved timeline exported without the device sending it again, with the device's own edits of its clips where it gives them (`edits`, by key, as the body export's); `202` with `{ jobId, file }`, polled at `/api/device/video/jobs/{id}` and fetched at `…/file`, as the device's other video jobs. A clip `GET` names as `pending` (the phone's own film of a take it sent, `from.take`) is developed here first, in the same job (stage `develop`; VIDEO.md, "Timelines") |
-| GET | `/api/device/library/events[?since=]` | `/api/events` (module `video-editor`): the event stream, below |
+| GET | `/api/device/library/events[?since=]` | `/api/events`: the event stream, below (every build; `timeline` events need module `video-editor`) |
 | GET | `/api/device/library/panoramas` | `/api/panoramas` (modules `devices` and `video`): the panoramas' packages sent here, below ("Panoramas") |
 | GET, PUT | `/api/device/library/panoramas/{id}` | `/api/panoramas/{id}`: one package; `{ merge }` changes when it is merged |
 | POST, DELETE | `/api/device/library/panoramas/{id}/merge` | `/api/panoramas/{id}/merge`: merge it now, or give the merge up |
@@ -230,11 +230,12 @@ developed picture (JPEG, HEIC, PNG, TIFF). The phone develops those from the pro
 
 ### The event stream
 
-`GET /api/device/library/events` (module `video-editor`; `crates/api/src/events.rs`) tells the phone, as it
-happens, that one of its person's timelines or photo edits changed: on this phone, on another, or in a browser.
-Without it a device learns of another's change only by fetching. The browser has the same stream at `GET
-/api/events`, for the signed-in person; the timeline page and the photo editor listen to it (`web/src/lib/events.ts`,
-one stream for the page).
+`GET /api/device/library/events` (`crates/api/src/events.rs`) tells the phone, as it happens, that one of its
+person's photo edits or timelines changed: on this phone, on another, or in a browser. Without it a device learns
+of another's change only by fetching. The stream is in every build; `edit` events always, `timeline` events only
+on a server with module `video-editor` (`capabilities.events.kinds` says which this one sends). The browser has
+the same stream at `GET /api/events`, for the signed-in person, named `events` in its `GET /api/capabilities`; the
+timeline page and the photo editor listen to it (`web/src/lib/events.ts`, one stream for the page).
 
 - **Auth.** As every library route: the device's token (`Authorization: Bearer`), over HTTPS, and the `library`
   grant (`403` without). It runs as the device's person and carries only that person's events, never another's. A
@@ -247,7 +248,7 @@ one stream for the page).
   | `event:` | `data:` | When |
   |---|---|---|
   | `ready` | `{}` | First, on a connection without `since`: its `id` is where the stream starts; keep it as the last id heard |
-  | `timeline` | `{ "id": "<timeline id>", "head": "<version id>", "updated": <ms>, "deleted": false, "at": <ms> }` | A timeline of the person's has a new head: made (`head` is `original`), saved (a merge and a fork too), a version made current again (`…/history/checkout`), the versions after one deleted (`…/history/{node}/after`); naming a version sends none |
+  | `timeline` | `{ "id": "<timeline id>", "head": "<version id>", "updated": <ms>, "deleted": false, "at": <ms> }` | (Module `video-editor`.) A timeline of the person's has a new head: made (`head` is `original`), saved (a merge and a fork too), a version made current again (`…/history/checkout`), the versions after one deleted (`…/history/{node}/after`); naming a version sends none |
   | `timeline` | the same, `"deleted": true` | It was deleted: `head` the last it was, `updated` when |
   | `edit` | `{ "key": "<key>", "head": "<version id>", "etag": "<edit etag>", "at": <ms> }` | A photo of the person's had its history written (`PUT …/assets/{key}/edit`, a merge and a fork too; `…/history/checkout`; `…/history/{node}/after`; `…/history/{node}/label`; a virtual copy made, renamed or removed): `key` is the full key the route named, `<photo key>` or `<photo key>~<copy id>` for a save to a virtual copy, `head` that entry's head after the write and `etag` its edit's, as `GET …/assets/{key}/edit` answers them. Example: `contract/server/event-edit.json` |
   | `reset` | `{ "reason": "restarted" \| "too-old" \| "unknown" }` | What came after `since` can't be told: fetch the list and any open timeline again, then go on with this stream |
@@ -260,7 +261,7 @@ one stream for the page).
   shows it; one with changes unsaved does nothing now and saves as it would have, since the save's three-way merge
   puts both sides together (DESIGN.md §4, "Edit history"), the answer saying `merged` or `conflict`. A device's own
   save comes back as the head its answer gave. `capabilities.events.kinds` lists the kinds this server sends
-  (`timeline`, `edit`); skip an `event:` you don't know.
+  (`["timeline", "edit"]`, or `["edit"]` without module `video-editor`); skip an `event:` you don't know.
 - **Ids.** `<epoch>-<n>`: `epoch` is random at each start of the server, `n` counts up from 1 across every person's
   events (so a person's own ids have gaps). Keep the last id heard, of any event; compare ids only for equality.
 - **Resuming.** Reconnect with `?since=<last id>` or the standard `Last-Event-ID: <last id>` header (an
@@ -342,7 +343,7 @@ in the editor are already there.
 | Method | Path | Purpose |
 |---|---|---|
 | POST | `/api/device/pair` | A pairing code for a token (above) |
-| GET | `/api/device/capabilities` | This server's modules, models and limits, so the app offers only what it can do; `panoramas` (`{ receive: true, finished, merge, ways }`, or `null` without module `video`) says a panorama's package is taken through `/api/device/push`, whether the phone's own merge of it is taken in place of its frames (`finished`, "Panoramas" below), whether this server merges it (`merge`: its worker's `panoramaMerge`) and the ways it can (`ways`: `["phone", "larger", "server", "cylinder"]`, "Panoramas" below; `[]` where it merges none; `contract/server/capabilities-panoramas.json`); `events` (`{ path, kinds, resume }`, or `null` without module `video-editor`) names the event stream and the kinds it sends (`kinds`: `timeline`, `edit`); `masks` (`{ assets: true }`, or `null` without module `masks`) says the routes below give a photo's masks; `limits` (`{ upload, device, keepDays }`, bytes and days) bound the uploads |
+| GET | `/api/device/capabilities` | This server's modules, models and limits, so the app offers only what it can do; `panoramas` (`{ receive: true, finished, merge, ways }`, or `null` without module `video`) says a panorama's package is taken through `/api/device/push`, whether the phone's own merge of it is taken in place of its frames (`finished`, "Panoramas" below), whether this server merges it (`merge`: its worker's `panoramaMerge`) and the ways it can (`ways`: `["phone", "larger", "server", "cylinder"]`, "Panoramas" below; `[]` where it merges none; `contract/server/capabilities-panoramas.json`); `events` (`{ path, kinds, resume }`) names the event stream and the kinds this build sends (`kinds`: `edit` always, `timeline` with module `video-editor`); `masks` (`{ assets: true }`, or `null` without module `masks`) says the routes below give a photo's masks; `limits` (`{ upload, device, keepDays }`, bytes and days) bound the uploads |
 | DELETE | `/api/device/self` | Unpaired on the phone: the device is removed here too, and its token stops working |
 | POST | `/api/device/assets/{key}/claim` | "I have this photo": `{ nonce, expiresIn, proved }`, a challenge, or `404` if the server doesn't have it (below) |
 | POST | `/api/device/assets/{key}/claim/answer` | `{ nonce, answer }`: the challenge answered. `200` with the photo as held, `{ key, uploaded, size, expiresIn }`; `403` for a wrong answer; `409` for a challenge not open |
