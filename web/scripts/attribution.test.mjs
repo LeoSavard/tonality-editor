@@ -22,8 +22,7 @@ const EXEMPT = [
 	/^LICENSE$/,
 	/^assets\/icc\/LICENSE$/,
 	/^assets\/fonts\/LICENSE$/,
-	/^contract\/phone\/SOURCE$/,
-	/^contract\/phone\/.*\.csv$/,
+	/^contract\/phone\//,
 	/^web\/package-lock\.json$/,
 	/\.json$/
 ];

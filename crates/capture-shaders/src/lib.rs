@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use tonality_uniform::Uniform;
 
 pub mod msl;
+pub mod swift;
 
 /// What `shaders/ios/btp2_mosaic.wgsl` needs to unpack a 'btp2' frame.
 #[repr(C)]
@@ -315,9 +316,13 @@ fn add(
     stack.push(path.to_string());
     let src = source(path)?;
     for line in src.lines() {
+        // The phone's files separate their requirements by commas, Tonalité's by spaces.
         if let Some(dep) = line.trim().strip_prefix("//! requires:") {
-            for dep in dep.split(',') {
-                add(dep.trim(), out, done, stack)?;
+            for dep in dep
+                .split(|c: char| c == ',' || c.is_whitespace())
+                .filter(|d| !d.is_empty())
+            {
+                add(dep, out, done, stack)?;
             }
         }
     }
@@ -516,6 +521,44 @@ pub const RECORDER: &[Kernel] = &[
         &[("CHROMA", 2.0)],
     ),
 ];
+
+/// The photo develop, the web's `client/develop.wgsl` as its compute entry `cs` (the fragment entry `fs` is the
+/// browser's and the server's; both call one `develop` function, so the maths is written once): the source pixel
+/// through the whole chain to display-linear colour, one thread per pixel of the storage texture it writes.
+/// Its bindings are the fragment pass's to the number, in three groups (the parameters and the tables, the masks,
+/// the output); `tonality-capture-msl` writes its MSL as `develop.metal`, its table into `kernels.json` beside the
+/// recorder's, and its uniform structs as Swift (`swift::uniforms`, `DevelopUniforms.swift`). The phone compares it
+/// with its hand-written develop before any of its pixels move (tonalite-ios docs/SHADER-COMPARISON.md).
+pub const DEVELOP: Kernel = Kernel::new("client/develop.wgsl", "develop");
+
+/// Every kernel `tonality-capture-msl` writes: the recorder's, then the develop.
+pub fn kernels() -> Vec<Kernel> {
+    RECORDER.iter().copied().chain([DEVELOP]).collect()
+}
+
+/// Every file `tonality-capture-msl` writes, by name: each kernel's `.metal`, `kernels.json` (`msl::outputs`) and
+/// `DevelopUniforms.swift`.
+pub fn outputs() -> Result<Vec<(String, String)>> {
+    let mut files = msl::outputs(&kernels())?;
+    files.push((
+        "DevelopUniforms.swift".to_string(),
+        swift::uniforms(&DEVELOP)?,
+    ));
+    Ok(files)
+}
+
+/// Where the phone keeps a file `tonality-capture-msl` wrote, given its kernels folder
+/// (`Packages/TonaliteKit/Sources/MetalKernels/Kernels`): the paths to look at, in order. A `.metal` and
+/// `kernels.json` are in that folder. A `.swift` is there, or else in `Sources/DevelopUniforms/` beside
+/// `MetalKernels/`, where the phone's `dev/sync-kernels` moves `DevelopUniforms.swift` (P-78): SwiftPM copies the
+/// kernels folder as a resource, so the plain Swift that `Develop` and `Render` import has a target of its own.
+pub fn committed_paths(kernels: &Path, name: &str) -> Vec<PathBuf> {
+    let mut paths = vec![kernels.join(name)];
+    if Path::new(name).extension().is_some_and(|e| e == "swift") {
+        paths.push(kernels.join("../../DevelopUniforms").join(name));
+    }
+    paths
+}
 
 /// Parses and validates composed WGSL.
 pub fn module(entry: &str) -> Result<(naga::Module, naga::valid::ModuleInfo)> {

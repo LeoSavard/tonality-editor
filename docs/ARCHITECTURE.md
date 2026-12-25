@@ -32,6 +32,20 @@ tonality-color        the hub: EditParams, white balance, camera matrices and DN
 tonality-shaders      embeds shaders/ and composes `//! requires:`; its binary writes the browser's WGSL
 tonality-uniform      `#[derive(Uniform)]` (tonality-uniform-derive): a uniform struct's WGSL, written from Rust
                      into shaders/uniforms/; used by tonality-color and tonality-engine
+tonality-capture-shaders  the phone's WGSL beside Tonalité's, and the iPhone's Metal from both: `tonality-capture-msl`
+                     translates each kernel with naga (as wgpu does) into the phone's `MetalKernels/Kernels` — the
+                     camera's sixty (unpacking, the ingest and its reductions, HLG output, monitor, mosaic, half size, grey map)
+                     and the photo develop, `client/develop.wgsl`'s compute entry `cs` (the fragment entry `fs` is
+                     the browser's and the server's; one `develop` function serves both) — with `kernels.json`, the
+                     table the Swift runner reads (function, workgroup size, each binding's kind, group and Metal
+                     slot, each uniform struct's layout), and `DevelopUniforms.swift`, the develop's uniform structs
+                     for Swift to fill, read from the WGSL that `#[derive(Uniform)]` generated. The phone's
+                     `dev/sync-kernels` runs it, and moves the Swift file into a target of its own,
+                     `Sources/DevelopUniforms/`; `committed_msl_is_current` checks the phone's copy when
+                     `TONALITY_IOS_KERNELS` names the kernels folder, looking for the Swift file in both places
+                     (`committed_paths`). Nothing here writes MSL by hand (docs/VIDEO.md, "A take's
+                     develop"; the engine's `DevelopPass::render_kernel` runs the same kernel under wgpu, and a test
+                     holds its picture to the fragment pass's)
 tonality-template     Immich's storage template (module `immich` only): the folder for a capture date, an original
                      found by date and name; used by tonality-api's resolver and the editing folder
 tonality-devtools     tonality-dev: parity fixtures, ingest/develop of one file, levels, lens and profile checks,
@@ -118,7 +132,7 @@ ranged, painted and edged by the brush passes before develop samples them.
 | What's stored in the sidecar | `crates/xmp` — it serializes `EditParams` generically, field names in PascalCase |
 | Edit history and versions | `crates/xmp/src/history.rs`, `web/src/lib/ui/HistoryPanel.svelte` |
 | Export and versions | `crates/api/src/export.rs`, `crates/worker/src/export.rs` |
-| The event stream (module `video-editor`): a timeline's or a photo edit's new head told to the other devices as it happens | `crates/api/src/events.rs` (`timeline`, `edit`; pushed from `video/timelines.rs` and `write_sidecar` in `lib.rs`), `web/src/lib/events.ts` (one `EventSource` for the page), `web/src/lib/state/edit-events.ts` (what the photo editor does with one); [`DEVICES.md`](DEVICES.md), "The event stream" |
+| The event stream: a photo edit's new head (every build) or a timeline's (module `video-editor`) told to the other devices as it happens | `crates/api/src/events.rs` (`edit`, pushed from `write_sidecar` in `lib.rs`; `timeline`, from `video/timelines.rs`), `/api/capabilities` and `/api/device/capabilities` naming it (`events`), `web/src/lib/events.ts` (one `EventSource` for the page), `web/src/lib/state/edit-events.ts` (what the photo editor does with one); [`DEVICES.md`](DEVICES.md), "The event stream" |
 | A rectangle of a photo developed as export develops the whole: the loupe's tile, and the export in tiles of a picture larger than a texture | `crates/worker/src/regions.rs`, `Reader::region` in `crates/raw/src/linear_dng.rs`, `RetouchPass::spot` in `crates/engine/src/retouch.rs` |
 | The editor's tools: names, groups, order, module, glossary terms | `web/src/lib/editor/catalog.ts` (plain data: the app, the smoke scripts and the tests read it) |
 | A tool's controls | `web/src/lib/tools/<id>/Panel.svelte`, which wires `web/src/lib/ui/sections/*` (and a module's components) to the editor; `web/src/lib/tools/registry.ts` loads them and filters by what the server offers |

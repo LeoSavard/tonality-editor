@@ -137,7 +137,7 @@ credited, with their licences, in [NOTICE](NOTICE) and [THIRD_PARTY_NOTICES.md](
 other method is implemented from its published paper.
 
 A few files can't hold a line of text, or aren't Tonalité's to change: the ICC profiles and their licence, the
-Inter typeface's licence, the Apache-2.0 licence text, `contract/phone/SOURCE` (one line `dev/peer` writes) and the phone's motion example beside it (`panorama-motion.csv`, copied as the phone writes it), the compiled `web/src/lib/color/sidecar_color.wasm`, the lock files, the JSON data files
+Inter typeface's licence, the Apache-2.0 licence text, `contract/phone/` (the phone's examples, copied as they are by `dev/peer --contract`), the compiled `web/src/lib/color/sidecar_color.wasm`, the lock files, the JSON data files
 (`web/package.json` names its author instead) and the LibRaw submodule.
 
 ## Licence

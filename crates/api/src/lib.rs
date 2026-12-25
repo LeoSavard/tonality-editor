@@ -24,7 +24,6 @@ pub(crate) mod device_assets;
 pub mod devices;
 #[cfg(feature = "devices")]
 pub mod edit_info;
-#[cfg(feature = "video-editor")]
 pub mod events;
 pub mod export;
 mod folders;
@@ -102,8 +101,8 @@ pub struct App {
     /// The footage this server reads (module `video`).
     #[cfg(feature = "video")]
     pub video: tonality_video::library::Library,
-    /// What changed of each person's timelines, held for the event stream (module `video-editor`).
-    #[cfg(feature = "video-editor")]
+    /// What changed of each person's things (photo edits; timelines with module `video-editor`), held for the event
+    /// stream.
     pub events: events::Events,
 }
 
@@ -147,7 +146,6 @@ impl App {
             devices,
             #[cfg(feature = "video")]
             video,
-            #[cfg(feature = "video-editor")]
             events: events::Events::default(),
         }))
     }
@@ -900,6 +898,8 @@ async fn capabilities(State(app): State<Arc<App>>) -> Response {
             let mut out = with_modules(worker, MODULES);
             out["photos"] = serde_json::json!(app.has_photo_folders());
             out["build"] = build();
+            // The event stream (`/api/events`) and the kinds it sends, so the editor listens where there is one.
+            out["events"] = events::capabilities(events::WEB_PATH);
             // Whether a browser may import films and pictures here (`/api/video/imports`): a videos folder to file
             // them in.
             #[cfg(all(feature = "devices", feature = "video-editor"))]
@@ -1150,7 +1150,6 @@ async fn write_sidecar<O: Into<Outcome>>(
     let roots = app.config.canonical_mounts();
     let path = rec.path.clone();
     // What the stream names: the entry written, as the client's route has it.
-    #[cfg_attr(not(feature = "video-editor"), allow(unused_variables))]
     let heard_as = full_key(key, copy.as_deref());
     let key = key.to_string();
     let existed = tonality_xmp::sidecar_path_for(&path).exists();
@@ -1202,9 +1201,8 @@ async fn write_sidecar<O: Into<Outcome>>(
             if !existed {
                 crate::hooks::sidecar_created(app, &rec.path);
             }
-            // Every write to the history is heard on the event stream (module `video-editor`), so another device
-            // showing this photo can read the edit again.
-            #[cfg(feature = "video-editor")]
+            // Every write to the history is heard on the event stream, so another device showing this photo can
+            // read the edit again.
             events::edit(app, &heard_as, &state.head, &state.etag);
             state.into_response()
         }
@@ -1942,10 +1940,8 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
         "/api/device/video/timelines/export",
         axum::routing::post(video::device::export_timeline),
     );
-    // The event stream (module `video-editor`): the signed-in person's timelines changed elsewhere.
-    #[cfg(feature = "video-editor")]
-    let api = api.route("/api/events", get(events::web));
-    api
+    // The event stream: the signed-in person's photo edits (and timelines, module `video-editor`) changed elsewhere.
+    api.route("/api/events", get(events::web))
 }
 
 /// The api, with `web` — the web app, from `web_dir` or compiled into the binary — answering every other path.
@@ -2278,9 +2274,10 @@ fn device_library() -> Router<Arc<App>> {
         .route(
             &format!("{AT}/video/timelines/{{id}}/exports/{{job}}/file"),
             get(video::timelines::export_file),
-        )
-        // The event stream: the person's timelines changed elsewhere, as Server-Sent Events (docs/DEVICES.md).
-        .route(&format!("{AT}/events"), get(events::device));
+        );
+    // The event stream: the person's photo edits (and timelines) changed elsewhere, as Server-Sent Events
+    // (docs/DEVICES.md, "The event stream").
+    let r = r.route(&format!("{AT}/events"), get(events::device));
     r.route_layer(axum::middleware::from_fn(devices::library_gate))
 }
 
