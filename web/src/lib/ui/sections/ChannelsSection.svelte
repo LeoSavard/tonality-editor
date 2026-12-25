@@ -9,7 +9,7 @@ Under them, what shows where alpha makes the photo transparent: a colour, or not
 	import Chip from '$lib/ui/kit/Chip.svelte';
 	import Help from '$lib/ui/kit/Help.svelte';
 	import Info from '$lib/ui/kit/Info.svelte';
-	import { CHANNEL_NAMES, COLUMNS, channelSentence, channelsAtRest, freshChannels, toggleChannel, tradeChannels } from '$lib/state/channels';
+	import { CHANNEL_NAMES, COLUMNS, channelSentence, channelsAtRest, freshChannels, pickBackdrop, toggleChannel, tradeChannels } from '$lib/state/channels';
 	import type { Channel } from '$lib/generated/edit/Channel';
 	import type { Channels } from '$lib/generated/edit/Channels';
 	import type { SectionProps } from './section';
@@ -125,7 +125,7 @@ Under them, what shows where alpha makes the photo transparent: a colour, or not
 	</div>
 	{#if c.fill}
 		<div class="max-w-56">
-			<ColorWheel id="background" label="Background" absolute wheel={c.background} onchange={(background) => set({ ...c, background })} {oncommit} />
+			<ColorWheel id="background" label="Background" absolute wheel={c.background} onchange={(next) => set({ ...c, background: pickBackdrop(c.background, next) })} {oncommit} />
 		</div>
 		<Help>Shows where Alpha makes the photo transparent.</Help>
 	{:else}

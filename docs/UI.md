@@ -132,6 +132,8 @@ owner's call, and until then neither side changes to match the other.
   show ("Red shows blue, Green off"), which is also the history's wording.
 - *Finished picture* or *Photosites* only on a RAW; the phone also needs the camera's colour (`knowsPhotosites`).
 - *Background*: *Colour* (the grading wheel, and Luminance from 0 to 100) or *No fill*, which keeps the colour.
+  It starts black, and black and white hold no colour: a colour picked on the wheel while Luminance is at either end takes
+  it to 50, so that what is picked is seen (the owner, 2026-12-25).
 - web: `ui/sections/ChannelsSection.svelte`, `state/channels.ts`; ios: `ChannelsPanel.swift`, `Develop/Channels.swift`.
 
 ### Masks

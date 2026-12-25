@@ -158,6 +158,13 @@ try {
 	const wheel = page.getByRole('slider', { name: 'Background colour' });
 	const lum = page.getByRole('slider', { name: 'Luminance' }).last();
 	await page.locator('#background-luminance-label').scrollIntoViewIfNeeded();
+	// The wheel alone, Luminance still at the black it starts from: a colour picked is a colour seen (the owner,
+	// 2026-12-25: "no matter the background colour").
+	const ring = await wheel.boundingBox();
+	await page.mouse.click(ring.x + ring.width * 0.1, ring.y + ring.height * 0.5);
+	const picked = await seen();
+	console.log('background, the wheel alone', fmt(picked), await lum.getAttribute('aria-valuetext'));
+	check(Math.max(...picked.slice(0, 3)) > 60, 'a colour picked on the wheel shows, with Luminance never touched');
 	await page.locator('#background-luminance-label').locator('xpath=following-sibling::button').click();
 	const input = page.locator('#background-luminance-label').locator('xpath=following-sibling::input');
 	await input.fill('55');
