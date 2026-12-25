@@ -34,6 +34,13 @@ machine without a GPU encoder catches the contract's machine-dependent values (b
 2026-12-22).
 
 **Landed since 2026-12-21** (newest first; PEER.md has the details the phone needs):
+- **A photo of the phone's own camera opens at the gain it states** (branch `as-seen`, on `panorama-own-exposure`, not
+  merged; PEER S-65, answering P-74; the owner's S18, 2026-12-25: "Yes, they should open at their stated exposure"). A
+  mosaic DNG whose IFD 0's `Software` begins `Tonalit` takes its `BaselineExposure`, finite and within ±8, in the place of
+  the stand-in 1.15 (`linear_dng::stated_by_tonalite`, read as LibRaw opens the file; `META_REVISION` 8, so cached
+  metadata is read again). Every other maker's mosaic keeps 1.15. Not in the browser's own RAW decode of a dropped file
+  (`web/src/lib/local/develop.ts`), which still opens such a file at 1.15. To land with `panorama-own-exposure` and the
+  phone's `as-seen`.
 - **The phone's method opens a panorama as bright as its frames, here too** (branch `panorama-own-exposure`, from main, not
   merged; PEER S-64): `Tonalité stitch 7`, `stitch::opens`. The values are method 6's; only `BaselineExposure` differs. To
   land with the phone's branch of the same name, and with P-74 (a photo of the phone's own camera opened at the gain it

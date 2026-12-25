@@ -353,6 +353,52 @@ fn dcp_profile(ifd0: &Tags) -> Option<Box<tonality_color::dcp::Profile>> {
     }))
 }
 
+/// The `BaselineExposure` (50730) a mosaic DNG made by Tonalité's phone app states, in stops: its IFD 0's
+/// `Software` (305) begins `Tonalit` and the value is finite and within ±8. A photo of the phone's own camera then
+/// opens at the gain it states, as the phone shows it, in the place of the stand-in `BASELINE_EV` (the owner,
+/// 2026-12-25; PEER P-74). `None` for any other file: other makers' mosaics keep the stand-in.
+pub fn stated_by_tonalite(path: &Path) -> Option<f64> {
+    use std::io::Read;
+    if !path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("dng"))
+    {
+        return None;
+    }
+    // IFD 0 and its values sit at the head of the phone's files; the whole file is read only if they do not.
+    let mut head = Vec::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(1 << 20)
+        .read_to_end(&mut head)
+        .ok()?;
+    let read = |d: &[u8]| -> Option<(Option<f64>, bool)> {
+        let le = match d.get(0..2)? {
+            b"II" => true,
+            b"MM" => false,
+            _ => return None,
+        };
+        let t = Tiff {
+            d,
+            le,
+            missed: Default::default(),
+        };
+        if t.u16(2)? != 42 {
+            return None;
+        }
+        let (ifd0, _) = t.ifd(t.u32(4)? as usize)?;
+        let ours = ifd0
+            .get(&305)
+            .is_some_and(|f| f.text.starts_with("Tonalit"));
+        let stated = first(&ifd0, 50730).filter(|v| v.is_finite() && v.abs() <= 8.0);
+        Some((stated.filter(|_| ours), t.missed.get()))
+    };
+    match read(&head)? {
+        (None, true) => read(&std::fs::read(path).ok()?)?.0,
+        (stated, _) => stated,
+    }
+}
+
 /// The camera profile in a DNG or a DCP file, read whole (a profile's tables can sit anywhere in it).
 pub fn profile_in(path: &Path) -> Option<tonality_color::dcp::Profile> {
     let d = std::fs::read(path).ok()?;
