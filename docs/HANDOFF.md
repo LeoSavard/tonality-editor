@@ -46,6 +46,8 @@ machine without a GPU encoder catches the contract's machine-dependent values (b
   land with the phone's branch of the same name, and with P-74 (a photo of the phone's own camera opened at the gain it
   states), which is not in it: without P-74 a package's frames open here at 1.15 beside a panorama that does not. The
   server's own solve (`own`) writes its middle frame's colour, so it follows P-74 by itself.
+- **Channels: each channel fed by another, or turned off** (branch `channel-swap`; merged, PR #71, 2026-12-25; PEER S-63;
+  "Channels", below, and DESIGN.md §7). To land with the phone's branch of the same name.
 - **The phone's method draws a wide panorama flat, and one all the way round whole, here too** (branch
   `panorama-wide-flat`, stacked on `panorama-stated-gain`, not merged; PEER S-61; "Flat with its far edges cut", below):
   `Tonalité stitch 6`, `stitch::projections`. To land with the phone's branch of the same name.
@@ -177,6 +179,21 @@ dev/ci-checks".
   Playwright cache (Actions are off).
 - **Left out of dev/check on purpose:** the software-renderer pass the first version ran (dev/ci-checks has no such
   step; the Beelink has no GPU, so its run is the software renderer's).
+
+## Channels (2026-12-24), branch `channel-swap`
+
+The owner's idea, from a fault that had red and blue in each other's place: a tool in Effects with a column for each
+channel (Alpha, Green, Red, Blue, in that order) and a block in each that a tap turns off or on and a drag moves to
+another column. Asked, the owner chose both places for a RAW (its photosites or its finished picture), the finished picture
+alone for "compressed formats", and a background colour with a wheel and a luminance slider, no fill among the choices.
+
+What is built is in DESIGN.md §7, "Channels". Decided here, not by the owner: a block dropped on another column trades
+places with the one there; the background starts black; the swap is of sRGB's channels on every output; a JPEG with no fill
+is over black. A `null` in an edit doesn't outlive a save (the sidecar leaves it out), hence `fill` beside `background`.
+
+Checked: the parity cases `channels-sites`, `channels-picture` and `channels-clear` (server's GPU against the browser's,
+SwiftShader); `web/scripts/channels-smoke.mjs` end to end on an iPhone's DNG and a made JPEG; a TIFF and a JPEG exported
+with no fill. Not done: a colour stock or a film's grade under the tool has no case of its own.
 
 ## The phone's merge and the server's are one (2026-12-22), branch `panorama-agree`
 

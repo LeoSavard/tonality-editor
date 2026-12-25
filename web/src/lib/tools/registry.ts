@@ -22,6 +22,7 @@ const PANELS: Record<ToolId, () => Promise<PanelModule>> = {
 	grading: () => import('./grading/Panel.svelte'),
 	lut: () => import('./lut/Panel.svelte'),
 	mono: () => import('./mono/Panel.svelte'),
+	channels: () => import('./channels/Panel.svelte'),
 	depth: () => import('./depth/Panel.svelte'),
 	detail: () => import('./detail/Panel.svelte'),
 	retouch: () => import('./retouch/Panel.svelte'),

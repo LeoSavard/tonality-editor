@@ -46,6 +46,8 @@ pub struct DevelopPass {
     defringe: Kernel,
     /// A 3D LUT as a look, after develop (`client/look.wgsl`).
     look: Kernel,
+    /// The channels' tool on the finished picture, and its background (`client/channels.wgsl`).
+    channels: Kernel,
 }
 
 /// A 3D LUT to apply after develop: the pass's uniform (`LookLut::uniform`) and the table, RGBA floats
@@ -82,8 +84,10 @@ pub struct Masks<'a> {
     pub profile: Option<&'a tonality_color::params::ProfilePass>,
     /// The defringe pass's uniform (`Packed::defringe`), run over the source first.
     pub defringe: Option<&'a [u8]>,
-    /// A 3D LUT, run over develop's output last.
+    /// A 3D LUT, run over develop's output.
     pub look: Option<Look<'a>>,
+    /// The channels' pass (`Packed::channels`), run last.
+    pub channels: Option<&'a [u8]>,
 }
 
 impl Masks<'_> {
@@ -101,6 +105,7 @@ impl Masks<'_> {
             profile: None,
             defringe: None,
             look: None,
+            channels: None,
         }
     }
 }
@@ -435,6 +440,15 @@ impl DevelopPass {
                 B::Tex3,
             ],
         )?;
+        let channels = Kernel::new(
+            gpu,
+            "client/channels.wgsl",
+            &[
+                B::Uniform,
+                B::Tex,
+                B::Store(wgpu::TextureFormat::Rgba16Float),
+            ],
+        )?;
         Ok(Self {
             pipeline,
             hdr_pipeline: std::sync::OnceLock::new(),
@@ -454,6 +468,7 @@ impl DevelopPass {
             profile,
             defringe,
             look,
+            channels,
         })
     }
 
@@ -807,6 +822,28 @@ impl DevelopPass {
         out
     }
 
+    /// `src`, the finished picture, through the channels' tool (`client/channels.wgsl`), as a new texture whose alpha
+    /// is the picture's opacity.
+    pub fn apply_channels(&self, gpu: &Gpu, src: &wgpu::Texture, uniform: &[u8]) -> wgpu::Texture {
+        let u: tonality_color::channels::ChannelParams = bytemuck::pod_read_unaligned(uniform);
+        let out = texture(
+            gpu,
+            src.width(),
+            src.height(),
+            wgpu::TextureFormat::Rgba16Float,
+        );
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        self.channels.run(
+            gpu,
+            &mut enc,
+            &u,
+            [src.width(), src.height()],
+            &[Res::View(&view(src)), Res::View(&view(&out))],
+        );
+        gpu.queue.submit([enc.finish()]);
+        out
+    }
+
     /// `src` with its fringes taken out (`client/defringe.wgsl`), as a new texture. `frame_long` is the whole frame's
     /// long edge in pixels when `src` is a tile of it, so the reach is the whole frame's; 0 for a whole frame.
     pub fn apply_defringe(
@@ -1080,9 +1117,13 @@ impl DevelopPass {
             pass.draw(0..3, 0..1);
         }
         gpu.queue.submit([enc.finish()]);
-        // The look last, over the developed picture, as the browser applies it.
-        Ok(match &masks.look {
+        // The look, then the channels, over the developed picture, as the browser applies them.
+        let out = match &masks.look {
             Some(look) => self.apply_look(gpu, &out, look),
+            None => out,
+        };
+        Ok(match masks.channels {
+            Some(u) => self.apply_channels(gpu, &out, u),
             None => out,
         })
     }

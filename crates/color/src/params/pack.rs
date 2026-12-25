@@ -86,6 +86,8 @@ pub struct Packed {
     pub profile: Option<ProfilePass>,
     /// The defringe pass's uniform (`DefringeParams`), when the edit takes fringes out.
     pub defringe: Option<Vec<u8>>,
+    /// The channels' pass over the finished picture (`ChannelParams`), when the edit moves or turns one off.
+    pub channels: Option<Vec<u8>>,
 }
 
 /// Row-major 3×3 → WGSL `mat3x3f` columns.
@@ -172,6 +174,8 @@ pub struct Provided {
     /// The display's headroom over SDR white, for an HDR render (a video's, module `video`: HLG's 1000 cd/m² over
     /// 203); 0 or 1 for SDR, which every photo is. The tone stage's shoulder reaches it (`DevelopParams::pipeline`).
     pub headroom: f64,
+    /// What is rendered holds no transparency (a film's frame): the channels' tool with no fill is over black.
+    pub opaque: bool,
 }
 
 /// Everything the develop pass needs for `edit` on a photo from `camera`: the uniform, the tone curve's LUT,
@@ -373,7 +377,17 @@ pub fn pack_with(
                 0.0
             },
         ],
+        sites: [[0.0; 4]; 5],
     };
+    let channels = edit.channels.as_ref().filter(|c| !c.is_identity());
+    if let Some(c) = channels
+        && c.stage_on(developed) == crate::channels::ChannelStage::Photosites
+    {
+        params.sites = c.site_uniform(&match &edit.primaries {
+            Some(p) => mat::mul(&crate::jmh::primaries_matrix(p), &wb.cam_to_rec2020),
+            None => wb.cam_to_rec2020,
+        });
+    }
     // Halation's reach goes where the map's blur reads it: the developer's reach lane, which colour never uses.
     if params.film[2] > 0.0 {
         params.developer[1] = (HALATION_MM * 1000.0 / FRAME_MICRONS) as f32;
@@ -462,6 +476,9 @@ pub fn pack_with(
         }),
         // A developed file's fringes were the camera's to take out; it is still offered, as its pixels are light too.
         defringe: Defringe::uniform(edit.defringe.as_ref(), &params),
+        channels: channels
+            .and_then(|c| c.uniform(developed, display, with.headroom, with.opaque))
+            .map(|u| bytemuck::bytes_of(&u).to_vec()),
     }
 }
 
@@ -670,7 +687,7 @@ mod tests {
             SourceKind::Raw,
             DisplaySpace::Srgb,
         );
-        assert_eq!(p.uniform.len(), 608);
+        assert_eq!(p.uniform.len(), 688);
         assert_eq!(p.lut.len(), LUT_SIZE);
         // exposure sits at byte 12, and for a RAW at default it is the baseline, not 1.0
         let gain = |p: &Packed| f32::from_le_bytes(p.uniform[12..16].try_into().unwrap());
