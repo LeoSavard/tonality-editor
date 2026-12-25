@@ -53,6 +53,39 @@ const apart = (page, a, b) =>
 		[a, b].map((x) => Buffer.from(x).toString('base64'))
 	);
 
+/**
+ * What an edit changes in the browser's canvas against what it changes in the worker's preview, over the photo alone
+ * (the canvas's found as `view.ts` fits it): on a grid of 48 across, how far apart the two changes are on average, and
+ * how large the worker's is. The two renderers differ a little on any photo, a noisy RAW most (they reduce it to the
+ * screen their own ways); that gap is in both of a side's pictures, and drops out of its change.
+ */
+const changes = (page, canvas, worker) =>
+	page.evaluate(
+		async (all) => {
+			const [c0, c1, w0, w1] = await Promise.all(all.map(async ({ b64, type }) => createImageBitmap(await (await fetch(`data:${type};base64,${b64}`)).blob())));
+			const [across, down] = [48, Math.round((48 * w0.height) / w0.width)];
+			const grid = (im, x, y, w, h) => {
+				const g = new OffscreenCanvas(across, down).getContext('2d');
+				g.imageSmoothingQuality = 'high';
+				g.drawImage(im, x, y, w, h, 0, 0, across, down);
+				return g.getImageData(0, 0, across, down).data;
+			};
+			const fit = Math.min(c0.width / w0.width, c0.height / w0.height);
+			const [w, h] = [w0.width * fit, w0.height * fit];
+			const [a0, a1] = [c0, c1].map((c) => grid(c, (c.width - w) / 2, (c.height - h) / 2, w, h));
+			const [b0, b1] = [w0, w1].map((p) => grid(p, 0, 0, p.width, p.height));
+			let [apart, size, n] = [0, 0, 0];
+			for (let i = 0; i < a0.length; i++) {
+				if (i % 4 === 3) continue;
+				apart += Math.abs(a1[i] - a0[i] - (b1[i] - b0[i]));
+				size += Math.abs(b1[i] - b0[i]);
+				n++;
+			}
+			return { apart: apart / n, size: size / n };
+		},
+		[...canvas.map((x) => ({ b64: Buffer.from(x).toString('base64'), type: 'image/png' })), ...worker.map((x) => ({ b64: Buffer.from(x).toString('base64'), type: 'image/jpeg' }))]
+	);
+
 try {
 	const page = await browser.newPage({ viewport: { width: 1400, height: 1000 }, deviceScaleFactor: 1 });
 	page.on('pageerror', (e) => console.error('[pageerror]', e.message));
@@ -87,7 +120,8 @@ try {
 		await page.mouse.up();
 	};
 	const saved = async (key) => (await page.waitForTimeout(5500), (await (await page.request.get(`${base}/api/assets/${key}/edit`)).json()).edit);
-	const preview = async (key, edit) => means(page, await (await page.request.post(`${base}/api/assets/${key}/preview`, { data: { edit, colorSpace: 'srgb', longEdge: 800 } })).body(), 'image/jpeg');
+	const developed = async (key, edit, longEdge = 800) => (await page.request.post(`${base}/api/assets/${key}/preview`, { data: { edit, colorSpace: 'srgb', longEdge } })).body();
+	const preview = async (key, edit) => means(page, await developed(key, edit), 'image/jpeg');
 
 	// A developed photo.
 	let key = await open(jpeg);
@@ -161,7 +195,16 @@ try {
 	if (out) await page.screenshot({ path: `${out}/channels-photosites.png` });
 	edit = await saved(key);
 	check(edit.channels.stage === 'photosites', 'the edit says where');
-	check(near(await preview(key, edit), await means(page, sites, 'image/png'), 4), "the worker's preview is the canvas's");
+	const rest = { ...edit };
+	delete rest.channels;
+	const elsewhere = { ...edit, channels: { ...edit.channels, stage: 'picture' } };
+	const [w0, wPicture, wSites] = [await developed(key, rest, 2048), await developed(key, elsewhere, 2048), await developed(key, edit, 2048)];
+	// What Photosites changes from the finished picture is the smaller, and the one a worker that took the other stage
+	// would miss.
+	const [whole, stage] = [await changes(page, [asShot, sites], [w0, wSites]), await changes(page, [picture, sites], [wPicture, wSites])];
+	const said = (c) => `${c.apart.toFixed(2)} apart of ${c.size.toFixed(2)}`;
+	console.log('RAW, canvas and worker: the swap on the photosites', said(whole), '; photosites from finished picture', said(stage));
+	check(whole.apart < 0.2 * whole.size + 0.2 && stage.apart < 0.5 * stage.size + 0.1, `the worker's preview changes as the canvas does (${said(whole)}; ${said(stage)})`);
 	await drag('red', 'blue');
 	await page.getByRole('radio', { name: 'Finished picture' }).click();
 	check((await apart(page, await shot(), asShot)) < 0.2 && !(await saved(key)).channels, 'everything back in place leaves no field in the edit');
