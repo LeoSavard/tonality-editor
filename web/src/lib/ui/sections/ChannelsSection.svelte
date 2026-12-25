@@ -9,7 +9,7 @@ Under them, what shows where alpha makes the photo transparent: a colour, or not
 	import Chip from '$lib/ui/kit/Chip.svelte';
 	import Help from '$lib/ui/kit/Help.svelte';
 	import Info from '$lib/ui/kit/Info.svelte';
-	import { CHANNEL_NAMES, COLUMNS, channelSentence, channelsAtRest, freshChannels, toggleChannel, tradeChannels } from '$lib/state/channels';
+	import { CHANNEL_NAMES, COLUMNS, channelSentence, channelsAtRest, freshChannels, pickBackdrop, toggleChannel, tradeChannels } from '$lib/state/channels';
 	import type { Channel } from '$lib/generated/edit/Channel';
 	import type { Channels } from '$lib/generated/edit/Channels';
 	import type { SectionProps } from './section';
@@ -108,7 +108,11 @@ Under them, what shows where alpha makes the photo transparent: a colour, or not
 			</div>
 		{/each}
 	</div>
-	<p class="text-xs text-fg-2" aria-live="polite">{said.length ? said.join(', ') : 'Every channel in its own place'} <Info term="channel-swap" /></p>
+	<div class="flex items-center gap-2">
+		<p class="min-w-0 flex-1 text-xs text-fg-2" aria-live="polite">{said.length ? said.join(', ') : 'Every channel in its own place'} <Info term="channel-swap" /></p>
+		<!-- The whole tool as it was before it was touched: the blocks, where they change places and the background. -->
+		<button type="button" disabled={channelsAtRest(c)} aria-label="Reset channels" class="inline-flex min-h-control min-w-control shrink-0 items-center justify-center rounded-control bg-raised px-2.5 py-1 text-xs text-fg-2 disabled:opacity-40" onclick={() => choose(freshChannels())}>Reset</button>
+	</div>
 
 	{#if photosites}
 		<div class="flex flex-wrap items-center gap-1" role="radiogroup" aria-label="Where the channels change places">
@@ -125,7 +129,7 @@ Under them, what shows where alpha makes the photo transparent: a colour, or not
 	</div>
 	{#if c.fill}
 		<div class="max-w-56">
-			<ColorWheel id="background" label="Background" absolute wheel={c.background} onchange={(background) => set({ ...c, background })} {oncommit} />
+			<ColorWheel id="background" label="Background" absolute wheel={c.background} onchange={(next) => set({ ...c, background: pickBackdrop(c.background, next) })} {oncommit} />
 		</div>
 		<Help>Shows where Alpha makes the photo transparent.</Help>
 	{:else}

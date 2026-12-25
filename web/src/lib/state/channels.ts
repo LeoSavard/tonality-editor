@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // The channels' tool as the editor and the history read it (`tonality_color::channels`): four columns, a block in each.
+import type { Backdrop } from '$lib/generated/edit/Backdrop';
 import type { Channel } from '$lib/generated/edit/Channel';
 import type { Channels } from '$lib/generated/edit/Channels';
 
@@ -21,6 +22,19 @@ export function tradeChannels(c: Channels, from: Channel, to: Channel): Channels
 /** The block carrying `channel` turned off, or back on; kept in the columns' order, so an edit reads one way. */
 export function toggleChannel(c: Channels, channel: Channel): Channels {
 	return { ...c, off: COLUMNS.filter((k) => c.off.includes(k) !== (k === channel)) };
+}
+
+/** The luminance a colour picked on the wheel is given where there was none to see it by. */
+const SEEN = 50;
+
+/**
+ * The background after a change of its wheel or slider. Black and white hold no colour, and the background starts black:
+ * a colour picked there would stay black whatever it was (the owner, 2026-12-25), so it takes Luminance to the middle.
+ * Only a pick does: the slider goes to either end and stays.
+ */
+export function pickBackdrop(was: Backdrop, next: Backdrop): Backdrop {
+	const picked = next.saturation > 0 && (next.hue !== was.hue || next.saturation !== was.saturation);
+	return picked && (next.luminance <= 0 || next.luminance >= 100) ? { ...next, luminance: SEEN } : next;
 }
 
 /** What the columns show: "Red shows blue", "Green off". Empty with every block at home and on. */
