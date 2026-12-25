@@ -76,6 +76,7 @@ video-copies	video	video-editor	video-copies-smoke.mjs	$BASE take-hlg.mov street
 video-audio	video	video-editor	video-audio-smoke.mjs	$BASE take-hlg.mov $OUT
 video-player	video	video-editor	video-player-smoke.mjs	$BASE take-hlg.mov street-sdr.mp4 $OUT
 video-layout	video	video-editor	video-layout-smoke.mjs	$BASE street-sdr.mp4 $OUT
+video-lanes	video	video-editor	video-lanes-smoke.mjs	$BASE take-hlg.mov street-sdr.mp4
 video-steady	video	video-steady	video-steady-smoke.mjs	$BASE shaken.mp4 2026-12-14 take-01
 video-formats	video	video-formats	video-formats-smoke.mjs	$BASE take-hlg 2026-12-14 take-02
 push	video	devices	push-smoke.mjs	$BASE $DATA $LIB/2026/10.October/2026-10-27/cm_5639.NEF $LIB/2019/03.March/2019-03-12/IMG_1768.CR2 $OUT

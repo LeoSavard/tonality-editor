@@ -24,13 +24,13 @@ histories, with the commit that fixed it and the test that pins it. **Before** i
 was written (2026-12-17); **now** is the test that pins it since. A test added here failed when the fix was undone
 (checked for each by putting the old code back), except where the row says otherwise.
 
-Counts: 56 bugs.
+Counts: 57 bugs.
 
 - **Pinned before: 37.** Three more had a test that couldn't catch them:
   - A1's check ran on a photo whose camera line always fitted;
   - the demosaic's swap showed only on one GPU's driver;
   - the timeline page's drag had lost its smoke step.
-- **Pinned now: 48** (11 new pins).
+- **Pinned now: 49** (12 new pins).
 - **Not pinned: 8:**
   - 3 can't be tested here: a film no fixture is, a pointer's capture Playwright can't take away, and CubeCL's
     configuration, read once per process;
@@ -59,6 +59,7 @@ Counts: 56 bugs.
 | Play after a drag of the playhead, on the phone: only the sound, the time creeping (a film sent to a time while still going to another stays at its seek for good) | 83b7423 | none | `video-timeline-smoke` (a page that wedges a film sought over: the playhead dragged, no film is sent anywhere while it is going somewhere, and it plays; one wedged all the same is loaded afresh and plays) |
 | Clips one over the other, or a cut, on the phone: playing stutters, stops, then the viewer goes black (a film that is heard, asked to play, pauses any other that is heard; a paused film's seek, not ending while another plays, taken for a wedge and the film loaded afresh) | 37be2e6 | none | `video-timeline-smoke` (a page that hears one film at a time and ends a paused film's seek only once it plays: a clip over the storyline plays through, no film stopping another, none loaded afresh) |
 | A clip on a lane over the storyline, its film still coming: the storyline's clip seen through it | 37be2e6 | none | `video-timeline-smoke` (the clip on lane 0 is what is seen where it lies, paused, playing, moved aside, and while its film is held back), `viewer.test.mjs` (the order of the layers; when a clip is veiled) |
+| Two lanes on the phone: where a clip on the lane above covers a storyline clip that is heard, the picture stutters and jumps until one lane is left (the clock kept to the clip under, the one heard; the one on screen was hurried at the most allowed, fell behind and was sought as it played, its still put over it at each seek) | this change | none | `video-lanes-smoke` (a page that hears one film at a time and whose muted film falls behind: the clock's leader is the clip above while it covers, that clip never sought nor its speed changed, its still never back over it, the clip heard under it the one nudged; it failed at the leader before), `viewer.test.mjs` (`leading`) |
 | Play did nothing on a timeline in Chromium on Linux (three rows: a clip with sound, itself again on a lane, another on a second lane), where a phone and Firefox played it: Immich's encode was the preview, of a kind Chromium decodes the sound of and not the picture, which it reports as a film that plays (ready, its time moving, no frame ever shown) | b853b76 | none | `video-copies-smoke` (a page given, as Immich's encode, a film this browser plays the sound of alone: the server's own preview is asked for by name and played, frames shown on every row; asked from the start when opened again; said where that can't be shown either; it failed at "the film under the playhead has a picture" before), `copies.test.mjs` (a film with no picture told from one that plays; which copy is played in its place), `the_servers_own_preview_is_asked_for_by_name` (tonality-api) |
 | Only the storyline's clips showed their sound on the timeline: with several clips sounding, which were heard couldn't be seen | abfb684 | none | `video-copies-smoke` (a lane clip with sound draws it, one without draws none, the lane as high either way), `tracks.test.mjs` (`laneWave`) |
 | A trim put back, cancelled or whose pointer was lost never ended | c649bdd | none | **not pinned:** Playwright can't take a pointer's capture away mid-drag; the drag's placement is in `tracks.test.mjs` |

@@ -1138,7 +1138,16 @@ reference"; UI.md, "The timeline page agrees with the phone's"). It never scroll
   under it, at its opacity and in its place. A clip whose film has no frame yet is black in its own place, then
   its still, then its film: what lies under it is never let through meanwhile. A silent clip of which nothing is
   seen (a film over it covers the whole frame, opaque: `veils`) rests, and starts running a second before it is
-  seen again. On a phone's browser (iOS) one film is heard at a time: a film that is heard, asked to play, pauses
+  seen again. One still heard plays on under the other for its sound, and is not the clip on screen: the clock
+  keeps to the film that covers it, which plays as a film plays alone (its speed untouched, never sought), and the
+  one under it is nudged to the clock, unseen, as a sound apart is (`leading`; it led once, being the one heard,
+  and the film on screen was hurried, fell behind and was sought as it played: the owner's recording, 2026-12-25).
+  Its speed is left alone while it is within 0.08 s of the clock, and changed in few steps past that, so under a
+  film that keeps the page's time its sound plays untouched. Where the film on screen stalls, the clock stands
+  with it, and after a moment the sound waits too; stopped so, it goes on from where it stands. A clip sought for
+  having strayed keeps its film on show as it goes (its still, of where playing began, came back over it at each
+  such seek). Smoke `video-lanes-smoke.mjs`, on a page that stands in for the phone.
+  On a phone's browser (iOS) one film is heard at a time: a film that is heard, asked to play, pauses
   any other that is heard and holds the page up; there the loudest clip under the playhead is heard and every
   other plays muted (`cut/player.svelte.ts`, `single`), so two clips' sounds are not mixed on the phone's page as
   the export mixes them.
