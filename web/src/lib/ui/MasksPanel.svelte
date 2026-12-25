@@ -216,9 +216,11 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 			{@render layerExtra?.(layer, i)}
 
 			{@render group('Brush')}
-			<div class="flex gap-1 text-xs" role="radiogroup" aria-label="Brush">
-				{#each [['off', 'Off'], ['paint', 'Paint'], ['erase', 'Erase']] as [mode, text] (mode)}
-					<button type="button" role="radio" aria-checked={brush.mode === mode} {disabled} class="{chip(brush.mode === mode)} disabled:opacity-40" onclick={() => onbrush({ mode: mode as BrushMode })}>{text}</button>
+			<!-- Paint and Erase are tools in the hand, switches: the lit one tapped again puts the brush down, so there is no
+			     Off (the owner, 2026-12-25: "A second tap turns it off" is for switches; docs/UI.md, "Interaction rules"). -->
+			<div class="flex gap-1 text-xs" role="group" aria-label="Brush">
+				{#each [['paint', 'Paint'], ['erase', 'Erase']] as [mode, text] (mode)}
+					<button type="button" aria-pressed={brush.mode === mode} {disabled} class="{chip(brush.mode === mode)} disabled:opacity-40" onclick={() => onbrush({ mode: brush.mode === mode ? 'off' : (mode as BrushMode) })}>{text}</button>
 				{/each}
 				{#if layer.strokes?.length}
 					<button type="button" {disabled} class="inline-flex min-h-control min-w-control items-center justify-center ml-auto rounded-control bg-raised px-2.5 py-1 text-fg-2" onclick={() => { onchange(i, { strokes: undefined }); oncommit(); }}>Clear strokes</button>

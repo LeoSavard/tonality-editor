@@ -178,9 +178,11 @@ try {
 		check(edit.film && !edit.film.stock && edit.film.halation === 100, 'going on without it keeps the film rendering, on its per-channel curves');
 		check((await preview(edit)).ok(), 'which renders');
 	}
-	// No None among the stocks (the owner, 2026-12-21: P-32): the chosen stock tapped again is none.
+	// None first among the stocks, and the lit one tapped again stays (the owner, 2026-12-25; docs/UI.md, "Interaction
+	// rules"; without None from 2026-12-21, P-32).
 	const stocks = page.getByRole('radiogroup', { name: 'Colour stock' });
-	check((await stocks.getByRole('radio', { name: 'None', exact: true }).count()) === 0, 'the colour stocks have no None');
+	const none = stocks.getByRole('radio', { name: 'None', exact: true });
+	check((await stocks.getByRole('radio').first().innerText()).trim() === 'None', 'the colour stocks list None first');
 	const chip = stocks.getByRole('radio', { name: 'Synthetic colour test stock (not a product)' });
 	if ((await chip.getAttribute('aria-checked')) !== 'true') {
 		await chip.click();
@@ -190,10 +192,13 @@ try {
 	}
 	check((await saved()).film?.stock === ID, 'the stock chosen');
 	await chip.click();
+	await page.waitForTimeout(3000);
+	check((await saved()).film?.stock === ID && (await chip.getAttribute('aria-checked')) === 'true', 'tapped again, it stays chosen');
+	await none.click();
 	await page.waitForTimeout(4000);
 	edit = await saved();
-	check(edit.film && !edit.film.stock, `tapped again, it is none: the film rendering on its per-channel curves (${JSON.stringify(edit.film)})`);
-	check((await chip.getAttribute('aria-checked')) === 'false', 'and the chip is no longer chosen');
+	check(edit.film && !edit.film.stock, `None: the film rendering on its per-channel curves (${JSON.stringify(edit.film)})`);
+	check((await chip.getAttribute('aria-checked')) === 'false' && (await none.getAttribute('aria-checked')) === 'true', 'and None is the one lit');
 	await page.request.delete(`${base}/api/stocks/${ID}`);
 	console.log(steps.map((s) => `ok  ${s}`).join('\n'));
 } finally {

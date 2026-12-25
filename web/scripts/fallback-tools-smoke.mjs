@@ -123,7 +123,9 @@ const tools = {
 		await section(page, /^Masks$/);
 		await page.getByTestId('mask.group.tools').click();
 		await page.getByTestId('mask.add.brush').click();
-		await page.getByRole('radio', { name: 'Paint', exact: true }).first().click();
+		// A switch, lit by the new brush layer: tapped only if it is not (docs/UI.md, "Interaction rules").
+		const paint = page.getByRole('group', { name: 'Brush' }).first().getByRole('button', { name: 'Paint', exact: true });
+		if ((await paint.getAttribute('aria-pressed')) !== 'true') await paint.click();
 		const path = [[0.3, 0.45], [0.42, 0.58], [0.55, 0.62], [0.7, 0.5]];
 		await page.mouse.move(...onScreen(...path[0]));
 		await page.mouse.down();

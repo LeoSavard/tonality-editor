@@ -729,9 +729,9 @@ after it treats the result as any photo's light.
 - **A negative keeps its look.** The edit holds `negative` apart from `monochrome` and `film`, so a negative is
   inverted to colour, rendered as colour film, or as black and white. B&W and film's one menu, **Medium** (the owner,
   2026-12-21, from the phone: docs/PEER.md P-32), offers No film, Colour film, Black & white and Film negative, the
-  chosen one on its label and chosen again back to No film; under Film negative come Pick the film base, Film
-  contrast (γ) and "Rendered as" Colour film or Black & white (neither for colour; a second tap goes back to it), then
-  that look's controls. Leaving Film negative takes the negative off and its white balance back to as shot.
+  chosen one on its label and staying chosen when chosen again (the owner, 2026-12-25: UI.md, "Switches and
+  choices"); under Film negative come Pick the film base, Film contrast (γ) and "Rendered as" Colour, Colour film or
+  Black & white, then that look's controls. Leaving Film negative takes the negative off and its white balance back to as shot.
 - **Copied with black and white, and grain**, since a roll's base and γ are the same from frame to frame.
 - **It needs the module.** The stage itself isn't gated, but an edit with a negative needs `film` (§4, "What an edit
   needs"): a build without the module doesn't render it, and offers to edit without it.

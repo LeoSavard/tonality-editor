@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: Apache-2.0
 Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
-Lens correction (DESIGN.md §15): the file's own profile or lensfun's, on or off, and each correction's strength. -->
+Lens correction (DESIGN.md §15): the file's own profile or lensfun's, a switch, and each correction's strength. -->
 <script lang="ts">
-	import { chipLook } from '$lib/ui/kit/look';
+	import Chip from '$lib/ui/kit/Chip.svelte';
 	import More from '$lib/ui/kit/More.svelte';
 	import Help from '$lib/ui/kit/Help.svelte';
 	import Info from '$lib/ui/kit/Info.svelte';
@@ -48,9 +48,11 @@ Lens correction (DESIGN.md §15): the file's own profile or lensfun's, on or off
 			{developed ? 'This picture was already developed, lens and all.' : 'No correction for this lens: neither the file nor the lens database has one.'}
 		</p>
 	{:else}
-		<div class="flex items-center justify-between text-xs">
+		<!-- A switch, one chip lit while it is on (the owner, 2026-12-25: a second tap turns off a switch; docs/UI.md,
+		     "Interaction rules"). It was On/Off, a word that changed with it. -->
+		<div class="flex flex-wrap items-center gap-2 text-xs">
+			<Chip pressed={!!edit.lens} onclick={() => setOn(!edit.lens)}>Lens correction</Chip>
 			<span class="text-fg-2">{profile.label}</span>
-			<button type="button" aria-pressed={!!edit.lens} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control px-3 py-1 {chipLook(!!edit.lens)}" onclick={() => setOn(!edit.lens)}>{edit.lens ? 'On' : 'Off'}</button>
 		</div>
 		{#if profile.required && !edit.lens}
 			<p class="text-xs text-warning">This lens needs software correction; without it, the frame is distorted.</p>

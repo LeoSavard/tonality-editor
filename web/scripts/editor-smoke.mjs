@@ -252,8 +252,9 @@ try {
 	});
 	await step('lens', async () => {
 		await section('Lens');
-		const toggle = await visible(page.getByRole('button', { name: /^(On|Off)$/ }));
-		if (toggle && (await toggle.textContent()) === 'On') await set('lens-distortion', 80).catch(() => {});
+		// A switch, one chip lit while it is on (docs/UI.md, "Interaction rules").
+		const toggle = await visible(page.getByRole('button', { name: 'Lens correction', exact: true }));
+		if (toggle && (await toggle.getAttribute('aria-pressed')) === 'true') await set('lens-distortion', 80).catch(() => {});
 	});
 	await step('undo and redo', async () => {
 		await click('Undo');

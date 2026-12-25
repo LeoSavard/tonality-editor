@@ -49,7 +49,7 @@ the Colour film look (`MonoSection`), for a RAW; `startColourFilm` turns it on. 
 		return isUnmeasured(named);
 	});
 
-	/** The stock the rendering names, or none for the per-channel curves (the chosen stock tapped again). */
+	/** The stock the rendering names, or none (None, first in the row) for the per-channel curves. */
 	function choose(id: string | null) {
 		onchange((e) => {
 			if (!e.film) return;
@@ -102,9 +102,11 @@ the Colour film look (`MonoSection`), for a RAW; `startColourFilm` turns it on. 
 	{#if film}
 		<p class="pt-1 text-xs font-medium tracking-wide text-muted uppercase">Colour stock</p>
 		<div class="flex flex-wrap gap-1.5 text-xs" role="radiogroup" aria-label="Colour stock">
-			<!-- No None (the owner, 2026-12-21, P-32): the chosen stock tapped again is none, the curves' own response. -->
+			<!-- None first, the curves' own response, as black and white's stocks have it; the lit stock tapped again stays (the
+			     owner, 2026-12-25: one of several lists its resting option by name; without it from 2026-12-21, P-32). -->
+			<button type="button" role="radio" aria-checked={!named} class={choice(!named)} onclick={() => choose(null)}>None</button>
 			{#each stocks as s (s.id)}
-				<button type="button" role="radio" aria-checked={named === s.id} class={choice(named === s.id)} onclick={() => choose(named === s.id ? null : s.id)}>{s.name}</button>
+				<button type="button" role="radio" aria-checked={named === s.id} class={choice(named === s.id)} onclick={() => choose(s.id)}>{s.name}</button>
 			{/each}
 		</div>
 		{#if unmeasured}

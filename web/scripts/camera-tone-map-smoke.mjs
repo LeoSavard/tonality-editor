@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // A browser check for the ProRAW tone map switch (DESIGN.md §5, "The camera's own tone map"): a ProRAW opens with
-// its file's tone map on; Off fetches the proxy decoded without it, the picture changes, and the edit saves
-// `cameraToneMap: false`; On brings the first picture back. The worker's previews agree, and an edit from before
-// process version 13 renders as Off. A photo whose file carries no tone map shows no switch.
+// its file's tone map on, its one chip lit; turned off, it fetches the proxy decoded without it, the picture changes,
+// and the edit saves `cameraToneMap: false`; turned on again, the first picture comes back. The worker's previews
+// agree, and an edit from before process version 13 renders as off. A photo whose file carries no tone map shows no
+// switch.
 //
 //   node web/scripts/camera-tone-map-smoke.mjs <base-url> <ProRAW path on the server> <other RAW path> <out dir>
 //
@@ -65,10 +66,10 @@ try {
 	await page.request.post(`${base}/api/assets/${key}/history/checkout`, { data: { node: 'original' } });
 	await open(proraw);
 	if (await page.getByText('This browser has no WebGPU').count()) throw new Error('no WebGPU adapter');
-	const group = page.getByRole('radiogroup', { name: 'ProRAW tone map' }).first();
-	await group.waitFor({ state: 'visible', timeout: 60000 });
-	const chip = (name) => group.getByRole('radio', { name, exact: true });
-	check((await chip('On').getAttribute('aria-checked')) === 'true', 'a ProRAW never edited opens with its tone map on');
+	// A switch, one chip lit while it is on (docs/UI.md, "Interaction rules").
+	const toneMap = page.getByRole('button', { name: 'ProRAW tone map', exact: true }).first();
+	await toneMap.waitFor({ state: 'visible', timeout: 60000 });
+	check((await toneMap.getAttribute('aria-pressed')) === 'true', 'a ProRAW never edited opens with its tone map on');
 	// The proxy follows the controls: the first one is asked for once the GPU passes are built.
 	for (let t = 0; t < 1200 && !proxies.length; t++) await page.waitForTimeout(100);
 	check(proxies.length > 0 && proxies.every((u) => !u.includes('camera_tone_map')), 'and its proxy is the one with the tone map');
@@ -128,9 +129,9 @@ try {
 	const on = await centre();
 	check(on !== null, 'the editor draws a histogram');
 	const before = proxies.length;
-	await chip('Off').click();
+	await toneMap.click();
 	for (let t = 0; t < 600 && !proxies.slice(before).some((u) => u.includes('camera_tone_map=false')); t++) await page.waitForTimeout(100);
-	check(proxies.slice(before).some((u) => u.includes('camera_tone_map=false')), 'Off fetches the proxy decoded without the tone map');
+	check(proxies.slice(before).some((u) => u.includes('camera_tone_map=false')), 'turned off, it fetches the proxy decoded without the tone map');
 	for (let t = 0; t < 1800 && !arrived.some((u) => u.includes('camera_tone_map=false')); t++) await page.waitForTimeout(100);
 	check(arrived.some((u) => u.includes('camera_tone_map=false')), 'and it arrives');
 	const off = await histogram(on, 0.02);
@@ -140,13 +141,13 @@ try {
 	check(off < on - 0.02, 'the picture darkens in the browser without the tone map (a backlit ProRAW)');
 
 	const asked = proxies.length;
-	await chip('On').click();
+	await toneMap.click();
 	for (let t = 0; t < 600 && proxies.length === asked; t++) await page.waitForTimeout(100);
-	check(proxies.length > asked && !proxies.at(-1).includes('camera_tone_map'), 'On fetches the proxy with the tone map again');
+	check(proxies.length > asked && !proxies.at(-1).includes('camera_tone_map'), 'turned on, it fetches the proxy with the tone map again');
 	await saved((e) => e.cameraToneMap === true);
 	const back = await histogram(on, -0.003);
 	log(`histogram's centre: on again ${back.toFixed(3)}`);
-	check(Math.abs(back - on) < 0.003, 'On brings the first picture back');
+	check(Math.abs(back - on) < 0.003, 'and brings the first picture back');
 
 	// The worker: the edit's switch picks its proxy, and an edit from before version 13 is Off.
 	const onEdit = { ...offEdit, cameraToneMap: true };
@@ -174,7 +175,7 @@ try {
 
 	await open(other);
 	await page.waitForTimeout(1500);
-	check((await page.getByRole('radiogroup', { name: 'ProRAW tone map' }).count()) === 0, 'a RAW without a tone map shows no switch');
+	check((await page.getByRole('button', { name: 'ProRAW tone map', exact: true }).count()) === 0, 'a RAW without a tone map shows no switch');
 	check(problems.length === 0, `no page errors (${problems.join('; ')})`);
 	for (const s of steps) log(`ok: ${s}`);
 } finally {

@@ -101,8 +101,10 @@ columns as its width holds. -->
 			error = e instanceof Error ? e.message : String(e);
 		}
 	}
+	/** A tag's value, or '' for Any, first in its row; the lit one tapped again stays (the owner, 2026-12-25). */
 	function choose(tag: keyof Tags, value: string) {
-		asked = { ...asked, [tag]: asked[tag] === value ? '' : value };
+		if ((asked[tag] ?? '') === value) return;
+		asked = { ...asked, [tag]: value };
 		query();
 	}
 	let typing: ReturnType<typeof setTimeout> | undefined;
@@ -220,9 +222,10 @@ columns as its width holds. -->
 					{#if values.length > 1 || asked[t.id]}
 						<div class="flex items-center gap-2">
 							<span class="w-20 shrink-0 text-xs text-muted @lg:w-24">{t.label}</span>
-							<div class="-my-1 flex min-w-0 gap-1 overflow-x-auto overflow-y-hidden overscroll-x-contain py-1 [scrollbar-width:none]">
+							<div class="-my-1 flex min-w-0 gap-1 overflow-x-auto overflow-y-hidden overscroll-x-contain py-1 [scrollbar-width:none]" role="radiogroup" aria-label={t.label}>
+								<Chip checked={!asked[t.id]} onclick={() => choose(t.id, '')}>Any</Chip>
 								{#each values.slice(0, 12) as [v, n] (v)}
-									<Chip pressed={asked[t.id] === v} onclick={() => choose(t.id, v)}>{v} <span class="ml-1 text-xs text-muted tabular-nums">{n.toLocaleString()}</span></Chip>
+									<Chip checked={asked[t.id] === v} onclick={() => choose(t.id, v)}>{v} <span class="ml-1 text-xs text-muted tabular-nums">{n.toLocaleString()}</span></Chip>
 								{/each}
 							</div>
 						</div>

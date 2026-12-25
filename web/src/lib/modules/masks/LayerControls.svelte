@@ -26,10 +26,9 @@ distance. -->
 
 {#if layer.mask === COLOR && layer.color && set?.names.includes('skin')}
 	{@const c = layer.color}
-	<div class="flex items-center gap-1.5 text-xs" role="radiogroup" aria-label="Where">
-		<span class="text-fg-2">Where</span>
-		<button type="button" role="radio" aria-checked={!c.within} {disabled} class={chip(!c.within)} onclick={() => { onchange(i, { color: { ...c, within: undefined } }); oncommit(); }}>Anywhere</button>
-		<button type="button" role="radio" aria-checked={c.within === 'skin'} {disabled} class={chip(c.within === 'skin')} onclick={() => { onchange(i, { color: { ...c, within: 'skin' } }); oncommit(); }}>On skin</button>
+	<!-- A switch, as the phone has it: one chip, the range anywhere while it is off (docs/UI.md, "Interaction rules"). -->
+	<div class="flex items-center gap-1.5 text-xs">
+		<button type="button" aria-pressed={c.within === 'skin'} {disabled} class="{chip(c.within === 'skin')} disabled:opacity-40" onclick={() => { onchange(i, { color: { ...c, within: c.within === 'skin' ? undefined : 'skin' } }); oncommit(); }}>On skin</button>
 	</div>
 	<p class="text-xs text-muted">On skin keeps the range to people.</p>
 {/if}

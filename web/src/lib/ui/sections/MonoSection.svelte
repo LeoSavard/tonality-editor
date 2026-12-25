@@ -97,11 +97,11 @@ apart from the look in the edit, so it keeps one: under Film negative, its own c
 		oncommit();
 	}
 
-	/** One of the Medium menu's options, one change and one undo step; the chosen one chosen again is No film. Film
-	 *  negative makes the photo a negative over the look as it is; the others take a negative off and set the look. */
+	/** One of the Medium menu's options, one change and one undo step; the ticked one chosen again stays, No film being
+	 *  one of them (the owner, 2026-12-25). Film negative makes the photo a negative over the look as it is; the others
+	 *  take a negative off and set the look. */
 	function setMedium(to: Medium) {
 		choosing = false;
-		if (to === medium) to = 'none';
 		if (to === medium || !can(to)) return;
 		if (to === 'negative') return onnegative?.();
 		onchange((e) => {
@@ -155,14 +155,15 @@ apart from the look in the edit, so it keeps one: under Film negative, its own c
 	{/if}
 	{#if medium === 'negative'}
 		{@render negative?.()}
+		<!-- One of three, Colour first and by its name; the lit one tapped again stays (the owner, 2026-12-25). -->
 		<p class="pt-1 text-xs font-medium tracking-wide text-muted uppercase">Rendered as</p>
-		<div class="flex flex-wrap gap-1.5 text-xs" role="group" aria-label="Rendered as">
+		<div class="flex flex-wrap gap-1.5 text-xs" role="radiogroup" aria-label="Rendered as">
+			<button type="button" role="radio" aria-checked={look === 'colour'} class={choice(look === 'colour')} onclick={() => setLook('colour')}>Colour</button>
 			{#if colourFilm || look === 'film'}
-				<button type="button" aria-pressed={look === 'film'} disabled={!colourFilm} class="{choice(look === 'film')} disabled:opacity-40" onclick={() => setLook(look === 'film' ? 'colour' : 'film')}>Colour film</button>
+				<button type="button" role="radio" aria-checked={look === 'film'} disabled={!colourFilm} class="{choice(look === 'film')} disabled:opacity-40" onclick={() => setLook('film')}>Colour film</button>
 			{/if}
-			<button type="button" aria-pressed={look === 'mono'} class={choice(look === 'mono')} onclick={() => setLook(look === 'mono' ? 'colour' : 'mono')}>Black &amp; white</button>
+			<button type="button" role="radio" aria-checked={look === 'mono'} class={choice(look === 'mono')} onclick={() => setLook('mono')}>Black &amp; white</button>
 		</div>
-		<Help>Neither chosen, the negative is inverted to colour as it is.</Help>
 	{/if}
 	{#if edit.monochrome}
 		{@const mono = edit.monochrome}
