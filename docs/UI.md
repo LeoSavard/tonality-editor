@@ -131,6 +131,8 @@ owner's call, and until then neither side changes to match the other.
   through) or on; dragged to another column it trades places with the block there. Under them, one line says what they
   show ("Red shows blue, Green off"), which is also the history's wording.
 - *Finished picture* or *Photosites* only on a RAW; the phone also needs the camera's colour (`knowsPhotosites`).
+- *Reset*, at the end of that line as Crop's is, puts back the blocks, the stage and the background in one undoable step;
+  greyed out while there is nothing to put back (the owner, 2026-12-25).
 - *Background*: *Colour* (the grading wheel, and Luminance from 0 to 100) or *No fill*, which keeps the colour.
   It starts black, and black and white hold no colour: a colour picked on the wheel while Luminance is at either end takes
   it to 50, so that what is picked is seen (the owner, 2026-12-25).

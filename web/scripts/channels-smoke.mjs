@@ -215,6 +215,19 @@ try {
 	await drag('red', 'blue');
 	await page.getByRole('radio', { name: 'Finished picture' }).click();
 	check((await apart(page, await shot(), asShot)) < 0.2 && !(await saved(key)).channels, 'everything back in place leaves no field in the edit');
+	// Reset: the blocks, the stage and the background in one step, which one undo brings back.
+	const reset = page.getByRole('button', { name: 'Reset channels' });
+	check(await reset.isDisabled(), 'with nothing changed, Reset is greyed out');
+	await drag('red', 'blue');
+	await page.getByRole('radio', { name: 'Photosites' }).click();
+	await block('alpha').click();
+	await page.getByRole('radio', { name: 'No fill' }).click();
+	await reset.click();
+	check((await apart(page, await shot(), asShot)) < 0.2 && !(await saved(key)).channels && (await reset.isDisabled()), 'Reset puts everything back and leaves no field in the edit');
+	await page.keyboard.press('Control+z');
+	await page.waitForTimeout(400);
+	const back = (await saved(key)).channels;
+	check(back?.red === 'blue' && back.stage === 'photosites' && back.off.join() === 'alpha' && back.fill === false, 'one undo brings it all back');
 	console.log(steps.map((s) => `ok  ${s}`).join('\n'));
 } finally {
 	await browser.close();
