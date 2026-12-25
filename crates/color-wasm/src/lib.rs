@@ -550,34 +550,6 @@ pub unsafe extern "C" fn sc_pack_depth(ptr: *const u8, len: usize) -> *const u8 
     )
 }
 
-#[cfg(test)]
-mod tests {
-    /// The browser sends camelCase. A request struct without the rename reads a two-word field as absent, and
-    /// without `deny_unknown_fields` that is a quiet default rather than an error, so the feature does nothing
-    /// with no message anywhere. Every struct the browser's JSON lands in carries both.
-    #[test]
-    fn every_request_struct_is_camel_case_and_strict() {
-        let src = include_str!("lib.rs");
-        let lines: Vec<&str> = src.lines().collect();
-        let mut seen = 0;
-        for (i, line) in lines.iter().enumerate() {
-            if line.starts_with("#[derive(") && line.contains("Deserialize") {
-                seen += 1;
-                assert_eq!(
-                    lines[i + 1],
-                    r#"#[serde(rename_all = "camelCase", deny_unknown_fields)]"#,
-                    "the struct after line {} needs camelCase and deny_unknown_fields",
-                    i + 1
-                );
-            }
-        }
-        assert!(
-            seen >= 8,
-            "found {seen} request structs; has the source layout changed?"
-        );
-    }
-}
-
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SelectRequest {
@@ -637,4 +609,32 @@ pub unsafe extern "C" fn sc_color_select(
                 ))
             }),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    /// The browser sends camelCase. A request struct without the rename reads a two-word field as absent, and
+    /// without `deny_unknown_fields` that is a quiet default rather than an error, so the feature does nothing
+    /// with no message anywhere. Every struct the browser's JSON lands in carries both.
+    #[test]
+    fn every_request_struct_is_camel_case_and_strict() {
+        let src = include_str!("lib.rs");
+        let lines: Vec<&str> = src.lines().collect();
+        let mut seen = 0;
+        for (i, line) in lines.iter().enumerate() {
+            if line.starts_with("#[derive(") && line.contains("Deserialize") {
+                seen += 1;
+                assert_eq!(
+                    lines[i + 1],
+                    r#"#[serde(rename_all = "camelCase", deny_unknown_fields)]"#,
+                    "the struct after line {} needs camelCase and deny_unknown_fields",
+                    i + 1
+                );
+            }
+        }
+        assert!(
+            seen >= 8,
+            "found {seen} request structs; has the source layout changed?"
+        );
+    }
 }
