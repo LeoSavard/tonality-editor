@@ -396,7 +396,7 @@ export const ENTRIES: Entry[] = [
 		body: [
 			'A picture is three layers of light, red, green and blue, and a fourth, alpha, for how opaque it is. Here each column is a channel and its block says where its values come from: red and blue in each other’s place turn a blue sky orange, and a block turned off leaves its channel empty. A photo is opaque, so alpha’s own block is full everywhere: in a colour’s column it fills that colour, and a colour in alpha’s column makes the photo as opaque as that colour is bright.',
 			'On a RAW the swap can be made on the photosites: on what the camera’s own red, green and blue filters let through, white-balanced and exposed, before the light and colour tools. Those filters overlap, so the colours come out unlike a swap of the finished picture, and every later tool works on the result. A JPEG, HEIC or TIFF has only its finished picture left.',
-			'Where alpha lets the photo through, the background shows: a colour, or with no fill nothing. An exported TIFF keeps that transparency; a JPEG can’t hold any and is black there.'
+			'Where alpha lets the photo through, the background shows: a colour, or with no fill nothing. An exported PNG or TIFF keeps that transparency; a JPEG can’t hold any and is black there.'
 		],
 		formulas: [
 			{ tex: 'c_{\\text{out}} = S\\, c_{\\text{in}}', says: 'On the finished picture: S has one 1 in each row, at the channel feeding it, or none when that block is off; c is the pixel in linear sRGB.' },

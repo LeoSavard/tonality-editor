@@ -1024,7 +1024,7 @@ grain), unless Dye layers (above) gives each channel its own.
 - *On the finished picture* (`picture`, the default, and all a developed file has): the pass `client/channels.wgsl`, after develop and the LUT and before a soft proof. The channels are linear **sRGB's** whatever the output space, so an edit is one picture on every screen and in every export; what a swap takes outside the output space is clipped to it.
 - *On the photosites* (`photosites`, a RAW only; the owner: "Both options available for raw images where photosite data is available, only swap channels on compressed formats"): the camera's own red, green and blue, white-balanced and exposed. With M the matrix from there to the working space (Primaries in it) and S the change, develop applies M·S·M⁻¹ (`DevelopParams::sites`, `develop/channels.wgsl`), which needs no camera RGB at hand. It runs after Dehaze, whose airlight is measured in the photo's own colours, and before the light controls, so black and white, film and the mixer all work on the result; the map pass for halation and adjacency has it too.
 - *The background*: a wheel (OKLab hue; saturation as a share of the most chroma sRGB holds at that hue and lightness, so no colour is clipped) and Luminance (OKLab lightness, 0 to 100). An opacity is the source channel's **encoded** value, and the mix over the background is of encoded values, as viewers of transparent files make it.
-- *No fill* leaves the picture's alpha in the texture. The editor and the worker's preview show it over a board of two greys (`view.wgsl`, `overlays::board`); the loupe's tile is a PNG with alpha; a TIFF has a fourth, unassociated sample; a JPEG and a film's frame are over black (`Provided::opaque`, `export::transparent`).
+- *No fill* leaves the picture's alpha in the texture. The editor and the worker's preview show it over a board of two greys (`view.wgsl`, `overlays::board`); the loupe's tile is a PNG with alpha; a PNG and a TIFF have a fourth, unassociated sample (a PNG no colour where nothing shows); a JPEG and a film's frame are over black (`Provided::opaque`, `export::transparent`).
 
 **The uniform buffer.** The develop pass's uniform, `DevelopParams` (688 bytes, `crates/color/src/params.rs`), is
 written once, in Rust. Its WGSL is generated into `shaders/uniforms/develop_params.wgsl`, where each field's comment
@@ -1233,6 +1233,7 @@ the name it was recorded under, since those are the bytes in Immich.
 |---|---|
 | First exported edit, JPEG | `DSC_1234-v1.jpg` |
 | Same edit, 16-bit TIFF | `DSC_1234-v1.tif` |
+| Same edit, PNG | `DSC_1234-v1.png` |
 | Same edit, JPEG at 2,048 px | `DSC_1234-v1-2048px.jpg` |
 | Same edit, JPEG in Display P3 | `DSC_1234-v1-p3.jpg` |
 | Same edit, JPEG at quality 80 | `DSC_1234-v1-q80.jpg` |
@@ -1288,7 +1289,10 @@ left in PORTABILITY.md. Its stages, with their share of the progress bar:
 **Output file.**
 
 - **JPEG**: 8-bit, 4:4:4, at the quality chosen in the export sheet (default 92), with a triangular dither before
-  quantizing, encoded with `jpeg-encoder`. **TIFF**: 16-bit, with the `tiff` crate.
+  quantizing, encoded with `jpeg-encoder`. **TIFF**: 16-bit, uncompressed, with the `tiff` crate. **PNG** (the owner,
+  2026-12-25: a TIFF's "file sizes are quite large, even at small export scale"): 8-bit, with the JPEG's dither,
+  compressed without loss by the `png` crate, one flat picture. Of an iPhone's photo at 2,048 px: 18 MB as a TIFF, 3.4
+  as a PNG, 0.5 as a JPEG; with transparency 24 and 4.2. The dither is about 15 % of a PNG, and kept for its skies.
 - **The ICC profile** embedded is the compact sRGB or Display P3 v4 profile from Compact-ICC-Profiles (CC0).
 - **Camera metadata**: `exiftool -tagsFromFile <raw> -all:all -Orientation=1` (the pixels are already rotated).
   ExifTool runs as a separate process; without it, the export carries only Tonalité's own XMP.
@@ -1302,7 +1306,7 @@ left in PORTABILITY.md. Its stages, with their share of the progress bar:
 2. `POST /api/assets` (multipart): `assetData`, `filename` = `DSC_1234-v2.jpg`, `fileCreatedAt` = RAW capture time, `fileModifiedAt`. Immich 3.1.0 has no `deviceAssetId` or `deviceId` fields; it detects duplicates by checksum per user and answers `{ id, status: "duplicate" }`, which counts as success.
 3. Stack. In 3.1.0, `POST /api/stacks { assetIds }` makes the first ID the primary and merges in any existing stack whose *primary* is listed; a non-primary member listed there is pulled out of its stack instead. So the api reads the RAW asset's `stack.primaryAssetId` and sends:
 
-   | RAW's state | JPEG export | TIFF export |
+   | RAW's state | JPEG export | PNG or TIFF export |
    |---|---|---|
    | Not stacked | `[export, raw]` | `[raw, export]` |
    | Stacked | `[export, currentPrimary]` | `[currentPrimary, export]` |
@@ -1541,7 +1545,7 @@ module. Later decisions are in HANDOFF.md, where each is dated.
 | iOS at launch? | Yes — the primary platform | Shortcut entry in milestone 3; Safari is the design target; on-device parity check; magnetic detent instead of haptics |
 | Managed or external library? | External, with a strict date layout; the internal library uses the same template | Resolution by capture date and filename; draft 1's hash index dropped; external sidecars never move; internal ones are made known to Immich with an admin key |
 | Re-export? | Keep every version | Version numbers, `-vN` file names, `sc:Exports` history, identical re-exports return the existing version |
-| Stack primary? | The edited JPEG | The newest JPEG export becomes primary; TIFF versions join without taking it |
+| Stack primary? | The edited JPEG | The newest JPEG export becomes primary; PNG and TIFF versions join without taking it |
 | Crop, lens correction, local masks? | Yes, after V1 | V1 ships the hooks in §15 so each arrives without migrating stored edits |
 | Admin API key for internal-library sidecars? | Yes, provided | `job.create`-only key as a Docker secret; batched Tonalité *Missing* runs; a warning if the deprecated endpoint disappears |
 | Publish? | Yes — Docker image on GitHub, permissive licence, reuse and credit existing code | Apache-2.0; one image for api and worker; vkdt, LibRaw, `xmp_toolkit` and others reused with notices; GPL and LGPL sources excluded and checked in CI |

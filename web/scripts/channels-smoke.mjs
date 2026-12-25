@@ -2,13 +2,14 @@
 // Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // Channels end to end (DESIGN.md §7, "Channels"), in Effects: on a developed photo, Red dragged onto Blue's column
 // swaps the two in the browser's canvas and in the worker's `/preview` alike; a tap turns Green off and on again; Alpha
-// off shows the background, and with No fill the loupe's tile and a TIFF are transparent. On a RAW, Photosites is offered
+// off shows the background, and with No fill the loupe's tile and a PNG exported from the sheet are transparent. On a RAW, Photosites is offered
 // and renders unlike the finished picture; on the developed photo it isn't. Everything back in place leaves no field.
 //
 //   node web/scripts/channels-smoke.mjs <base-url> <RAW path on the server> <JPEG path on the server> [out dir]
 //
 // Run inside the dev container with --network host, against `./dev/serve`. The photos' edits are reset first.
 import { chromium } from 'playwright';
+import { readFileSync } from 'node:fs';
 
 const [base, raw, jpeg, out] = process.argv.slice(2);
 if (!base || !raw || !jpeg) throw new Error('usage: channels-smoke.mjs <base-url> <RAW path> <JPEG path> [out dir]');
@@ -184,6 +185,18 @@ try {
 	const tile = await page.request.post(`${base}/api/assets/${key}/loupe`, { data: { edit, center: [0.5, 0.5], size: [64, 64], colorSpace: 'srgb' } });
 	if (tile.ok()) check((await means(page, await tile.body(), 'image/png'))[3] < 2, "the loupe's tile is transparent");
 	else console.log('loupe', tile.status(), await tile.text());
+	// Through the sheet, as a person exports one: a click on PNG, and the file downloads once made.
+	await page.getByRole('button', { name: 'Export', exact: true }).first().click();
+	const sheet = page.getByRole('dialog');
+	await sheet.getByRole('button', { name: 'PNG', exact: true }).click();
+	await sheet.getByRole('button', { name: '1024 px' }).click();
+	const download = page.waitForEvent('download', { timeout: 120_000 });
+	await sheet.getByRole('button', { name: 'Export', exact: true }).click();
+	const file = await download;
+	const png = readFileSync(await file.path());
+	check(file.suggestedFilename().endsWith('-1024px.png') && png.subarray(1, 4).toString() === 'PNG', `a PNG downloads (${file.suggestedFilename()}, ${(png.length / 1e3).toFixed(0)} kB)`);
+	check((await means(page, png, 'image/png'))[3] < 2, 'and it is transparent');
+	await sheet.getByRole('button', { name: 'Close' }).click();
 	const under = await preview(key, edit);
 	check(under[0] > 100 && under[0] < 170, "the worker's preview has the board too");
 	await page.getByRole('radio', { name: 'Colour', exact: true }).last().click();
