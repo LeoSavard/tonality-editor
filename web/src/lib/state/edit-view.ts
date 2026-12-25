@@ -6,6 +6,7 @@
 // Whites slider showed.
 import type { EditParams, Geometry, MaskAdjustment, MixerBand } from '$lib/types';
 import { maskLabel } from '$lib/masks';
+import { describeChannels } from './channels';
 import { clean, decimals, signed } from '$lib/ui/format';
 
 /**
@@ -176,6 +177,7 @@ export function describeChanges(from: EditParams, to: EditParams): string[] {
 	if ((from.haze ?? 0) !== (to.haze ?? 0)) out.push(`Haze ${signed(to.haze ?? 0)}`);
 	if (to.cameraToneMap !== undefined && from.cameraToneMap !== to.cameraToneMap) out.push(to.cameraToneMap ? 'ProRAW tone map on' : 'ProRAW tone map off');
 	if (JSON.stringify(from.colorGrading ?? null) !== JSON.stringify(to.colorGrading ?? null)) out.push(to.colorGrading ? 'Colour grading adjusted' : 'No colour grading');
+	out.push(...describeChannels(from.channels, to.channels));
 	if (ownCurve(from) !== ownCurve(to)) out.push('Curve edited');
 	out.push(...describeGeometry(from.geometry ?? NO_GEOMETRY, to.geometry ?? NO_GEOMETRY));
 	if (!!from.lens !== !!to.lens) out.push(to.lens ? 'Lens correction on' : 'Lens correction off');
@@ -320,6 +322,14 @@ export const PICKS: { id: string; label: string; module?: string; take: (into: E
 			// A roll's base and contrast are the same frame to frame.
 			if (f.negative) e.negative = structuredClone(f.negative);
 			else delete e.negative;
+		}
+	},
+	{
+		id: 'channels',
+		label: 'Channels',
+		take: (e, f) => {
+			if (f.channels) e.channels = structuredClone(f.channels);
+			else delete e.channels;
 		}
 	},
 	{ id: 'curve', label: 'Curve', take: (e, f) => (e.tone.curve = structuredClone(f.tone.curve)) },

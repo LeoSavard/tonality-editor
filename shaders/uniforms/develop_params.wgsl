@@ -87,4 +87,7 @@ struct DevelopParams {
   // headroom over SDR white (`Provided::headroom`), 0 for SDR: the shoulder reaches it and the output is clamped
   // to it, not to 1 (`develop/tone.wgsl`). At 0 or 1 every photo renders to the bit as SDR.
   pipeline: vec4f,
+  // A RAW's channels changed places on its photosites (`Channels::site_uniform`): red's, green's, blue's and
+  // alpha's rows over the working colour, each with a constant; then x 1 when on. All zero otherwise.
+  sites: array<vec4f, 5>,
 }

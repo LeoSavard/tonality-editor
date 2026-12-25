@@ -50,7 +50,7 @@ import { developOnDevice } from '$lib/local/develop';
 import { track } from '$lib/activity.svelte';
 import { DESKTOP_QUERY } from '$lib/ui/kit/phone.svelte';
 
-export type Section = 'lens' | 'crop' | 'rendering' | 'wb' | 'light' | 'presence' | 'mono' | 'curve' | 'color' | 'grading' | 'lut' | 'depth' | 'masks' | 'retouch' | 'detail' | 'history';
+export type Section = 'lens' | 'crop' | 'rendering' | 'wb' | 'light' | 'presence' | 'mono' | 'curve' | 'color' | 'grading' | 'lut' | 'channels' | 'depth' | 'masks' | 'retouch' | 'detail' | 'history';
 
 export function createEditor(editKey: string, url: () => URL) {
 	const SPACES: DisplaySpace[] = ['srgb', 'display-p3'];
@@ -516,6 +516,7 @@ export function createEditor(editKey: string, url: () => URL) {
 		develop.setUniforms(packed.uniform);
 		develop.setProfile(packed.profile);
 		develop.setDefringe(packed.defringe);
+		develop.setChannels(packed.channels);
 		develop.setProof(hasModule(capabilities, 'proof') ? proofView.post(packer, display, () => schedule(true)) : null);
 		develop.setLook(hasModule(capabilities, 'luts') ? lookFor($state.snapshot(shown.lut), packer, display, () => schedule(true)) : null);
 		develop.setToneLut(packed.lut);

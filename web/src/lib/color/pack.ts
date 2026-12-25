@@ -56,6 +56,8 @@ export type Packed = {
 	profile: ProfilePass | null;
 	/** The defringe pass's uniform (`DevelopPass.setDefringe`), when the edit takes fringes out. */
 	defringe: Uint8Array | null;
+	/** The channels' pass's uniform (`DevelopPass.setChannels`), when the edit moves a channel or turns one off. */
+	channels: Uint8Array | null;
 	/** A colour stock's layer responses over the colour cube (module `film`); empty unless one is being rendered. */
 	slideExposure: Float32Array;
 };
@@ -65,7 +67,7 @@ export type ProfilePass = { uniform: Uint8Array; hueSat: Float32Array; look: Flo
 
 /** `DevelopParams` (crates/color/src/params.rs). Checked against the wasm on load, so a
  *  struct that grew on one side fails here, by name, rather than as a garbled render. */
-export const DEVELOP_UNIFORM_BYTES = 608;
+export const DEVELOP_UNIFORM_BYTES = 688;
 const MASK_UNIFORM_BYTES = 1696;
 const EMPTY = new Float32Array(0);
 const LUT = 4096;
@@ -257,7 +259,7 @@ export class ColorPacker {
 		const U = DEVELOP_UNIFORM_BYTES;
 		const view = new DataView(out.buffer, out.byteOffset);
 		// Length-prefixed parts close the stream: black and white's table, the camera profile pass, defringe, a
-		// colour stock's exposures.
+		// colour stock's exposures, the channels' pass.
 		let at = U + 16 + lutBytes + MASK_UNIFORM_BYTES + MAX_MASKS * LUT * 4;
 		const table = () => {
 			const floats = view.getUint32(at, true);
@@ -278,6 +280,8 @@ export class ColorPacker {
 		const defringe = defringeBytes ? out.slice(at + 4, at + 4 + defringeBytes) : null;
 		at += 4 + defringeBytes;
 		const slideExposure = table();
+		const channelBytes = view.getUint32(at, true);
+		const channels = channelBytes ? out.slice(at + 4, at + 4 + channelBytes) : null;
 		return {
 			uniform: out.slice(0, U),
 			lut: new Float32Array(out.slice(U, U + lutBytes).buffer),
@@ -288,6 +292,7 @@ export class ColorPacker {
 			monoLut,
 			profile,
 			defringe,
+			channels,
 			slideExposure
 		};
 	}

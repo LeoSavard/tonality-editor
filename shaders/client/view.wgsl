@@ -27,6 +27,11 @@ const MASK_INVERTED = 16u;
 
 const PEAK_COLOUR = vec3f(0.98, 0.86, 0.15);
 
+// Behind a transparent picture (the channels' tool with no fill): two encoded greys in squares, on the canvas's own
+// pixels, so they stay one size at every zoom. `overlays::board` in the worker draws the same.
+const BOARD = vec2f(0.45, 0.6);
+const BOARD_SIDE = 16u;
+
 @group(0) @binding(0) var<uniform> V: ViewParams;
 @group(0) @binding(1) var developed: texture_2d<f32>;
 @group(0) @binding(2) var bilinear: sampler;
@@ -54,7 +59,8 @@ fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   if (outside(o) || h.z <= 0.0 || outside(uv)) {
     return vec4f(vec3f(V.background), 1.0);
   }
-  var c = textureSampleLevel(developed, bilinear, uv, 0.0).rgb;
+  let picture = textureSampleLevel(developed, bilinear, uv, 0.0);
+  var c = picture.rgb;
   if ((V.flags & SHOW_MASK) != 0u) {
     // What the mask leaves out goes grey and dim, so what it covers stands out in its own colours.
     var w = textureSampleLevel(overlay_mask, bilinear, uv, 0.0).r;
@@ -69,5 +75,10 @@ fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   }
   let p = vec2u(pos.xy);
   let noise = (hash_unit(p, 1u) - hash_unit(p, 2u)) * V.dither;
-  return vec4f(srgb_encode(c) + noise, 1.0);
+  var e = srgb_encode(c);
+  if (picture.a < 1.0) {
+    let square = p / BOARD_SIDE;
+    e = mix(vec3f(select(BOARD.x, BOARD.y, ((square.x + square.y) & 1u) == 1u)), e, max(picture.a, 0.0));
+  }
+  return vec4f(e + noise, 1.0);
 }

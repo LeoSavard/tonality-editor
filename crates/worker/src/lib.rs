@@ -205,6 +205,7 @@ pub const PROVIDED: tonality_color::params::Provided = tonality_color::params::P
     stock: None,
     slide: None,
     headroom: 0.0,
+    opaque: false,
 };
 
 /// The camera's own rendering is cached under its own marker, because what invalidates it is how the JPEG
@@ -1271,6 +1272,8 @@ fn preview_jpeg(
         }
         None => None,
     };
+    // Where the picture is transparent, the board the browser draws behind it (`view.wgsl`), on this picture's pixels.
+    let transparent = export::transparent(&req.edit);
     // The histogram before any overlay is painted in, as the browser counts the developed picture.
     let histogram = match req.region {
         Some(r) => {
@@ -1279,6 +1282,9 @@ fn preview_jpeg(
         }
         None => overlays::histogram(&img),
     };
+    if transparent {
+        overlays::board(&mut img);
+    }
     // The focus mask goes where the picture went: through the lens correction and the geometry.
     let focus = focus.map(|mask| -> Result<tonality_engine::RgbaF32> {
         let tex = rendering.correct(
@@ -1592,24 +1598,28 @@ fn loupe_png(
 ) -> Result<Vec<u8>> {
     let held = w.open_session(kit, &req.key, &req.path, req.edit.camera_tone_map())?;
     let img = loupe_tile(kit, &held, req, masks, depth)?;
-    let rgb: Vec<u8> = img
-        .data
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .flat_map(|p| [0, 1, 2].map(|c| (export::srgb_encode(p[c]) * 255.0 + 0.5) as u8))
-        .collect();
+    let transparent = export::transparent(&req.edit);
+    let mut bytes = Vec::with_capacity(img.data.len());
+    for p in img.data.as_chunks::<4>().0 {
+        bytes.extend([0, 1, 2].map(|c| (export::srgb_encode(p[c]) * 255.0 + 0.5) as u8));
+        if transparent {
+            bytes.push((p[3].clamp(0.0, 1.0) * 255.0 + 0.5) as u8);
+        }
+    }
     let mut out = Vec::new();
     {
         let mut info = png::Info::with_size(img.width, img.height);
-        info.color_type = png::ColorType::Rgb;
+        info.color_type = match transparent {
+            true => png::ColorType::Rgba,
+            false => png::ColorType::Rgb,
+        };
         info.bit_depth = png::BitDepth::Eight;
         if req.color_space != tonality_color::DisplaySpace::Srgb {
             info.icc_profile = Some(std::borrow::Cow::Borrowed(export::icc_for(req.color_space)));
         }
         png::Encoder::with_info(&mut out, info)?
             .write_header()?
-            .write_image_data(&rgb)?;
+            .write_image_data(&bytes)?;
     }
     Ok(out)
 }

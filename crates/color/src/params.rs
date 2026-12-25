@@ -115,6 +115,11 @@ pub struct EditParams {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub color_grading: Option<ColorGrading>,
+    /// The channels' tool (`crate::channels`): each channel fed by another or turned off, on the finished picture
+    /// or on a RAW's photosites, over a background colour. Absent, and left out of the serialized edit, is none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub channels: Option<crate::channels::Channels>,
     /// Texture and Clarity (DESIGN.md §7, "Local contrast"): fine and middle detail in log luminance, raised or
     /// lowered against an edge-preserving base. Absent, and left out of the serialized edit, is none.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -610,6 +615,7 @@ impl Default for EditParams {
             lens_blur: None,
             haze: 0.0,
             color_grading: None,
+            channels: None,
             presence: None,
             spots: Vec::new(),
             camera_profile: None,
@@ -1654,7 +1660,7 @@ pub enum DisplaySpace {
     Rec2020,
 }
 
-/// The develop modules' uniform (592 bytes). Its WGSL declaration,
+/// The develop modules' uniform (688 bytes). Its WGSL declaration,
 /// `shaders/uniforms/develop_params.wgsl`, is generated from this struct (`tonality-uniform`); the
 /// `uniforms` test checks the file and every offset.
 #[repr(C)]
@@ -1745,6 +1751,9 @@ pub struct DevelopParams {
     /// headroom over SDR white (`Provided::headroom`), 0 for SDR: the shoulder reaches it and the output is clamped
     /// to it, not to 1 (`develop/tone.wgsl`). At 0 or 1 every photo renders to the bit as SDR.
     pub pipeline: [f32; 4],
+    /// A RAW's channels changed places on its photosites (`Channels::site_uniform`): red's, green's, blue's and
+    /// alpha's rows over the working colour, each with a constant; then x 1 when on. All zero otherwise.
+    pub sites: [[f32; 4]; 5],
 }
 
 /// Contrast slider value → logistic steepness.

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
 // Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
-//! requires: uniforms/develop_params.wgsl develop/negative.wgsl develop/wb.wgsl develop/exposure.wgsl develop/gamut.wgsl develop/tone.wgsl develop/light.wgsl develop/masks.wgsl develop/mixer.wgsl develop/look.wgsl develop/mono.wgsl develop/developer.wgsl develop/grain.wgsl develop/stock.wgsl develop/film.wgsl develop/slide.wgsl develop/process.wgsl develop/grading.wgsl develop/local.wgsl develop/haze.wgsl develop/output.wgsl
+//! requires: uniforms/develop_params.wgsl develop/negative.wgsl develop/wb.wgsl develop/exposure.wgsl develop/gamut.wgsl develop/tone.wgsl develop/light.wgsl develop/masks.wgsl develop/mixer.wgsl develop/look.wgsl develop/mono.wgsl develop/developer.wgsl develop/grain.wgsl develop/stock.wgsl develop/film.wgsl develop/slide.wgsl develop/process.wgsl develop/grading.wgsl develop/local.wgsl develop/haze.wgsl develop/channels.wgsl develop/output.wgsl
 // Develop pass: full-screen triangle into developedTex (rgba16float, proxy size). Output is display-linear.
 
 // An HDR render (a video's): the develop reads the screen's headroom from `P.pipeline` w. Off, as every photo is
@@ -115,6 +115,12 @@ fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     let air = textureLoad(maps, vec2i(0), 2, 0).rgb * P.exposure * exp2(local.ev);
     c = haze_apply(c, air, t, P.local.w);
   }
+  // The photosites' channels changed places, a RAW only: every tool after this one works on what they became.
+  var alpha = 1.0;
+  if (P.sites[4].x > 0.5) {
+    alpha = site_alpha(c, P.sites);
+    c = site_channels(c, P.sites);
+  }
   // Highlights, Shadows and Contrast on the scene's light: per pixel, or on the pixel's surroundings with its
   // own detail kept (`P.light.w`).
   c = light_apply(c, P.light, detail);
@@ -223,5 +229,5 @@ fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   c = mask_uniformity(c, local.pull, M.count);
   if (P.process.x > 0.5) { c = process_tones(c, P.process, P.process_dark, P.process_light); }
   c = output_transform(c, P.work_to_disp, developed, P.pipeline.x, hdr);
-  return vec4f(c, 1.0);
+  return vec4f(c, alpha);
 }

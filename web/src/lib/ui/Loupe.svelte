@@ -103,7 +103,7 @@ buttons pick one. -->
 <!-- Square where there is room; a 2:1 strip on a phone, where a square as wide as the screen would fill the tool
      sheet on its own (the owner, 2026-11-19). -->
 <div bind:this={box} class="relative w-full touch-manipulation overflow-hidden rounded-card bg-ground select-none {square ? 'aspect-square' : 'aspect-[2/1] sm:aspect-square'}" onpointerup={tapped}>
-	{#if url}<img src={url} alt="Detail at {scale * 100} %" class="h-full w-full object-cover [image-rendering:pixelated]" draggable="false" />{/if}
+	{#if url}<img src={url} alt="Detail at {scale * 100} %" class="h-full w-full bg-[repeating-conic-gradient(rgb(115_115_115)_0_25%,rgb(153_153_153)_0_50%)] bg-size-[16px_16px] object-cover [image-rendering:pixelated]" draggable="false" />{/if}
 	<!-- The scale is one button in the corner, 100 → 150 → 200 % in turn, so the detail itself stays in view (the owner,
 	     2026-12-01: three buttons covered a phone's loupe whole). -->
 	<div class="absolute bottom-1 left-1 flex items-center gap-1 text-xs">

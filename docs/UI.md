@@ -124,6 +124,16 @@ owner's call, and until then neither side changes to match the other.
   version", "Delete the later versions?"); a version's exports are then in the page's ⋯, *Exports*. On a computer its
   actions and exports open under the chosen row.
 
+### Channels
+
+- In Effects, after Depth (2026-12-24). Four columns, Alpha, Green, Red, Blue, in the owner's order, each with its name
+  over its block: a squircle with the channel's name and a dot of its colour. A tap turns a block off (hollow, struck
+  through) or on; dragged to another column it trades places with the block there. Under them, one line says what they
+  show ("Red shows blue, Green off"), which is also the history's wording.
+- *Finished picture* or *Photosites* only on a RAW; the phone also needs the camera's colour (`knowsPhotosites`).
+- *Background*: *Colour* (the grading wheel, and Luminance from 0 to 100) or *No fill*, which keeps the colour.
+- web: `ui/sections/ChannelsSection.svelte`, `state/channels.ts`; ios: `ChannelsPanel.swift`, `Develop/Channels.swift`.
+
 ### Masks
 
 - *ML-assisted masks*, then "Finding…", then the masks with their models named. A retry is "Try again", on both.

@@ -32,6 +32,7 @@ incomplete-full	full	luts	incomplete-smoke.mjs	$BASE $LIB/smoke/incomplete/cm_56
 camera-tone-map	full	core	camera-tone-map-smoke.mjs	$BASE $LIB/smoke/tone-map/IMG_3129.dng $LIB/smoke/tone-map/cm_5639.NEF $OUT
 light-region	full	core	light-region-smoke.mjs	$BASE $LIB/2025/08.August/2025-08-14/hilite-d5-sky-8pc.NEF
 local	full	core	local-smoke.mjs	$BASE $LIB/2025/08.August/2025-08-14/hilite-d5-sky-8pc.NEF
+channels	full	core	channels-smoke.mjs	$BASE $LIB/2026/10.October/2026-10-27/cm_5639.NEF $LIB/crawl/2026/phone/DSC_0094.JPG $OUT
 measure	full	core	measure-smoke.mjs	$BASE $LIB/2026/10.October/2026-10-27/cm_5639.NEF $OUT
 presets	full	core	presets-smoke.mjs	$BASE $LIB/smoke/presets/IMG_1768.CR2 $LIB/smoke/presets/d5test_3085.RAF $LIB/smoke/presets/survey_5285.NEF
 retouch	full	core	retouch-smoke.mjs	$BASE $LIB/2026/10.October/2026-10-27/cm_5639.NEF

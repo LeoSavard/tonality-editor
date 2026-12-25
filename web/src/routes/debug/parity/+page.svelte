@@ -4,7 +4,7 @@
 	import { DevelopPass, requestDevice } from '$lib/gpu/develop';
 	import { LensPass } from '$lib/gpu/lens';
 
-	type Case = { name: string; width: number; height: number; lens?: boolean; masks?: number; maskSize?: [number, number]; mono?: boolean; slide?: boolean; spots?: boolean; profile?: boolean; defringe?: boolean; look?: number };
+	type Case = { name: string; width: number; height: number; lens?: boolean; masks?: number; maskSize?: [number, number]; mono?: boolean; slide?: boolean; spots?: boolean; profile?: boolean; defringe?: boolean; channels?: boolean; look?: number };
 	type Result = { name: string; status: string };
 
 	let results = $state<Result[]>([]);
@@ -53,6 +53,7 @@
 				pass.setMono(c.mono ? new Float32Array(await get('mono.f32')) : new Float32Array(0));
 				pass.setSlide(c.slide ? new Float32Array(await get('slide_exposure.f32')) : new Float32Array(0), c.slide ? new Float32Array(await get('slide_response.f32')) : new Float32Array(0));
 				pass.setDefringe(c.defringe ? new Uint8Array(await get('defringe.bin')) : null);
+				pass.setChannels(c.channels ? new Uint8Array(await get('channels.bin')) : null);
 				pass.setLook(c.look ? { uniform: new Uint8Array(await get('look.bin')), size: c.look, rgba: new Float32Array(await get('look.f32')) } : null);
 				pass.setToneLut(new Float32Array(await get('lut.f32')));
 				pass.render();

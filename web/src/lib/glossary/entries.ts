@@ -390,6 +390,27 @@ export const ENTRIES: Entry[] = [
 		related: ['hue-chroma-luminance', 'mixer']
 	},
 	{
+		id: 'channel-swap',
+		term: 'Channels',
+		short: 'Each channel of the photo (red, green, blue, alpha) fed by another one, or by nothing.',
+		body: [
+			'A picture is three layers of light, red, green and blue, and a fourth, alpha, for how opaque it is. Here each column is a channel and its block says where its values come from: red and blue in each other’s place turn a blue sky orange, and a block turned off leaves its channel empty. A photo is opaque, so alpha’s own block is full everywhere: in a colour’s column it fills that colour, and a colour in alpha’s column makes the photo as opaque as that colour is bright.',
+			'On a RAW the swap can be made on the photosites: on what the camera’s own red, green and blue filters let through, white-balanced and exposed, before the light and colour tools. Those filters overlap, so the colours come out unlike a swap of the finished picture, and every later tool works on the result. A JPEG, HEIC or TIFF has only its finished picture left.',
+			'Where alpha lets the photo through, the background shows: a colour, or with no fill nothing. An exported TIFF keeps that transparency; a JPEG can’t hold any and is black there.'
+		],
+		formulas: [
+			{ tex: 'c_{\\text{out}} = S\\, c_{\\text{in}}', says: 'On the finished picture: S has one 1 in each row, at the channel feeding it, or none when that block is off; c is the pixel in linear sRGB.' },
+			{ tex: 'I\' = M\\, S\\, M^{-1} I', says: 'On the photosites: M is the matrix from the camera’s colour to the working space under the photo’s white balance, so S acts on the camera’s own red, green and blue.' },
+			{ tex: 'e = (1 - \\alpha)\\, b + \\alpha\\, \\operatorname{enc}(c)', says: 'Over the background b: α is the encoded value of the channel feeding alpha, and the mix is made of encoded values, as viewers of transparent files do.' }
+		],
+		code: [
+			{ file: 'crates/color/src/channels.rs', symbol: 'fn site_uniform' },
+			{ file: 'shaders/client/channels.wgsl', symbol: 'fn main' },
+			{ file: 'shaders/develop/channels.wgsl', symbol: 'fn site_channels' }
+		],
+		related: ['primaries', 'mixer', 'colour-space']
+	},
+	{
 		id: 'lut',
 		term: 'LUT',
 		short: 'A look from a 3D lookup table (.cube): every colour mapped to another by a table built in a grading tool.',
