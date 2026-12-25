@@ -32,6 +32,20 @@ tonality-color        the hub: EditParams, white balance, camera matrices and DN
 tonality-shaders      embeds shaders/ and composes `//! requires:`; its binary writes the browser's WGSL
 tonality-uniform      `#[derive(Uniform)]` (tonality-uniform-derive): a uniform struct's WGSL, written from Rust
                      into shaders/uniforms/; used by tonality-color and tonality-engine
+tonality-capture-shaders  the phone's WGSL beside Tonalité's, and the iPhone's Metal from both: `tonality-capture-msl`
+                     translates each kernel with naga (as wgpu does) into the phone's `MetalKernels/Kernels` — the
+                     camera's sixty (unpacking, the ingest and its reductions, HLG output, monitor, mosaic, half size, grey map)
+                     and the photo develop, `client/develop.wgsl`'s compute entry `cs` (the fragment entry `fs` is
+                     the browser's and the server's; one `develop` function serves both) — with `kernels.json`, the
+                     table the Swift runner reads (function, workgroup size, each binding's kind, group and Metal
+                     slot, each uniform struct's layout), and `DevelopUniforms.swift`, the develop's uniform structs
+                     for Swift to fill, read from the WGSL that `#[derive(Uniform)]` generated. The phone's
+                     `dev/sync-kernels` runs it, and moves the Swift file into a target of its own,
+                     `Sources/DevelopUniforms/`; `committed_msl_is_current` checks the phone's copy when
+                     `TONALITY_IOS_KERNELS` names the kernels folder, looking for the Swift file in both places
+                     (`committed_paths`). Nothing here writes MSL by hand (docs/VIDEO.md, "A take's
+                     develop"; the engine's `DevelopPass::render_kernel` runs the same kernel under wgpu, and a test
+                     holds its picture to the fragment pass's)
 tonality-template     Immich's storage template (module `immich` only): the folder for a capture date, an original
                      found by date and name; used by tonality-api's resolver and the editing folder
 tonality-devtools     tonality-dev: parity fixtures, ingest/develop of one file, levels, lens and profile checks,
