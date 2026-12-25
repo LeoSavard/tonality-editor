@@ -872,6 +872,9 @@ A photo's edit made on one device reached another only when it opened the photo 
   writing `event-edit.json` then holding it); `npm run check`; `npm test` (`web/scripts/edit-events.test.mjs`).
 - **The phone:** PEER.md S-43 (the event, the key's form, `capabilities.events.kinds`, and the ask: read again on a
   differing head with nothing unsaved, else let the save merge).
+- **The phone answered (P-45, 2026-12-23; branch `helper/phone-contract`):** it reads the photo again on an `edit`
+  whose `head` is not the one it holds with nothing unsaved and no save of its own out, and lets its save merge
+  otherwise; its `ContractTests` read `event-edit.json` and `capabilities.json`'s `events.kinds`.
 - **Built (2026-12-23, branch `helper/events-core`, stacked on this one):** the stream is the core's, the owner's
   decision of 2026-12-23 ("ungate in a follow-up PR"). `events`, `App.events`, `GET /api/events`,
   `GET /api/device/library/events` and the `edit` push in `write_sidecar` lost their `video-editor` cfg; only
@@ -910,6 +913,17 @@ consistent", a user getting "the exact same result on both platforms". The serve
   made-up phone file (both fail naming the keys); the colour crate's and `tonality-dev`'s tests; `npm test`.
 - **The phone:** PEER.md S-42 (the file's shape, and the ask: its `ContractTests` reading the server's copy in place
   of the hard-coded 14, and its own `contract/phone/pipeline.json`).
+- **Built (2026-12-23, branch `helper/phone-contract`, stacked on `helper/events-core`):** the phone's
+  `contract/phone/pipeline.json` is held here since 2026-12-23, copied by `dev/peer --contract` from tonalite-ios
+  `main` (bc3b6f2, its PR #21, then c95981d on 2026-12-25; PEER.md P-44 answers S-42).
+  `contract::the_phones_pipeline_is_the_servers` now compares: 44 keys, every one the server's value; the keys the
+  phone leaves out (`sky`, `grading`, `ingest`, `parity`, `mapLayers`, `baselineEv`, `cameraPoints`) are what it
+  doesn't implement, not checked. The same copy brought its `timeline-everything.json` with `gain_db`, `muted` and
+  `processVersion` 14, kept field for field by the api's `contract::the_phones_timeline_is_read_kept_named_and_exported`,
+  and two files of the phone's own tests the server doesn't read (`push-plan-panorama.json`,
+  `panorama-merge-way.json`). `panorama-merge.json` is kept at the phone's `panorama-wide-flat` 32ff545 ("Tonalité
+  stitch 6", which `crates/merge`'s `the_merge_is_the_phones` holds `METHOD` to): the phone's `main` has "Tonalité
+  stitch 7", to be written here first (docs/PEER.md); `SOURCE` says both.
 - **Not done:** constants outside `params.rs` that also shape pixels are not in the file yet (`jmh.rs`'s vibrance
   and gamut mapping, `depth.rs`'s blur and haze reach, `spline::LUT_SIZE`, `tone.rs`'s headroom); the shaders'
   own `const`s (`GUIDED_LUMA`, `GUIDED_LOG_FLOOR`) have no Rust twin to write from. Add them as the phone comes to
