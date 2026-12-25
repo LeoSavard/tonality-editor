@@ -127,7 +127,8 @@ pub const INGEST_GENERATION: u32 = 8;
 /// image with no white balance, and every later name of the same bytes was developed green from it. 6 says whether
 /// the file carries its own tone map (`RawInfo::camera_tone_map`), which the editor offers to turn off. 7 the crop
 /// a linear DNG asks an editor to start with (`RawInfo::user_crop`: where a merged panorama's picture is whole).
-pub const META_REVISION: u32 = 7;
+/// 8 the gain a mosaic DNG of Tonalité's phone states (`linear_dng::stated_by_tonalite`; PEER P-74).
+pub const META_REVISION: u32 = 8;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

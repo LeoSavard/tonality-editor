@@ -93,7 +93,7 @@
   "ingest": {
     "cameraGeneration": 2,
     "generation": 8,
-    "metaRevision": 7
+    "metaRevision": 8
   },
   "parity": {
     "meanDeltaE2000": 0.5,

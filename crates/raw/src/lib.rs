@@ -339,6 +339,8 @@ impl Mosaic {
 pub struct RawFile {
     ptr: *mut std::ffi::c_void,
     info: sys::sc_info,
+    /// The gain a mosaic DNG of Tonalité's phone app states (`linear_dng::stated_by_tonalite`).
+    stated_baseline: Option<f64>,
 }
 
 // A LibRaw instance may move between threads, but must not be shared.
@@ -396,12 +398,17 @@ impl RawFile {
         let mut raw = RawFile {
             ptr,
             info: unsafe { std::mem::zeroed() },
+            stated_baseline: None,
         };
         check(unsafe { sys::sc_open(ptr, c.as_ptr()) })?;
         if unpack {
             check(unsafe { sys::sc_unpack(ptr) })?;
         }
         unsafe { sys::sc_get_info(ptr, &mut raw.info) };
+        // A mosaic only: a linear DNG is read by `linear_dng`, which takes every file's stated gain.
+        if raw.info.filters != 0 {
+            raw.stated_baseline = linear_dng::stated_by_tonalite(path);
+        }
         Ok(raw)
     }
 
@@ -427,7 +434,10 @@ impl RawFile {
             aperture: i.aperture,
             focal_length_mm: i.focal_len,
             captured_unix: i.timestamp,
-            color: camera_color(i),
+            color: CameraColor {
+                baseline_exposure: self.stated_baseline,
+                ..camera_color(i)
+            },
             af_point: None,
             lens_profile: None,
             lens_identity: None,
@@ -794,6 +804,45 @@ mod tests {
             }
         }
         std::fs::write(path, out).unwrap();
+    }
+
+    /// A mosaic DNG of Tonalité's phone opens at the gain it states, in the place of the stand-in (PEER P-74);
+    /// the same DNG with another maker's `Software`, or none, or a gain past ±8, keeps the stand-in.
+    #[test]
+    fn the_phones_mosaic_opens_at_the_gain_it_states() {
+        let srational = |x: f64| {
+            let mut b = ((x * 10000.0).round() as i32).to_le_bytes().to_vec();
+            b.extend(10000i32.to_le_bytes());
+            b
+        };
+        let text = |s: &str| {
+            let mut b = s.as_bytes().to_vec();
+            b.push(0);
+            b
+        };
+        let cases: [(&str, Option<&str>, f64, Option<f64>); 5] = [
+            ("ours", Some("Tonalité 1.0 (12)"), 0.8, Some(0.8)),
+            ("ours-negative", Some("Tonalite"), -1.25, Some(-1.25)),
+            ("theirs", Some("Some Camera 2.1"), 0.8, None),
+            ("unsigned", None, 0.8, None),
+            ("past-eight", Some("Tonalité"), 9.0, None),
+        ];
+        for (name, software, stated, want) in cases {
+            let path = scratch(&format!("stated-{name}"));
+            let mut extra = vec![(50730, 10, 1, srational(stated))];
+            if let Some(sw) = software {
+                let b = text(sw);
+                extra.push((305, 2, b.len() as u32, b));
+            }
+            cfa_dng(&path, [64, 48], |_, _| 1000, extra);
+            let got = RawFile::metadata(&path).map(|i| i.color.baseline_exposure);
+            std::fs::remove_file(&path).ok();
+            let got = got.unwrap();
+            match (got, want) {
+                (Some(g), Some(w)) => assert!((g - w).abs() < 1e-6, "{name}: {g} for {w}"),
+                (g, w) => assert_eq!(g, w, "{name}"),
+            }
+        }
     }
 
     fn scratch(name: &str) -> std::path::PathBuf {
