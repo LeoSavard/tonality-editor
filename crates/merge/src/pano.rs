@@ -232,7 +232,7 @@ impl Projection {
     pub fn forward(self, d: V3) -> Option<[f64; 2]> {
         let [x, y, z] = d;
         match self {
-            Self::Rectilinear => (z > 1e-6).then(|| [x / z, y / z]),
+            Self::Rectilinear => (z > 1e-6).then_some([x / z, y / z]),
             Self::Cylindrical => {
                 let r = x.hypot(z);
                 (r > 1e-9).then(|| [x.atan2(z), y / r])

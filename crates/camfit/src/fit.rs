@@ -417,7 +417,7 @@ fn numeric_model(
         single += e_single * k as f64;
         m += k;
     }
-    (m > 0).then(|| (with_line / m as f64, single / m as f64))
+    (m > 0).then_some((with_line / m as f64, single / m as f64))
 }
 
 fn report(records: &[Record], results: &[GroupResult], out: &Path) -> String {
