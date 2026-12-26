@@ -220,10 +220,14 @@ fn pipeline() -> Value {
 
 /// The `colour` group: every matrix the pipeline turns colour with, row-major, from the constants that define them.
 fn colour() -> Value {
-    let viewing = jmh::display();
-    let (jmh_in, jmh_out) = viewing.matrices();
-    let [fl, fl4, aw, nbb, cz, nc, tk] = viewing.factors();
-    let rec2020_to_ap1 = mat::rec2020_to_ap1();
+    // CAM16's folded viewing, the mixer's centres and the ACEScg matrices are computed in f64 but the shaders
+    // hold them as rounded literals (9, 6 and 10 decimals), which the phone's Swift and Metal carry as the same
+    // text: the contract carries the literals, through the formatting the shader tests hold the WGSL to
+    // (`jmh::shader_literals`, `mat::shader_rec2020_to_ap1`), so the contract and the shaders cannot disagree.
+    let literals = jmh::shader_literals();
+    let (jmh_in, jmh_out) = (&literals.m_in, &literals.m_out);
+    let [fl, fl4, aw, nbb, cz, nc, tk] = literals.factors;
+    let (rec2020_to_ap1, ap1_to_rec2020) = mat::shader_rec2020_to_ap1();
     json!({
         "luma2020": mat::LUMA_2020,
         "xyzToRec2020": m3(&mat::XYZ_TO_REC2020),
@@ -240,9 +244,9 @@ fn colour() -> Value {
         "jmhIn": m3(jmh_in),
         "jmhOut": m3(jmh_out),
         "jmhViewing": { "fl": fl, "fl4": fl4, "aw": aw, "nbb": nbb, "cz": cz, "nc": nc, "tk": tk },
-        "mixCentres": jmh::mix_centres(),
+        "mixCentres": literals.mix_centres,
         "rec2020ToAp1": m3(&rec2020_to_ap1),
-        "ap1ToRec2020": m3(&mat::inverse(&rec2020_to_ap1)),
+        "ap1ToRec2020": m3(&ap1_to_rec2020),
         "gamutThreshold": mat::GAMUT_THRESHOLD,
         "gamutLimit": mat::GAMUT_LIMIT,
         "gamutPower": mat::GAMUT_POWER,
@@ -348,6 +352,67 @@ fn the_pipeline_is_its_example() {
          TONALITY_CONTRACT_WRITE=1 writes the file once docs/PEER.md says so):\n  {}",
         out.join("\n  ")
     );
+}
+
+/// The contract's rounded constants are the shaders' literals, number for number: `colour.jmhIn`, `jmhOut`,
+/// `jmhViewing` and `mixCentres` read from `shaders/common/jmh.wgsl`, `rec2020ToAp1` and `ap1ToRec2020` from
+/// `shaders/develop/gamut.wgsl`, each parsed from its text and compared exactly.
+#[test]
+fn the_contracts_rounded_constants_are_the_shaders_literals() {
+    let jmh_wgsl = include_str!("../../../shaders/common/jmh.wgsl");
+    let gamut_wgsl = include_str!("../../../shaders/develop/gamut.wgsl");
+    let numbers = |text: &str, name: &str| -> Vec<f64> {
+        let at = text
+            .find(&format!("const {name} = "))
+            .unwrap_or_else(|| panic!("{name}"));
+        let body = &text[at..at + text[at..].find(';').unwrap()];
+        let body = &body[body.find('=').unwrap() + 1..];
+        body.split(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-'))
+            .filter(|t| t.contains('.'))
+            .filter_map(|t| t.parse().ok())
+            .collect()
+    };
+    let colour = pipeline()["colour"].clone();
+    let values = |key: &str| -> Vec<f64> {
+        colour[key]
+            .as_array()
+            .unwrap_or_else(|| panic!("{key}"))
+            .iter()
+            .map(|v| v.as_f64().unwrap())
+            .collect()
+    };
+    for (key, name) in [("jmhIn", "JMH_IN"), ("jmhOut", "JMH_OUT")] {
+        let shader: Vec<f64> = (0..3)
+            .flat_map(|i| numbers(jmh_wgsl, &format!("{name}_{i}")))
+            .collect();
+        assert_eq!(values(key), shader, "{key}");
+    }
+    for (key, name) in [
+        ("fl", "JMH_FL"),
+        ("fl4", "JMH_FL4"),
+        ("aw", "JMH_AW"),
+        ("nbb", "JMH_NBB"),
+        ("cz", "JMH_CZ"),
+        ("nc", "JMH_NC"),
+        ("tk", "JMH_TK"),
+    ] {
+        assert_eq!(
+            vec![colour["jmhViewing"][key].as_f64().unwrap()],
+            numbers(jmh_wgsl, name),
+            "jmhViewing.{key}"
+        );
+    }
+    assert_eq!(values("mixCentres"), numbers(jmh_wgsl, "JMH_MIX_CENTRES"));
+    // gamut.wgsl writes `mat3x3f` by columns; the contract is row-major.
+    for (key, name) in [
+        ("rec2020ToAp1", "REC2020_TO_AP1"),
+        ("ap1ToRec2020", "AP1_TO_REC2020"),
+    ] {
+        let cols = numbers(gamut_wgsl, name);
+        assert_eq!(cols.len(), 9, "{name}");
+        let rows: Vec<f64> = (0..9).map(|i| cols[(i % 3) * 3 + i / 3]).collect();
+        assert_eq!(values(key), rows, "{key}");
+    }
 }
 
 /// The phone's `contract/phone/pipeline.json`, its own constants in the same shape for what it implements, agrees

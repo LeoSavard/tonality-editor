@@ -337,29 +337,66 @@ pub const GAMUT_STEPS: usize = 14;
 pub const TO_WHITE_FROM: f64 = 0.62;
 pub const TO_WHITE_TO: f64 = 0.98;
 
-/// The constants `shaders/common/jmh.wgsl` holds, as WGSL.
-pub fn wgsl_constants() -> String {
+/// A value as the shader's literal holds it: written with `decimals` decimals and read back, so what the GPU
+/// executes (and what the phone's Swift and Metal carry as the same text) is the number, not the f64 it was
+/// computed as.
+pub fn shader_literal(v: f64, decimals: usize) -> f64 {
+    format!("{v:.decimals$}").parse().unwrap()
+}
+
+/// The folded viewing and the mixer's centres as `shaders/common/jmh.wgsl` holds them: the matrices and factors
+/// to 9 decimals, the centres to 6. `wgsl_constants` writes these, and the contract (`contract/server/
+/// pipeline.json`, `colour.jmhIn`, `jmhOut`, `jmhViewing`, `mixCentres`) carries these, so the two can never
+/// disagree.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShaderLiterals {
+    pub m_in: M3,
+    pub m_out: M3,
+    /// `f_l`, `f_l4`, `a_w`, `nbb`, `cz`, `nc`, `t_k`.
+    pub factors: [f64; 7],
+    pub mix_centres: [f64; 8],
+}
+
+pub const SHADER_DECIMALS: usize = 9;
+pub const MIX_CENTRES_DECIMALS: usize = 6;
+
+pub fn shader_literals() -> ShaderLiterals {
     let v = display();
-    let row = |m: &M3, i: usize| format!("vec3f({:.9}, {:.9}, {:.9})", m[i][0], m[i][1], m[i][2]);
+    let m = |m: &M3| m.map(|r| r.map(|x| shader_literal(x, SHADER_DECIMALS)));
+    ShaderLiterals {
+        m_in: m(&v.m_in),
+        m_out: m(&v.m_out),
+        factors: v.factors().map(|x| shader_literal(x, SHADER_DECIMALS)),
+        mix_centres: mix_centres().map(|x| shader_literal(x, MIX_CENTRES_DECIMALS)),
+    }
+}
+
+/// The constants `shaders/common/jmh.wgsl` holds, as WGSL, from `shader_literals`.
+pub fn wgsl_constants() -> String {
+    let l = shader_literals();
+    let d = SHADER_DECIMALS;
+    let row =
+        |m: &M3, i: usize| format!("vec3f({:.d$}, {:.d$}, {:.d$})", m[i][0], m[i][1], m[i][2]);
     let mut s = String::new();
     for i in 0..3 {
-        s += &format!("const JMH_IN_{i} = {};\n", row(&v.m_in, i));
+        s += &format!("const JMH_IN_{i} = {};\n", row(&l.m_in, i));
     }
     for i in 0..3 {
-        s += &format!("const JMH_OUT_{i} = {};\n", row(&v.m_out, i));
+        s += &format!("const JMH_OUT_{i} = {};\n", row(&l.m_out, i));
     }
-    s += &format!("const JMH_FL = {:.9};\n", v.f_l);
-    s += &format!("const JMH_FL4 = {:.9};\n", v.f_l4);
-    s += &format!("const JMH_AW = {:.9};\n", v.a_w);
-    s += &format!("const JMH_NBB = {:.9};\n", v.nbb);
-    s += &format!("const JMH_CZ = {:.9};\n", v.cz);
-    s += &format!("const JMH_NC = {:.9};\n", v.nc);
-    s += &format!("const JMH_TK = {:.9};\n", v.t_k);
-    let mc = mix_centres();
+    let [f_l, f_l4, a_w, nbb, cz, nc, t_k] = l.factors;
+    s += &format!("const JMH_FL = {f_l:.d$};\n");
+    s += &format!("const JMH_FL4 = {f_l4:.d$};\n");
+    s += &format!("const JMH_AW = {a_w:.d$};\n");
+    s += &format!("const JMH_NBB = {nbb:.d$};\n");
+    s += &format!("const JMH_CZ = {cz:.d$};\n");
+    s += &format!("const JMH_NC = {nc:.d$};\n");
+    s += &format!("const JMH_TK = {t_k:.d$};\n");
     s += &format!(
         "const JMH_MIX_CENTRES = array<f32, 8>({});\n",
-        mc.iter()
-            .map(|v| format!("{v:.6}"))
+        l.mix_centres
+            .iter()
+            .map(|v| format!("{v:.0$}", MIX_CENTRES_DECIMALS))
             .collect::<Vec<_>>()
             .join(", ")
     );

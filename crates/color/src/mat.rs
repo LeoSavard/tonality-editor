@@ -153,6 +153,17 @@ pub fn rec2020_to_ap1() -> M3 {
     )
 }
 
+/// `develop/gamut.wgsl`'s `REC2020_TO_AP1` and `AP1_TO_REC2020` as their literals hold them: `rec2020_to_ap1`
+/// and its inverse to `AP1_DECIMALS` decimals (`crate::jmh::shader_literal`), what the GPU executes and what
+/// the contract carries (`colour.rec2020ToAp1`, `ap1ToRec2020`). A test holds the shader's text to these.
+pub const AP1_DECIMALS: usize = 10;
+
+pub fn shader_rec2020_to_ap1() -> (M3, M3) {
+    let f = rec2020_to_ap1();
+    let m = |m: &M3| m.map(|r| r.map(|x| crate::jmh::shader_literal(x, AP1_DECIMALS)));
+    (m(&f), m(&inverse(&f)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -244,11 +255,14 @@ mod tests {
             std::array::from_fn(|r| std::array::from_fn(|c| v[c * 3 + r]))
         };
         let (f, i) = (rec2020_to_ap1(), inverse(&rec2020_to_ap1()));
-        for (name, want) in [("REC2020_TO_AP1", f), ("AP1_TO_REC2020", i)] {
+        let (lf, li) = shader_rec2020_to_ap1();
+        for (name, want, literal) in [("REC2020_TO_AP1", f, lf), ("AP1_TO_REC2020", i, li)] {
             let got = read(name);
             for r in 0..3 {
                 for c in 0..3 {
                     assert!((got[r][c] - want[r][c]).abs() < 1e-9, "{name}[{r}][{c}]");
+                    // The literal, exactly: the contract carries `shader_rec2020_to_ap1`.
+                    assert_eq!(got[r][c], literal[r][c], "{name}[{r}][{c}] literal");
                 }
             }
         }

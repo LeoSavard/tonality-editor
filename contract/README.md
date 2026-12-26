@@ -61,7 +61,8 @@ What the server and the phone send each other, as files both sides' tests read (
     `defringe`, `mixer`, `film`, `masks`, `haze`, `sky`, each key a constant's own name in camelCase), where a frame
     saturates and clips (`levels`), a camera's baseline, black and white points and the capture's scale (`camera`),
     temperature and tint's locus and search (`whiteBalance`), every colour matrix row-major with CAM16's folded
-    viewing, OKLab's, the gamut compression's and the mixer's centres (`colour`), the tone curve's constants and
+    viewing, OKLab's, the gamut compression's and the mixer's centres (`colour`; what the shaders hold as rounded
+    literals is carried as those literals, through the formatting their tests hold the WGSL to), the tone curve's constants and
     the sRGB curve's (`tone`), and the parity bounds with the measure's names — Rec.2020 → D65 L*a*b* unclamped
     in f64, CIEDE2000 as Sharma (2005) writes it, the 99th percentile at `ceil(0.99 n) − 1` (`parity`). The
     server's numerics are canonical (docs/PEER.md, S-70): the phone writes each from its own constant and this
