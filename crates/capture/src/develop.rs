@@ -134,7 +134,7 @@ const TO_BT2020: [f32; 9] = [
 /// after the camera's gain) at E = 0.2647, 75 % signal (ITU-R BT.2408), with `exposure` stops on top. Column by
 /// column, as a `mat3x3f` lies.
 pub fn to_output(matrix: &[f32; 9], gain: f32, exposure: f32) -> [[f32; 4]; 3] {
-    let scale = 0.2647 * gain * 2f32.powf(exposure);
+    let scale = tonality_color::params::CAPTURE_SCALE as f32 * gain * 2f32.powf(exposure);
     let mut m = [0f32; 9];
     for r in 0..3 {
         for c in 0..3 {

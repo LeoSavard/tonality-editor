@@ -116,10 +116,11 @@ pub fn rec2020_to_prophoto() -> M3 {
 }
 
 fn srgb_encode(v: f64) -> f64 {
-    if v <= 0.0031308 {
-        12.92 * v
+    use crate::tone::srgb::{GAMMA, LINEAR_LIMIT, OFFSET, SCALE, SLOPE};
+    if v <= LINEAR_LIMIT {
+        SLOPE * v
     } else {
-        1.055 * v.powf(1.0 / 2.4) - 0.055
+        SCALE * v.powf(1.0 / GAMMA) - OFFSET
     }
 }
 
@@ -128,7 +129,9 @@ fn srgb_encode(v: f64) -> f64 {
 pub fn apply(t: &HsvTable, rgb: [f64; 3]) -> [f64; 3] {
     let [r, g, b] = rgb;
     let (mx, mn) = (r.max(g).max(b), r.min(g).min(b));
-    if mx <= 0.0 {
+    // The shader's guard, to the letter: a colour with a channel below zero has no hue the table can turn, and
+    // is left as it is (the phone skips the same).
+    if mx <= 0.0 || mn < 0.0 {
         return rgb;
     }
     let delta = mx - mn;
@@ -217,6 +220,29 @@ fn wrap_hue(h: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The CPU twin skips what `client/profile.wgsl`'s `apply_table` skips: a colour with nothing above zero,
+    /// and one with a channel below it. Everything else goes through the table.
+    #[test]
+    fn the_guard_is_the_shaders() {
+        let table = HsvTable {
+            dims: [6, 2, 1],
+            data: (0..12).flat_map(|_| [60.0, 0.5, 1.0]).collect(),
+            srgb: false,
+        };
+        for c in [
+            [0.0, 0.0, 0.0],
+            [-0.1, 0.0, 0.0],
+            [0.3, -0.01, 0.2],
+            [0.5, 0.2, -1e-9],
+        ] {
+            assert_eq!(apply(&table, c), c, "{c:?} should be left alone");
+        }
+        let c = [0.5, 0.2, 0.1];
+        assert_ne!(apply(&table, c), c);
+        let c = [0.5, 0.2, 0.0];
+        assert_ne!(apply(&table, c), c, "a channel at zero is in range");
+    }
 
     #[test]
     fn a_hue_a_hair_below_zero_wraps_to_zero_not_six() {

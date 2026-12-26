@@ -54,10 +54,19 @@ What the server and the phone send each other, as files both sides' tests read (
   - `credits.json`: `GET /api/device/credits` (the same as `GET /api/credits`), the credits (docs/PEER.md, S-29), cut to
     a few entries of each list so a dependency's update doesn't change it. Written by `the_credits_are_their_example`.
   - `pipeline.json`: not a route's answer but the pipeline itself (docs/PEER.md, "The rule", 5): the process version
-    and the versions each change of rendering took (`process`), the worker's generations (`ingest`), every constant
-    that shapes a pixel in the develop (`develop`: the maps' layers and long edge, then `localContrast`, `tone`,
-    `light`, `grading`, `negative`, `defringe`, `mixer`, `film`, `masks`, `haze`, `sky`, each key a constant's own
-    name in camelCase) and the parity bounds (`parity`). Written from the constants by the worker's test
+    and the versions each change of rendering took (`process`), the worker's generations and the GPU ingest's
+    constants (`ingest`: highlight reconstruction's headroom, pyramid kernel, desaturation and soft white, RCD's
+    epsilons and clamps, the hot-pixel rule; `tonality_color::ingest`), every constant that shapes a pixel in the
+    develop (`develop`: the maps' layers and long edge, then `localContrast`, `tone`, `light`, `grading`, `negative`,
+    `defringe`, `mixer`, `film`, `masks`, `haze`, `sky`, each key a constant's own name in camelCase), where a frame
+    saturates and clips (`levels`), a camera's baseline, black and white points and the capture's scale (`camera`),
+    temperature and tint's locus and search (`whiteBalance`), every colour matrix row-major with CAM16's folded
+    viewing, OKLab's, the gamut compression's and the mixer's centres (`colour`; what the shaders hold as rounded
+    literals is carried as those literals, through the formatting their tests hold the WGSL to), the tone curve's constants and
+    the sRGB curve's (`tone`), and the parity bounds with the measure's names — Rec.2020 → D65 L*a*b* unclamped
+    in f64, CIEDE2000 as Sharma (2005) writes it, the 99th percentile at `ceil(0.99 n) − 1` (`parity`). The
+    server's numerics are canonical (docs/PEER.md, S-70): the phone writes each from its own constant and this
+    file holds them equal. Written from the constants by the worker's test
     `contract::the_pipeline_is_its_example` (`cargo test -p tonality-worker contract::`; `TONALITY_CONTRACT_WRITE=1`
     writes it), keys sorted, floats as the code holds them, so a change diffs line by line. The phone's tests hold
     its own constants to it; a process version bump or a new constant lands with the file, or the test fails.

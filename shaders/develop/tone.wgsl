@@ -96,7 +96,7 @@ fn tone_display_curve_in(c: vec3f, tone: vec4f, h: f32) -> f32 {
 /// The display's headroom above middle grey, in stops: sRGB's white is 1.0 and grey 0.18, so `log2(1/0.18)`.
 /// Everything between grey and `whiteEv` has to fit in it, so a shape can only choose where the compression
 /// is spent. Mirrors `tonality_color::tone::HEADROOM_STOPS`.
-const HEADROOM_STOPS = 2.47393119;
+const HEADROOM_STOPS = 2.47393118833241;
 
 /// The candidate curve above middle grey, in stops: a straight segment in log-log — the identity in linear
 /// light, so a stop of scene light is a stop of picture — meeting a shoulder `1 − (1 − t)ⁿ` that reaches

@@ -39,6 +39,21 @@ pub struct Viewing {
     t_k: f64,
 }
 
+impl Viewing {
+    /// The folded constants, for the contract (`contract/server/pipeline.json`, `colour.jmhIn`, `jmhOut`,
+    /// `jmhViewing`) and `wgsl_constants`: the input and output matrices, then `f_l`, `f_l4`, `a_w`, `nbb`, `cz`,
+    /// `nc`, `t_k` in that order.
+    pub fn matrices(&self) -> (&M3, &M3) {
+        (&self.m_in, &self.m_out)
+    }
+
+    pub fn factors(&self) -> [f64; 7] {
+        [
+            self.f_l, self.f_l4, self.a_w, self.nbb, self.cz, self.nc, self.t_k,
+        ]
+    }
+}
+
 fn adapt(f_l: f64, x: f64) -> f64 {
     let t = (f_l * x.abs() / 100.0).powf(0.42);
     x.signum() * 400.0 * t / (t + 27.13) + 0.1
@@ -221,11 +236,7 @@ const XYZ_TO_OKLMS: M3 = [
     [0.032_984_543_6, 0.929_311_871_5, 0.036_145_638_7],
     [0.048_200_301_2, 0.264_366_269_1, 0.633_851_707_0],
 ];
-const OKLMS_TO_LAB: M3 = [
-    [0.210_454_255_3, 0.793_617_785_0, -0.004_072_046_8],
-    [1.977_998_495_1, -2.428_592_205_0, 0.450_593_709_9],
-    [0.025_904_037_1, 0.782_771_766_2, -0.808_675_766_0],
-];
+const OKLMS_TO_LAB: M3 = mat::LMS_TO_OKLAB;
 
 /// The mixer's band centres in h: the colours at OKLab's centres (lightness 0.7, chroma 0.12) taken to J, M, h, so a
 /// band names the same colours in both spaces. Radians, rising.
@@ -326,29 +337,66 @@ pub const GAMUT_STEPS: usize = 14;
 pub const TO_WHITE_FROM: f64 = 0.62;
 pub const TO_WHITE_TO: f64 = 0.98;
 
-/// The constants `shaders/common/jmh.wgsl` holds, as WGSL.
-pub fn wgsl_constants() -> String {
+/// A value as the shader's literal holds it: written with `decimals` decimals and read back, so what the GPU
+/// executes (and what the phone's Swift and Metal carry as the same text) is the number, not the f64 it was
+/// computed as.
+pub fn shader_literal(v: f64, decimals: usize) -> f64 {
+    format!("{v:.decimals$}").parse().unwrap()
+}
+
+/// The folded viewing and the mixer's centres as `shaders/common/jmh.wgsl` holds them: the matrices and factors
+/// to 9 decimals, the centres to 6. `wgsl_constants` writes these, and the contract (`contract/server/
+/// pipeline.json`, `colour.jmhIn`, `jmhOut`, `jmhViewing`, `mixCentres`) carries these, so the two can never
+/// disagree.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShaderLiterals {
+    pub m_in: M3,
+    pub m_out: M3,
+    /// `f_l`, `f_l4`, `a_w`, `nbb`, `cz`, `nc`, `t_k`.
+    pub factors: [f64; 7],
+    pub mix_centres: [f64; 8],
+}
+
+pub const SHADER_DECIMALS: usize = 9;
+pub const MIX_CENTRES_DECIMALS: usize = 6;
+
+pub fn shader_literals() -> ShaderLiterals {
     let v = display();
-    let row = |m: &M3, i: usize| format!("vec3f({:.9}, {:.9}, {:.9})", m[i][0], m[i][1], m[i][2]);
+    let m = |m: &M3| m.map(|r| r.map(|x| shader_literal(x, SHADER_DECIMALS)));
+    ShaderLiterals {
+        m_in: m(&v.m_in),
+        m_out: m(&v.m_out),
+        factors: v.factors().map(|x| shader_literal(x, SHADER_DECIMALS)),
+        mix_centres: mix_centres().map(|x| shader_literal(x, MIX_CENTRES_DECIMALS)),
+    }
+}
+
+/// The constants `shaders/common/jmh.wgsl` holds, as WGSL, from `shader_literals`.
+pub fn wgsl_constants() -> String {
+    let l = shader_literals();
+    let d = SHADER_DECIMALS;
+    let row =
+        |m: &M3, i: usize| format!("vec3f({:.d$}, {:.d$}, {:.d$})", m[i][0], m[i][1], m[i][2]);
     let mut s = String::new();
     for i in 0..3 {
-        s += &format!("const JMH_IN_{i} = {};\n", row(&v.m_in, i));
+        s += &format!("const JMH_IN_{i} = {};\n", row(&l.m_in, i));
     }
     for i in 0..3 {
-        s += &format!("const JMH_OUT_{i} = {};\n", row(&v.m_out, i));
+        s += &format!("const JMH_OUT_{i} = {};\n", row(&l.m_out, i));
     }
-    s += &format!("const JMH_FL = {:.9};\n", v.f_l);
-    s += &format!("const JMH_FL4 = {:.9};\n", v.f_l4);
-    s += &format!("const JMH_AW = {:.9};\n", v.a_w);
-    s += &format!("const JMH_NBB = {:.9};\n", v.nbb);
-    s += &format!("const JMH_CZ = {:.9};\n", v.cz);
-    s += &format!("const JMH_NC = {:.9};\n", v.nc);
-    s += &format!("const JMH_TK = {:.9};\n", v.t_k);
-    let mc = mix_centres();
+    let [f_l, f_l4, a_w, nbb, cz, nc, t_k] = l.factors;
+    s += &format!("const JMH_FL = {f_l:.d$};\n");
+    s += &format!("const JMH_FL4 = {f_l4:.d$};\n");
+    s += &format!("const JMH_AW = {a_w:.d$};\n");
+    s += &format!("const JMH_NBB = {nbb:.d$};\n");
+    s += &format!("const JMH_CZ = {cz:.d$};\n");
+    s += &format!("const JMH_NC = {nc:.d$};\n");
+    s += &format!("const JMH_TK = {t_k:.d$};\n");
     s += &format!(
         "const JMH_MIX_CENTRES = array<f32, 8>({});\n",
-        mc.iter()
-            .map(|v| format!("{v:.6}"))
+        l.mix_centres
+            .iter()
+            .map(|v| format!("{v:.0$}", MIX_CENTRES_DECIMALS))
             .collect::<Vec<_>>()
             .join(", ")
     );

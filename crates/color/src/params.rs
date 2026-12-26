@@ -696,6 +696,10 @@ fn baseline_for(camera: &crate::camera::CameraColor, developed: bool) -> f64 {
 /// than one library asks for it.
 pub const BASELINE_EV: f64 = 1.15;
 
+/// A take from the phone's camera developed to scene-linear BT.2020 at HLG's scale (`tonality_capture`, the
+/// phone's `Capture`): diffuse white, 1 after the camera's gain, lands at E = 0.2647, 75 % signal (ITU-R BT.2408).
+pub const CAPTURE_SCALE: f64 = 0.2647;
+
 impl Default for Exposure {
     fn default() -> Self {
         Self { ev: 0.0 }
