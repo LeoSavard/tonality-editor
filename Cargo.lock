@@ -7229,6 +7229,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tonality-capture-shaders",
+ "tonality-color",
  "tonality-engine",
  "wgpu",
 ]

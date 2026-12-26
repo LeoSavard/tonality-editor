@@ -175,7 +175,6 @@ fn filled(s: &tonality_color::stock::Spectrum, fill: Fill) -> ([f64; 36], [bool;
 /// graph's last value, and with its last slope. A measurement for deciding what an import should do; an import
 /// itself fills nothing (docs/STOCKS.md).
 pub fn ends(path: &Path) -> Result<()> {
-    use palette::color_difference::Ciede2000;
     use tonality_color::slide::{
         Densitometer, Slide, light_table_share, parse_spectrum, stand_in_standards,
     };
@@ -317,10 +316,8 @@ pub fn ends(path: &Path) -> Result<()> {
             }
         }
     }
-    let lab = |rgb: [f64; 3]| {
-        let s = tonality_color::mat::apply(&tonality_color::mat::REC2020_TO_SRGB, &rgb);
-        crate::parity::lab(&[s[0] as f32, s[1] as f32, s[2] as f32])
-    };
+    // The parity harness's measure (`tonality_color::parity`), on the slide's linear Rec.2020 as it is.
+    let lab = tonality_color::parity::lab;
     println!(
         "\nThe rendered slide, against nothing past the graphs (ΔE2000 over {} scene colours; 1 is about the least \
          difference seen side by side)",
@@ -345,14 +342,14 @@ pub fn ends(path: &Path) -> Result<()> {
             ("both by slope", Fill::Slope, Fill::Slope),
         ] {
             let other = of(&build(s, d));
-            let mut de: Vec<(f32, usize)> = zero
+            let mut de: Vec<(f64, usize)> = zero
                 .iter()
                 .zip(&other)
                 .enumerate()
-                .map(|(i, (a, b))| (a.difference(*b), i))
+                .map(|(i, (a, b))| (tonality_color::parity::ciede2000(*a, *b), i))
                 .collect();
             de.sort_by(|a, b| a.0.total_cmp(&b.0));
-            let mean = de.iter().map(|d| d.0).sum::<f32>() / de.len() as f32;
+            let mean = de.iter().map(|d| d.0).sum::<f64>() / de.len() as f64;
             let (max, at) = de[de.len() - 1];
             println!(
                 "    {label:<24} mean {mean:.3}  p99 {:.3}  max {max:.3} at scene {:?}",

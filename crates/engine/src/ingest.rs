@@ -422,7 +422,7 @@ impl Ingest {
             wb: [wb[0], wb[1], wb[2], wb[1]],
             white: m.white,
             clip,
-            desat: 0.3,
+            desat: tonality_color::ingest::DESATURATION as f32,
             _unused: 0.0,
             sensor,
             _p: [0; 3],
