@@ -11,11 +11,10 @@
 //! alone. Run it under two adapters (`TONALITY_GPU=none` for lavapipe) into two directories, then
 //! `tonality-dev proxy-drift compare <dirA> <dirB>` prints, for each picture both hold: the values differing (as
 //! half floats), the largest difference, and ΔE2000 over the pixels (mean, 99th percentile, largest), the
-//! camera-native RGB read as linear sRGB for want of a camera matrix. A drift in the proxy that the full-size picture
+//! camera-native RGB read as linear Rec. 2020 for want of a camera matrix, by the parity gate's measure (`tonality_color::parity`). A drift in the proxy that the full-size picture
 //! doesn't show is the downsample chain's.
 
 use anyhow::{Context, Result, bail};
-use palette::color_difference::Ciede2000;
 use std::path::Path;
 use std::time::Instant;
 use tonality_engine::{Gpu, Ingest, MosaicInput, RgbaF32};
@@ -197,12 +196,16 @@ pub fn compare(a: &Path, b: &Path) -> Result<()> {
                 if p != q {
                     pixels += 1;
                 }
-                crate::parity::lab(p).difference(crate::parity::lab(q))
+                let rgb = |c: &[f32]| [c[0] as f64, c[1] as f64, c[2] as f64];
+                tonality_color::parity::ciede2000(
+                    tonality_color::parity::lab(rgb(p)),
+                    tonality_color::parity::lab(rgb(q)),
+                ) as f32
             })
             .collect();
         de.sort_by(f32::total_cmp);
         let mean = de.iter().map(|&d| d as f64).sum::<f64>() / de.len() as f64;
-        let p99 = de[((de.len() as f64 * 0.99) as usize).min(de.len() - 1)];
+        let p99 = de[tonality_color::parity::p99_index(de.len())];
         let max = *de.last().unwrap();
         println!(
             "| {name} | {} | {differing} ({:.4} %) | {pixels} | {max_abs:.3e} | {mean:.5} | {p99:.4} | {max:.4} |",
