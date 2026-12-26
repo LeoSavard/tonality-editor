@@ -845,6 +845,138 @@ mod tests {
         }
     }
 
+    /// The browser reads a mosaic DNG's own tags from parts of it (`tonality_color::dng::stated`, which its colour
+    /// wasm runs) as the server reads them from the file: the camera profile is `linear_dng::profile_in`'s, and the
+    /// gain the one `RawFile` opens the mosaic at, the phone's where it made the file and the stand-in (none) for
+    /// another maker's, an unsigned file or a gain past ±8. Given the head of the file, the reader answers, or asks
+    /// for the few bytes past it that it reads: where Adobe's converter puts the original RAW it embeds before the
+    /// profile, and where a long field puts the phone's signature and gain past the head.
+    #[test]
+    fn the_browser_reads_a_dngs_own_tags_as_the_server_does() {
+        use tonality_color::dng::{self, Reading, Stated};
+        let le16 = |v: &[u16]| v.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();
+        let le32 = |v: &[u32]| v.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();
+        let floats = |n: u32, from: f32| {
+            (0..n)
+                .flat_map(|i| (from + i as f32 * 1e-3).to_le_bytes())
+                .collect::<Vec<u8>>()
+        };
+        let srational = |v: &[f64]| -> Vec<u8> {
+            v.iter()
+                .flat_map(|x| {
+                    let mut b = ((x * 10000.0).round() as i32).to_le_bytes().to_vec();
+                    b.extend(10000i32.to_le_bytes());
+                    b
+                })
+                .collect()
+        };
+        let text = |s: &str| {
+            let mut b = s.as_bytes().to_vec();
+            b.push(0);
+            b
+        };
+        // A profile with every tag one is read from: a name, two forward matrices and two hue/saturation maps (at
+        // standard light A and D65, `cfa_dng`'s illuminant 1), a look table, both tables' value encoding sRGB's.
+        let name = text("Tonalite Test Standard");
+        let forward = |k: f64| srational(&[0.6, 0.2, 0.15, 0.25, 0.7, 0.05, 0.02, 0.1, k]);
+        let profile = vec![
+            (50779, 3, 1, le16(&[17])),
+            (50936, 2, name.len() as u32, name),
+            (50937, 4, 3, le32(&[6, 3, 2])),
+            (50938, 11, 6 * 3 * 2 * 3, floats(6 * 3 * 2 * 3, 0.5)),
+            (50939, 11, 6 * 3 * 2 * 3, floats(6 * 3 * 2 * 3, 0.25)),
+            (50964, 10, 9, forward(0.7)),
+            (50965, 10, 9, forward(0.65)),
+            (50981, 4, 3, le32(&[4, 2, 2])),
+            (50982, 11, 4 * 2 * 2 * 3, floats(4 * 2 * 2 * 3, 1.0)),
+            (51107, 4, 1, le32(&[1])),
+            (51108, 4, 1, le32(&[1])),
+        ];
+        // `OriginalRawFileData` and `ImageDescription`, long enough to put what follows them past the head.
+        let long = |tag: u16| (tag, 7, 3 << 20, vec![7u8; 3 << 20]);
+        let cases = [
+            ("ours", Some("Tonalité 1.0 (12)"), 0.8, None, Some(0.8)),
+            ("theirs", Some("Some Camera 2.1"), 0.8, None, None),
+            ("unsigned", None, 0.8, None, None),
+            ("past-eight", Some("Tonalité"), -8.5, None, None),
+            (
+                "embedded-original",
+                Some("Tonalité"),
+                1.5,
+                Some(50828),
+                Some(1.5),
+            ),
+            (
+                "long-description",
+                Some("Tonalité"),
+                -1.25,
+                Some(270),
+                Some(-1.25),
+            ),
+        ];
+        for (name, software, stated, before, want) in cases {
+            let path = scratch(&format!("tags-{name}"));
+            let mut extra = profile.clone();
+            extra.push((50730, 10, 1, srational(&[stated])));
+            if let Some(sw) = software {
+                let b = text(sw);
+                extra.push((305, 2, b.len() as u32, b));
+            }
+            extra.extend(before.map(long));
+            cfa_dng(&path, [64, 48], |_, _| 1000, extra);
+            let file = std::fs::read(&path).unwrap();
+            let server = Stated {
+                profile: linear_dng::profile_in(&path),
+                baseline_exposure: RawFile::metadata(&path).unwrap().color.baseline_exposure,
+            };
+            std::fs::remove_file(&path).ok();
+            let p = server.profile.as_ref().expect("the server reads a profile");
+            assert_eq!(p.name, "Tonalite Test Standard");
+            assert_eq!(
+                p.forward.iter().map(|f| f.0).collect::<Vec<_>>(),
+                [6504.0, 2856.0]
+            );
+            assert_eq!(
+                p.hue_sat
+                    .iter()
+                    .map(|t| (t.0, t.1.dims, t.1.srgb))
+                    .collect::<Vec<_>>(),
+                [(6504.0, [6, 3, 2], true), (2856.0, [6, 3, 2], true)]
+            );
+            assert_eq!(
+                p.look.as_ref().map(|t| (t.dims, t.srgb)),
+                Some(([4, 2, 2], true))
+            );
+            match (server.baseline_exposure, want) {
+                (Some(g), Some(w)) => assert!((g - w).abs() < 1e-6, "{name}: {g} for {w}"),
+                (g, w) => assert_eq!(g, w, "{name}"),
+            }
+            // As the page asks: the head, then what it says it needs beside it.
+            let mut ranges = vec![[0, file.len().min(dng::HEAD)]];
+            let page = loop {
+                let parts: Vec<(usize, &[u8])> = ranges
+                    .iter()
+                    .map(|&[at, n]| (at, &file[at..at + n]))
+                    .collect();
+                match dng::stated(&parts, file.len()) {
+                    Reading::Read(s) => break s,
+                    Reading::Needs(more) => {
+                        assert_eq!(ranges.len(), 1, "{name}: asked twice");
+                        assert!(more.iter().all(|&[at, n]| at >= dng::HEAD && n < 4096));
+                        ranges.extend(more);
+                    }
+                }
+            };
+            assert_eq!(page, server, "{name}");
+            assert_eq!(ranges.len() > 1, before.is_some(), "{name}: {ranges:?}");
+            assert_eq!(
+                dng::stated(&[(0, &file)], file.len()),
+                Reading::Read(server),
+                "{name}: all of the file"
+            );
+        }
+    }
+
     fn scratch(name: &str) -> std::path::PathBuf {
         std::env::temp_dir().join(format!("tonality-raw-{}-{name}.dng", std::process::id()))
     }

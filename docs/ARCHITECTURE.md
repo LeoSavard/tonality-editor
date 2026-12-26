@@ -25,7 +25,8 @@ tonality (the binary: `tonality serve`, or `tonality` alone; the web app optiona
     ├── tonality-xmp
     └── tonality-color
 
-tonality-color        the hub: EditParams, white balance, camera matrices and DNG profiles, curve LUTs, lens model,
+tonality-color        the hub: EditParams, white balance, camera matrices and DNG profiles (and `dng`, the TIFF walk
+                     that reads a DNG's own tags, for the worker and the browser), curve LUTs, lens model,
                      geometry and Upright, spectra for black and white, clip levels (`levels`), auto, and
                      `pack()` (`params/pack.rs`) — EditParams → the develop uniform. Also compiled to wasm
                      (tonality-color-wasm) so the browser packs uniforms with the same code.
@@ -142,7 +143,7 @@ ranged, painted and edged by the brush passes before develop samples them.
 | Loading, saving, drafts, undo, versions; the save status | `web/src/lib/state/edit-session.svelte.ts`; `web/src/lib/editor/save-status.ts`, `StatusLine.svelte` |
 | The glossary: every term, its formulas, the code that computes it | `web/src/lib/glossary/entries.ts`, `mathml.json` (`npm run glossary`, Temml), the pages in `web/src/routes/help/glossary/`; `web/scripts/glossary.test.mjs` keeps it true |
 | What a section offers History and a copied look | `web/src/lib/state/edit-view.ts` (`CONTROLS`, `PICKS`) |
-| Developing on the device: a proxy made in the browser from the device's copy of the original | `web/src/lib/local/` (`develop.ts`, `originals.ts`, the decoders); [`SERVERLESS.md`](SERVERLESS.md) |
+| Developing on the device: a proxy made in the browser from the device's copy of the original | `web/src/lib/local/` (`develop.ts`, `originals.ts`, the decoders); [`SERVERLESS.md`](SERVERLESS.md). Its colour model is LibRaw's matrices (`LibrawColor::camera_color`) with what a DNG's own tags add, its camera profile and the phone's stated gain, read by the server's parser in the colour wasm (`crates/color/src/dng.rs`, `sc_dng_color`, `ColorPacker.dngColor`) from the file's first megabyte and the few ranges it asks for |
 | The web app compiled into the binary, the free port, `--open` | `crates/tonality/src/main.rs`; [`SERVERLESS.md`](SERVERLESS.md) |
 | Which GPU the server uses, the software-renderer note | `Gpu::new_headless` in `crates/engine/src/lib.rs`, `capabilities` in `crates/worker/src/lib.rs`; [`PORTABILITY.md`](PORTABILITY.md) |
 | File extensions the web app offers | `web/src/lib/formats.ts` — checked against `tonality_raw::formats::RAW_EXTENSIONS` by a test |

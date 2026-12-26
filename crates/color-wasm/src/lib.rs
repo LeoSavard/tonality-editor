@@ -377,6 +377,56 @@ pub unsafe extern "C" fn sc_camera_color(ptr: *const u8, len: usize) -> *const u
     )
 }
 
+/// How many of a DNG's first bytes `sc_dng_color` is given first (`tonality_color::dng::HEAD`).
+#[unsafe(no_mangle)]
+pub extern "C" fn sc_dng_head_bytes() -> u32 {
+    tonality_color::dng::HEAD as u32
+}
+
+/// Parts of a mosaic DNG → what its own tags add to the colour model LibRaw reads from it, each as the server reads
+/// it (`tonality_color::dng::stated`): `{ profile?, baselineExposure? }` as JSON, or `{ "needs": [[offset, length],
+/// …] }`, the byte ranges of the file it needs beside the parts: ask again with them too. Given first the file's first
+/// `sc_dng_head_bytes()`, it asks only for the fields it reads that lie past them. The browser's LibRaw reads the
+/// matrices, not these.
+///
+/// Input: `[u32 the file's length][u32 parts][(u32 offset, u32 length) for each][the parts' bytes, in that order]`,
+/// little-endian (a TIFF's offsets are 32 bits).
+///
+/// # Safety
+/// `ptr` must point to `len` readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sc_dng_color(ptr: *const u8, len: usize) -> *const u8 {
+    use tonality_color::dng::{Reading, stated};
+    let input = unsafe { std::slice::from_raw_parts(ptr, len) };
+    respond(
+        dng_parts(input)
+            .ok_or_else(|| "the parts of the file are not as their index says".to_string())
+            .and_then(|(file, parts)| match stated(&parts, file) {
+                Reading::Read(s) => serde_json::to_vec(&s).map_err(|e| e.to_string()),
+                Reading::Needs(n) => serde_json::to_vec(&serde_json::json!({ "needs": n }))
+                    .map_err(|e| e.to_string()),
+            }),
+    )
+}
+
+/// `sc_dng_color`'s input read: the file's length, and its parts at their offsets.
+fn dng_parts(input: &[u8]) -> Option<(usize, Vec<tonality_color::dng::Part<'_>>)> {
+    let word = |k: usize| -> Option<usize> {
+        let b: [u8; 4] = input.get(4 * k..4 * k + 4)?.try_into().ok()?;
+        Some(u32::from_le_bytes(b) as usize)
+    };
+    let (file, n) = (word(0)?, word(1)?);
+    let mut at = n.checked_mul(8)?.checked_add(8)?;
+    let mut parts = Vec::new();
+    for k in 0..n {
+        let (offset, length) = (word(2 + 2 * k)?, word(3 + 2 * k)?);
+        let end = at.checked_add(length)?;
+        parts.push((offset, input.get(at..end)?));
+        at = end;
+    }
+    Some((file, parts))
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct LookRequest {
@@ -636,5 +686,99 @@ mod tests {
             seen >= 8,
             "found {seen} request structs; has the source layout changed?"
         );
+    }
+
+    /// A little-endian TIFF of IFD 0 alone: `fields` (tag, TIFF type, count, little-endian value bytes), the values
+    /// longer than four bytes from `values_at` on (zeros up to there).
+    fn tiff(fields: &[(u16, u16, u32, Vec<u8>)], values_at: usize) -> Vec<u8> {
+        let mut out = b"II*\0".to_vec();
+        out.extend(8u32.to_le_bytes());
+        out.extend((fields.len() as u16).to_le_bytes());
+        let mut values: Vec<u8> = Vec::new();
+        for (tag, kind, count, bytes) in fields {
+            out.extend(tag.to_le_bytes());
+            out.extend(kind.to_le_bytes());
+            out.extend(count.to_le_bytes());
+            if bytes.len() <= 4 {
+                let mut v = bytes.clone();
+                v.resize(4, 0);
+                out.extend(v);
+            } else {
+                out.extend(((values_at + values.len()) as u32).to_le_bytes());
+                values.extend(bytes);
+            }
+        }
+        out.extend(0u32.to_le_bytes());
+        assert!(out.len() <= values_at);
+        out.resize(values_at, 0);
+        out.extend(values);
+        out
+    }
+
+    /// `sc_dng_color` on `parts` of `file`, as the page frames them, its JSON read back.
+    fn dng_color(file: &[u8], parts: &[[usize; 2]]) -> serde_json::Value {
+        let mut input = Vec::new();
+        input.extend((file.len() as u32).to_le_bytes());
+        input.extend((parts.len() as u32).to_le_bytes());
+        for [at, n] in parts {
+            input.extend((*at as u32).to_le_bytes());
+            input.extend((*n as u32).to_le_bytes());
+        }
+        for [at, n] in parts {
+            input.extend(&file[*at..at + n]);
+        }
+        let out = unsafe { super::sc_dng_color(input.as_ptr(), input.len()) };
+        let len = u32::from_le_bytes(unsafe { *(out as *const [u8; 4]) }) as usize;
+        serde_json::from_slice(unsafe { std::slice::from_raw_parts(out.add(4), len) }).unwrap()
+    }
+
+    /// What the page reads back from a DNG's own tags (web/src/lib/color/pack.ts, `dngColor`): the profile and the
+    /// gain in the colour model's camelCase names, nothing for a file that states neither, and, where the head it was
+    /// given ends before the tags' values do, the ranges they are at, which with the head answer as all of the file.
+    #[test]
+    fn a_dngs_own_tags_come_back_as_the_page_reads_them() {
+        let srational = |v: &[f64]| -> Vec<u8> {
+            v.iter()
+                .flat_map(|x| {
+                    let mut b = ((x * 10000.0).round() as i32).to_le_bytes().to_vec();
+                    b.extend(10000i32.to_le_bytes());
+                    b
+                })
+                .collect()
+        };
+        let software = b"Tonalit\xc3\xa9 1.0\0".to_vec();
+        let fields = vec![
+            (305, 2, software.len() as u32, software),
+            (50730, 10, 1, srational(&[0.75])),
+            (
+                50964,
+                10,
+                9,
+                srational(&[0.6, 0.2, 0.15, 0.25, 0.7, 0.05, 0.02, 0.1, 0.7]),
+            ),
+        ];
+        let near = tiff(&fields, 64);
+        let stated = dng_color(&near, &[[0, near.len()]]);
+        assert_eq!(stated["baselineExposure"], 0.75);
+        assert_eq!(stated["profile"]["name"], "Embedded profile");
+        assert_eq!(stated["profile"]["forward"][0][1][1][1], 0.7);
+        let empty = tiff(&[], 64);
+        assert_eq!(
+            dng_color(&empty, &[[0, empty.len()]]),
+            serde_json::json!({})
+        );
+        // The values past the head: the head says where they are, and with them it says what all of the file does.
+        let head = tonality_color::dng::HEAD;
+        assert_eq!(super::sc_dng_head_bytes() as usize, head);
+        let far = tiff(&fields, head + 16);
+        let asked = dng_color(&far, &[[0, head]]);
+        let needs: Vec<[usize; 2]> = serde_json::from_value(asked["needs"].clone()).unwrap();
+        assert_eq!(needs.len(), 3, "{asked}");
+        assert!(needs.iter().all(|[at, _]| *at >= head), "{asked}");
+        assert_eq!(
+            dng_color(&far, &[&[[0, head]][..], &needs[..]].concat()),
+            stated
+        );
+        assert_eq!(dng_color(&far, &[[0, far.len()]]), stated);
     }
 }

@@ -55,8 +55,9 @@ What exists:
   which the Dockerfile's `BROWSER_RAW=1` stage has, so every published image includes it. The dev image doesn't.
 - **`web/src/lib/local/`**: decoding a RAW in a worker (`raw.ts`, `raw.worker.ts`), showing its embedded JPEG at once
   (`preview.ts`), decoding a developed photo with the browser's own decoder (`decode.ts`), and `develop.ts`, which
-  makes the proxy on this GPU with the server's own ingest shaders (`$lib/gpu/ingest`).
-  `web/scripts/raw-parity.mjs` checks that proxy against the server's.
+  makes the proxy on this GPU with the server's own ingest shaders (`$lib/gpu/ingest`), and its colour model from
+  LibRaw's matrices and a DNG's own tags (its camera profile, the phone's stated gain), which the colour wasm reads
+  with the server's parser (`tonality_color::dng`). `web/scripts/raw-parity.mjs` checks both against the server's.
 - **Already in the browser:** ingest, develop, lens corrections, the local contrast and dehaze maps, retouching,
   brushes, the histogram, and noise reduction (`$lib/gpu/denoise.ts`).
 

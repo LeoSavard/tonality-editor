@@ -34,13 +34,22 @@ machine without a GPU encoder catches the contract's machine-dependent values (b
 2026-12-22).
 
 **Landed since 2026-12-21** (newest first; PEER.md has the details the phone needs):
+- **The browser's own decode reads a DNG's tags as the server does** (branch `fix/stale-home-smokes`, not merged): the
+  camera profile a DNG carries (forward matrices, hue/saturation maps, look table) and the gain a mosaic of the phone
+  states. The TIFF walk and both readers moved from `tonality_raw::linear_dng` into `tonality_color::dng`, which the
+  worker still runs and the colour wasm now does too (`sc_dng_color`); `develop.ts` merges what it returns into the
+  colour model LibRaw's matrices give. The page copies the file's first megabyte into the wasm and then only the
+  byte ranges the reader asks for: of the 47 MB `xtrans-blown.dng`, whose profile sits past a 20 MB embedded original,
+  1.2 MB. `raw-parity` passes on all four of its files. The editor already drew an imported RAW with the server's
+  colour model (`meta.info.color`), so nothing on screen changes: the browser's own model is what now agrees, the one
+  a page with no server would render with (SERVERLESS.md).
 - **A photo of the phone's own camera opens at the gain it states** (branch `as-seen`, on `panorama-own-exposure`, not
   merged; PEER S-65, answering P-74; the owner's S18, 2026-12-25: "Yes, they should open at their stated exposure"). A
   mosaic DNG whose IFD 0's `Software` begins `Tonalit` takes its `BaselineExposure`, finite and within ±8, in the place of
   the stand-in 1.15 (`linear_dng::stated_by_tonalite`, read as LibRaw opens the file; `META_REVISION` 8, so cached
-  metadata is read again). Every other maker's mosaic keeps 1.15. Not in the browser's own RAW decode of a dropped file
-  (`web/src/lib/local/develop.ts`), which still opens such a file at 1.15. To land with `panorama-own-exposure` and the
-  phone's `as-seen`.
+  metadata is read again). Every other maker's mosaic keeps 1.15. The browser's own RAW decode of a dropped file
+  (`web/src/lib/local/develop.ts`) reads it too since 2026-12-25 (the entry above), so it no longer opens such a file at
+  1.15. To land with `panorama-own-exposure` and the phone's `as-seen`.
 - **The phone's method opens a panorama as bright as its frames, here too** (branch `panorama-own-exposure`, from main, not
   merged; PEER S-64): `Tonalité stitch 7`, `stitch::opens`. The values are method 6's; only `BaselineExposure` differs. To
   land with the phone's branch of the same name, and with P-74 (a photo of the phone's own camera opened at the gain it
@@ -1250,7 +1259,7 @@ Cloudflare check that refuses automated fetches, so one GR III and one M10 DNG f
   pass exactly; `xtrans-blown.dng` (X-Trans, cropped) and a P10 portrait DNG (Bayer, cropped, orientation 6) give the
   server's proxy exactly (largest difference one half-float step) and fail only on the colour model, the gap waiting
   on the owner since the release check of 2026-11-18 ("A DNG's embedded camera profile isn't read by the browser's
-  decode"). A phone keeps developing the uncropped frame until the browser's LibRaw is rebuilt, which every image
+  decode"; closed 2026-12-25, `tonality_color::dng`). A phone keeps developing the uncropped frame until the browser's LibRaw is rebuilt, which every image
   build does. A 40 MP P30 DNG is over the phone's 26 MP limit, so the server develops it.
 - **Not done:** dpreview's own GR III and M10 files, which need downloading by hand.
 - **Waiting on the owner:**
@@ -1636,7 +1645,9 @@ test, since fixed (three runs out of three pass). Found and fixed on the way:
 2. **A DNG's embedded camera profile isn't read by the browser's decode.** `xtrans-blown.dng` develops on a phone
    without the "Adobe Standard" profile the server applies, so its colours differ from the server's. The original
    project's browser decode didn't read it either: a gap, not a regression. A change here is a change to
-   `crates/engine/src/ingest.rs`'s pair too.
+   `crates/engine/src/ingest.rs`'s pair too. **Closed 2026-12-25**: the colour wasm reads it with the server's own
+   parser (`tonality_color::dng`), and `raw-parity` passes on the file. The ingest was not involved: the profile is
+   part of the colour model, and the editor had drawn the file with the server's model all along.
 
 ## Usability round (2026-11-16)
 
