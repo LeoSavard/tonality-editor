@@ -7286,6 +7286,7 @@ dependencies = [
  "tonality-merge",
  "tonality-raw",
  "tonality-shaders",
+ "wgpu",
  "zune-jpeg",
 ]
 
