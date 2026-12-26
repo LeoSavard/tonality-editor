@@ -44,8 +44,16 @@ export async function developOnDevice(device: GPUDevice, file: File, packer: Col
 	}
 	if (!(await rawOnDevice())) return 'this build has no RAW decoder for the browser (web/libraw/build.sh makes it)';
 	const bytes = await file.arrayBuffer();
-	// A DNG's own tags, which LibRaw doesn't read: read before the decode, so the file's bytes needn't outlive it.
-	const tags: Partial<CameraColor> = /\.dng$/i.test(file.name) ? packer.dngColor(bytes) : {};
+	// A DNG's own tags, which LibRaw doesn't read: read before the decode, so the file's bytes needn't outlive it. A
+	// file whose tags this can't read still opens, as LibRaw reads it, without them.
+	let tags: Partial<CameraColor> = {};
+	if (/\.dng$/i.test(file.name)) {
+		try {
+			tags = packer.dngColor(bytes);
+		} catch (e) {
+			console.warn(`the DNG's own tags weren't read: ${e}`);
+		}
+	}
 	const raw = await decodeRaw(bytes);
 	if (raw.error !== undefined) return `the RAW decoder here couldn't read it (${raw.error})`;
 	if (!raw.mosaic) return 'it holds an already demosaiced image (an sRAW or a linear DNG)';
