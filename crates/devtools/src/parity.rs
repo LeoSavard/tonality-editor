@@ -4,7 +4,6 @@
 //! wgpu natively and by WebGPU in a browser. Output must match perceptually: mean ΔE2000 ≤ 0.5, p99 ≤ 2.
 
 use anyhow::{Context, Result, bail};
-use palette::{IntoColor, Lab, LinSrgb, color_difference::Ciede2000};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use tonality_color::camera::{Calibration, CameraColor};
@@ -14,7 +13,7 @@ use tonality_engine::{DevelopPass, Gpu, RgbaF32};
 
 // The bounds are the colour crate's, so the contract with the phone (`contract/server/pipeline.json`) reads them
 // from the same place.
-pub use tonality_color::parity::{MEAN_LIMIT, P99_LIMIT};
+pub use tonality_color::parity::{MEAN_LIMIT, P99_LIMIT, ciede2000, lab, p99_index};
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1339,13 +1338,9 @@ pub fn native(dir: &Path, out: &Path) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn lab(p: &[f32]) -> Lab {
-    LinSrgb::new(
-        p[0].clamp(0.0, 1.0),
-        p[1].clamp(0.0, 1.0),
-        p[2].clamp(0.0, 1.0),
-    )
-    .into_color()
+/// A rendered pixel's L*a*b*, as `tonality_color::parity::lab` defines it: linear Rec.2020, unclamped, in f64.
+fn pixel_lab(p: &[f32]) -> [f64; 3] {
+    lab([p[0] as f64, p[1] as f64, p[2] as f64])
 }
 
 pub fn compare(dir: &Path, out: &Path) -> Result<()> {
@@ -1367,17 +1362,19 @@ pub fn compare_with(dir: &Path, out: &Path, browser: &Path) -> Result<()> {
             ))
         };
         let (a, b) = (read("native")?, read("browser")?);
-        let mut de: Vec<f32> = a
+        // The measure is the phone's (`tonality_color::parity`): Rec.2020 → D65 L*a*b* in f64, unclamped,
+        // CIEDE2000 as Sharma writes it, the 99th percentile at `ceil(0.99 n) − 1`.
+        let mut de: Vec<f64> = a
             .data
             .chunks(4)
             .zip(b.data.chunks(4))
-            .map(|(p, q)| lab(p).difference(lab(q)))
+            .map(|(p, q)| ciede2000(pixel_lab(p), pixel_lab(q)))
             .collect();
-        de.sort_by(f32::total_cmp);
-        let mean = de.iter().sum::<f32>() / de.len() as f32;
-        let p99 = de[(de.len() as f32 * 0.99) as usize];
+        de.sort_by(f64::total_cmp);
+        let mean = de.iter().sum::<f64>() / de.len() as f64;
+        let p99 = de[p99_index(de.len())];
         let max = *de.last().unwrap();
-        let ok = mean <= MEAN_LIMIT && p99 <= P99_LIMIT;
+        let ok = mean <= MEAN_LIMIT as f64 && p99 <= P99_LIMIT as f64;
         failed |= !ok;
         println!(
             "{:<14} mean ΔE {mean:.4}  p99 {p99:.4}  max {max:.4}  {}",
