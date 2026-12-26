@@ -14,6 +14,7 @@ pub mod developer;
 pub mod dng;
 pub mod geometry;
 pub mod icc;
+pub mod ingest;
 pub mod jmh;
 pub mod lens;
 pub mod lens_opcodes;

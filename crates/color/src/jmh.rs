@@ -39,6 +39,21 @@ pub struct Viewing {
     t_k: f64,
 }
 
+impl Viewing {
+    /// The folded constants, for the contract (`contract/server/pipeline.json`, `colour.jmhIn`, `jmhOut`,
+    /// `jmhViewing`) and `wgsl_constants`: the input and output matrices, then `f_l`, `f_l4`, `a_w`, `nbb`, `cz`,
+    /// `nc`, `t_k` in that order.
+    pub fn matrices(&self) -> (&M3, &M3) {
+        (&self.m_in, &self.m_out)
+    }
+
+    pub fn factors(&self) -> [f64; 7] {
+        [
+            self.f_l, self.f_l4, self.a_w, self.nbb, self.cz, self.nc, self.t_k,
+        ]
+    }
+}
+
 fn adapt(f_l: f64, x: f64) -> f64 {
     let t = (f_l * x.abs() / 100.0).powf(0.42);
     x.signum() * 400.0 * t / (t + 27.13) + 0.1
@@ -221,11 +236,7 @@ const XYZ_TO_OKLMS: M3 = [
     [0.032_984_543_6, 0.929_311_871_5, 0.036_145_638_7],
     [0.048_200_301_2, 0.264_366_269_1, 0.633_851_707_0],
 ];
-const OKLMS_TO_LAB: M3 = [
-    [0.210_454_255_3, 0.793_617_785_0, -0.004_072_046_8],
-    [1.977_998_495_1, -2.428_592_205_0, 0.450_593_709_9],
-    [0.025_904_037_1, 0.782_771_766_2, -0.808_675_766_0],
-];
+const OKLMS_TO_LAB: M3 = mat::LMS_TO_OKLAB;
 
 /// The mixer's band centres in h: the colours at OKLab's centres (lightness 0.7, chroma 0.12) taken to J, M, h, so a
 /// band names the same colours in both spaces. Radians, rising.
