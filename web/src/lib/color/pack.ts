@@ -32,6 +32,8 @@ type Exports = {
 	sc_noise_model(ptr: number, len: number): number;
 	sc_source_color(ptr: number, len: number): number;
 	sc_camera_color(ptr: number, len: number): number;
+	sc_dng_head_bytes(): number;
+	sc_dng_color(ptr: number, len: number): number;
 	sc_mask_edge(ptr: number, len: number): number;
 	sc_pack_look(ptr: number, len: number): number;
 	sc_pack_depth(ptr: number, len: number): number;
@@ -242,6 +244,41 @@ export class ColorPacker {
 	 *  mapping the server applies to the same file (`tonality_color::camera::LibrawColor::camera_color`). */
 	cameraColor(libraw: unknown): CameraColor {
 		return JSON.parse(new TextDecoder().decode(this.call(this.x.sc_camera_color, libraw)));
+	}
+
+	/**
+	 * What a mosaic DNG's own tags add to the colour model LibRaw reads from it, each as the server reads it
+	 * (`tonality_color::dng::stated`): the camera profile it carries and the gain it states if Tonalité's phone made it.
+	 * The colour maths' memory never shrinks, so it is given the file's first megabyte, then only the byte ranges it
+	 * asks for beside it, rather than all of the file: some 120 KB more of a 47 MB DNG whose converter put the original
+	 * RAW it embeds before the profile.
+	 */
+	dngColor(bytes: ArrayBuffer): Pick<CameraColor, 'profile' | 'baselineExposure'> {
+		const ranges: [number, number][] = [[0, Math.min(bytes.byteLength, this.x.sc_dng_head_bytes())]];
+		for (;;) {
+			// `[u32 the file's length][u32 parts][(u32 offset, u32 length) for each][their bytes]` (`sc_dng_color`).
+			const index = 8 + 8 * ranges.length;
+			const total = ranges.reduce((sum, [, n]) => sum + n, index);
+			const ptr = this.x.sc_alloc(total);
+			const head = new DataView(this.x.memory.buffer, ptr, index);
+			head.setUint32(0, bytes.byteLength, true);
+			head.setUint32(4, ranges.length, true);
+			let at = ptr + index;
+			ranges.forEach(([offset, n], k) => {
+				head.setUint32(8 + 8 * k, offset, true);
+				head.setUint32(12 + 8 * k, n, true);
+				new Uint8Array(this.x.memory.buffer, at, n).set(new Uint8Array(bytes, offset, n));
+				at += n;
+			});
+			const out = this.framed(this.x.sc_dng_color(ptr, total));
+			this.x.sc_free(ptr, total);
+			if (out.length === 0) throw new Error(new TextDecoder().decode(this.framed(this.x.sc_last_error())));
+			const answer = JSON.parse(new TextDecoder().decode(out));
+			if (!answer.needs) return answer;
+			// Given what it asked for, it answers: a second request would be a fault, not more of the file to read.
+			if (ranges.length > 1) throw new Error('the DNG reader asked twice for more of the file');
+			ranges.push(...(answer.needs as [number, number][]));
+		}
 	}
 
 	/** `source` picks the develop pass's tone path: sensor light, or a picture a camera or app already rendered.

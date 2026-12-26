@@ -43,7 +43,10 @@ export async function developOnDevice(device: GPUDevice, file: File, packer: Col
 		return { proxy: photo, camera: packer.sourceColor(photo.space), space: photo.space };
 	}
 	if (!(await rawOnDevice())) return 'this build has no RAW decoder for the browser (web/libraw/build.sh makes it)';
-	const raw = await decodeRaw(await file.arrayBuffer());
+	const bytes = await file.arrayBuffer();
+	// A DNG's own tags, which LibRaw doesn't read: read before the decode, so the file's bytes needn't outlive it.
+	const tags: Partial<CameraColor> = /\.dng$/i.test(file.name) ? packer.dngColor(bytes) : {};
+	const raw = await decodeRaw(bytes);
 	if (raw.error !== undefined) return `the RAW decoder here couldn't read it (${raw.error})`;
 	if (!raw.mosaic) return 'it holds an already demosaiced image (an sRAW or a linear DNG)';
 	const { mosaic } = raw;
@@ -52,7 +55,13 @@ export async function developOnDevice(device: GPUDevice, file: File, packer: Col
 	if (matchMedia('(pointer: coarse)').matches && mosaic.width * mosaic.height > PHONE_MAX_PIXELS) {
 		return `at ${((mosaic.width * mosaic.height) / 1e6).toFixed(0)} megapixels it is more than a phone's GPU should be asked to hold for now`;
 	}
+	// What the server's colour model for the file holds beyond LibRaw's (`tonality_color::dng::stated`): the camera
+	// profile a DNG carries (`tonality_raw::read_extras`), and the gain a mosaic of Tonalité's phone states, in the
+	// place of the stand-in (`RawFile::info`; PEER S-65). Only a mosaic comes this far, and the server takes the gain
+	// for a mosaic alone.
 	const rawColor = packer.cameraColor(raw.info.color);
+	if (tags.profile && !rawColor.profile) rawColor.profile = tags.profile;
+	if (tags.baselineExposure != null) rawColor.baselineExposure = tags.baselineExposure;
 	const [r, , b] = rawColor.asShotMul;
 	let ingest = ingests.get(device);
 	if (!ingest) ingests.set(device, (ingest = IngestPass.create(device)));

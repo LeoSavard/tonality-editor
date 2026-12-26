@@ -11,6 +11,7 @@ pub mod color_range;
 pub mod dcp;
 pub mod depth;
 pub mod developer;
+pub mod dng;
 pub mod geometry;
 pub mod icc;
 pub mod jmh;

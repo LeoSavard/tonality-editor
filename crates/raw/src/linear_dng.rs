@@ -6,9 +6,10 @@
 //!
 //! The pixels are camera-native linear RGB, the same thing the RAW path hands the develop pass after its
 //! demosaic, so they join the pipeline at that point and develop as a RAW does: white balance from
-//! `AsShotNeutral`, colour from `ColorMatrix1/2`. Only what that needs is read from the TIFF structure; the
-//! rest of the EXIF comes from ExifTool, as for any file LibRaw doesn't handle. A tone map the camera made for
-//! the shot (`ProfileGainTableMap`, Apple's ProRAW: `gain_table_map`) is applied as the tiles are decoded.
+//! `AsShotNeutral`, colour from `ColorMatrix1/2`. Only what that needs is read from the TIFF structure (walked by
+//! `tonality_color::dng`, which the browser runs too); the rest of the EXIF comes from ExifTool, as for any file
+//! LibRaw doesn't handle. A tone map the camera made for the shot (`ProfileGainTableMap`, Apple's ProRAW:
+//! `gain_table_map`) is applied as the tiles are decoded.
 //!
 //! The same module reads what Tonalité writes itself (`dng_write`): linear RGB as 16- or 32-bit IEEE floats in
 //! Deflate tiles with the floating-point predictor, the DNG specification's float layout. There white is 1.0
@@ -22,6 +23,7 @@
 use std::path::Path;
 
 use tonality_color::camera::{Calibration, CameraColor, dng_xyz_to_camera};
+use tonality_color::dng::{self, Tags, Tiff, first, matrix};
 
 use crate::{RawInfo, SensorKind, SourceKind};
 
@@ -39,114 +41,6 @@ fn bad(s: impl Into<String>) -> LinearDngError {
     LinearDngError::Malformed(s.into())
 }
 
-/// A TIFF value, widened: integers and rationals both read as f64 lists (text is not needed here).
-#[derive(Clone, Debug)]
-struct Field {
-    values: Vec<f64>,
-    /// An ASCII field's text (`ProfileName`); empty for numbers.
-    text: String,
-    /// An UNDEFINED field's bytes, as stored (`ProfileGainTableMap`); its `values` are empty.
-    bytes: Vec<u8>,
-}
-
-struct Tiff<'a> {
-    d: &'a [u8],
-    le: bool,
-    /// A field's values lay past the end of `d` and were left out: `d` is not the whole file, and what it holds
-    /// is not all the directory says.
-    missed: std::cell::Cell<bool>,
-}
-
-impl<'a> Tiff<'a> {
-    fn u16(&self, o: usize) -> Option<u16> {
-        let b: [u8; 2] = self.d.get(o..o + 2)?.try_into().ok()?;
-        Some(if self.le {
-            u16::from_le_bytes(b)
-        } else {
-            u16::from_be_bytes(b)
-        })
-    }
-    fn u32(&self, o: usize) -> Option<u32> {
-        let b: [u8; 4] = self.d.get(o..o + 4)?.try_into().ok()?;
-        Some(if self.le {
-            u32::from_le_bytes(b)
-        } else {
-            u32::from_be_bytes(b)
-        })
-    }
-
-    /// One IFD's tags, and the offset of the next IFD.
-    fn ifd(&self, off: usize) -> Option<(std::collections::HashMap<u16, Field>, usize)> {
-        let n = self.u16(off)? as usize;
-        let mut tags = std::collections::HashMap::new();
-        for i in 0..n.min(4096) {
-            let e = off + 2 + 12 * i;
-            let (tag, typ, count) = (self.u16(e)?, self.u16(e + 2)?, self.u32(e + 4)? as usize);
-            let size = match typ {
-                1 | 2 | 6 | 7 => 1,
-                3 | 8 => 2,
-                4 | 9 | 11 | 13 => 4,
-                5 | 10 | 12 => 8,
-                _ => continue,
-            };
-            let total = size * count;
-            let at = if total <= 4 {
-                e + 8
-            } else {
-                self.u32(e + 8)? as usize
-            };
-            if self.d.len() < at + total || count > 1 << 24 {
-                self.missed.set(true);
-                continue;
-            }
-            let value = |k: usize| -> f64 {
-                let o = at + k * size;
-                match typ {
-                    1 | 7 => self.d[o] as f64,
-                    6 => self.d[o] as i8 as f64,
-                    3 => self.u16(o).unwrap_or(0) as f64,
-                    8 => self.u16(o).unwrap_or(0) as i16 as f64,
-                    4 | 13 => self.u32(o).unwrap_or(0) as f64,
-                    9 => self.u32(o).unwrap_or(0) as i32 as f64,
-                    5 => {
-                        self.u32(o).unwrap_or(0) as f64 / self.u32(o + 4).unwrap_or(1).max(1) as f64
-                    }
-                    10 => {
-                        self.u32(o).unwrap_or(0) as i32 as f64
-                            / (self.u32(o + 4).unwrap_or(1) as i32).max(1) as f64
-                    }
-                    11 => f32::from_bits(self.u32(o).unwrap_or(0)) as f64,
-                    _ => 0.0,
-                }
-            };
-            let (values, text, bytes) = match typ {
-                2 => {
-                    let bytes = &self.d[at..at + total];
-                    let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
-                    (
-                        Vec::new(),
-                        String::from_utf8_lossy(&bytes[..end]).into_owned(),
-                        Vec::new(),
-                    )
-                }
-                7 => (Vec::new(), String::new(), self.d[at..at + total].to_vec()),
-                _ => ((0..count).map(value).collect(), String::new(), Vec::new()),
-            };
-            tags.insert(
-                tag,
-                Field {
-                    values,
-                    text,
-                    bytes,
-                },
-            );
-        }
-        Some((tags, self.u32(off + 2 + 12 * n)? as usize))
-    }
-}
-
-type Tags = std::collections::HashMap<u16, Field>;
-
 /// The DNG's first IFD (colour, orientation) and the IFD holding the full-resolution image.
 struct Layout {
     ifd0: Tags,
@@ -158,20 +52,12 @@ struct Layout {
 }
 
 fn layout(d: &[u8]) -> Option<Layout> {
-    let le = match d.get(0..2)? {
-        b"II" => true,
-        b"MM" => false,
-        _ => return None,
-    };
-    let t = Tiff {
-        d,
-        le,
-        missed: Default::default(),
-    };
-    if t.u16(2)? != 42 {
+    let t = Tiff::new(d)?;
+    let le = t.little_endian();
+    if t.magic()? != 42 {
         return None;
     }
-    let (ifd0, _) = t.ifd(t.u32(4)? as usize)?;
+    let (ifd0, _) = t.ifd(t.first_ifd()?)?;
     // Full resolution: NewSubfileType 0, in IFD0 itself or one of its SubIFDs (tag 330).
     let full = |tags: &Tags| {
         tags.get(&254)
@@ -185,7 +71,7 @@ fn layout(d: &[u8]) -> Option<Layout> {
             main: ifd0.clone(),
             ifd0,
             le,
-            whole: !t.missed.get(),
+            whole: !t.missed(),
         });
     }
     let subs: Vec<usize> = ifd0.get(&330)?.values.iter().map(|&v| v as usize).collect();
@@ -197,7 +83,7 @@ fn layout(d: &[u8]) -> Option<Layout> {
         ifd0,
         main,
         le,
-        whole: !t.missed.get(),
+        whole: !t.missed(),
     })
 }
 
@@ -229,10 +115,6 @@ fn linearize(curve: &[f64], code: f64) -> f64 {
     let (i, f) = (x.floor() as usize, x.fract());
     let a = curve[i];
     a + (curve.get(i + 1).copied().unwrap_or(a) - a) * f
-}
-
-fn first(tags: &Tags, tag: u16) -> Option<f64> {
-    tags.get(&tag)?.values.first().copied()
 }
 
 /// Linear RGB this module decodes: JPEG XL tiles (Lightroom's merges, Apple's ProRAW), or float samples in
@@ -297,127 +179,32 @@ fn read_head(path: &Path, n: usize) -> std::io::Result<Vec<u8>> {
     Ok(buf)
 }
 
-fn matrix(tags: &Tags, tag: u16) -> Option<[[f64; 3]; 3]> {
-    let v = &tags.get(&tag)?.values;
-    (v.len() >= 9).then(|| [[v[0], v[1], v[2]], [v[3], v[4], v[5]], [v[6], v[7], v[8]]])
-}
-
-/// The camera profile a DNG (or a DCP file's) first IFD carries (`tonality_color::dcp`): its name, forward
-/// matrices and hue/saturation tables, each with its calibration's temperature. `None` without any of them.
-fn dcp_profile(ifd0: &Tags) -> Option<Box<tonality_color::dcp::Profile>> {
-    use tonality_color::dcp::{HsvTable, Profile};
-    let temperature = |tag: u16| {
-        first(ifd0, tag)
-            .and_then(|code| crate::illuminant_temperature(code as u16))
-            .unwrap_or(6504.0)
-    };
-    let mut forward = vec![];
-    for (m, i) in [(50964, 50778), (50965, 50779)] {
-        if let Some(m) = matrix(ifd0, m) {
-            forward.push((temperature(i), m));
-        }
-    }
-    let table = |dims: u16, data: u16, encoding: u16| -> Option<HsvTable> {
-        let d = &ifd0.get(&dims)?.values;
-        let dims = match d.as_slice() {
-            [h, s] => [*h as u32, *s as u32, 1],
-            [h, s, v, ..] => [*h as u32, *s as u32, *v as u32],
-            _ => return None,
-        };
-        let t = HsvTable {
-            dims,
-            data: ifd0.get(&data)?.values.iter().map(|&v| v as f32).collect(),
-            srgb: first(ifd0, encoding) == Some(1.0),
-        };
-        t.is_valid().then_some(t)
-    };
-    let mut hue_sat = vec![];
-    for (data, i) in [(50938, 50778), (50939, 50779)] {
-        if let Some(t) = table(50937, data, 51107) {
-            hue_sat.push((temperature(i), t));
-        }
-    }
-    let look = table(50981, 50982, 51108);
-    if forward.is_empty() && hue_sat.is_empty() && look.is_none() {
-        return None;
-    }
-    Some(Box::new(Profile {
-        name: ifd0
-            .get(&50936)
-            .map(|f| f.text.clone())
-            .filter(|t| !t.is_empty())
-            .unwrap_or_else(|| "Embedded profile".into()),
-        forward,
-        hue_sat,
-        look,
-    }))
-}
-
-/// The `BaselineExposure` (50730) a mosaic DNG made by Tonalité's phone app states, in stops: its IFD 0's
-/// `Software` (305) begins `Tonalit` and the value is finite and within ±8. A photo of the phone's own camera then
-/// opens at the gain it states, as the phone shows it, in the place of the stand-in `BASELINE_EV` (the owner,
-/// 2026-12-25; PEER P-74). `None` for any other file: other makers' mosaics keep the stand-in.
+/// The gain a mosaic DNG made by Tonalité's phone app states (`tonality_color::dng::stated_by_tonalite`), read by
+/// `dng::stated_gain`, as the browser reads it: from the head of the file, and from all of it only where it must.
 pub fn stated_by_tonalite(path: &Path) -> Option<f64> {
-    use std::io::Read;
     if !path
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("dng"))
     {
         return None;
     }
-    // IFD 0 and its values sit at the head of the phone's files; the whole file is read only if they do not.
-    let mut head = Vec::new();
-    std::fs::File::open(path)
-        .ok()?
-        .take(1 << 20)
-        .read_to_end(&mut head)
-        .ok()?;
-    let read = |d: &[u8]| -> Option<(Option<f64>, bool)> {
-        let le = match d.get(0..2)? {
-            b"II" => true,
-            b"MM" => false,
-            _ => return None,
-        };
-        let t = Tiff {
-            d,
-            le,
-            missed: Default::default(),
-        };
-        if t.u16(2)? != 42 {
-            return None;
-        }
-        let (ifd0, _) = t.ifd(t.u32(4)? as usize)?;
-        let ours = ifd0
-            .get(&305)
-            .is_some_and(|f| f.text.starts_with("Tonalit"));
-        let stated = first(&ifd0, 50730).filter(|v| v.is_finite() && v.abs() <= 8.0);
-        Some((stated.filter(|_| ours), t.missed.get()))
+    let head = read_head(path, dng::HEAD).ok()?;
+    // Unknown, every field past the head is asked for, and the whole file then read.
+    let len = std::fs::metadata(path).map_or(usize::MAX, |m| m.len() as usize);
+    let whole = |d: &[u8]| match dng::stated_gain(&[(0, d)], d.len()) {
+        dng::Reading::Read(stated) => stated,
+        dng::Reading::Needs(_) => None,
     };
-    match read(&head)? {
-        (None, true) => read(&std::fs::read(path).ok()?)?.0,
-        (stated, _) => stated,
+    match dng::stated_gain(&[(0, &head)], len) {
+        dng::Reading::Read(stated) => stated,
+        dng::Reading::Needs(_) => whole(&std::fs::read(path).ok()?),
     }
 }
 
-/// The camera profile in a DNG or a DCP file, read whole (a profile's tables can sit anywhere in it).
+/// The camera profile in a DNG or a DCP file, read whole (a profile's tables can sit anywhere in it):
+/// `tonality_color::dng::profile_in`, which the browser runs on the bytes of a file it develops itself.
 pub fn profile_in(path: &Path) -> Option<tonality_color::dcp::Profile> {
-    let d = std::fs::read(path).ok()?;
-    let le = match d.get(0..2)? {
-        b"II" => true,
-        b"MM" => false,
-        _ => return None,
-    };
-    let t = Tiff {
-        d: &d,
-        le,
-        missed: Default::default(),
-    };
-    // 42 for a DNG; a DCP file is the same structure with "RC" (0x4352) in its place.
-    if !matches!(t.u16(2)?, 42 | 0x4352) {
-        return None;
-    }
-    let (ifd0, _) = t.ifd(t.u32(4)? as usize)?;
-    dcp_profile(&ifd0).map(|b| *b)
+    dng::profile_in(&std::fs::read(path).ok()?)
 }
 
 /// The colour model a linear DNG declares: its calibrations and as-shot white. Each calibration is
@@ -465,7 +252,7 @@ fn color(ifd0: &Tags) -> CameraColor {
         as_shot_mul,
         calibrations,
         baseline_exposure,
-        profile: dcp_profile(ifd0),
+        profile: dng::profile(ifd0).map(Box::new),
     }
 }
 
