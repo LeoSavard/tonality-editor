@@ -10,19 +10,44 @@
 
 pub const TINT_SCALE: f64 = 3000.0;
 
+/// Krystek's coefficients: u = (a₀ + a₁T + a₂T²) / (1 + a₃T + a₄T²), in that order, and the same for v.
+pub const PLANCKIAN_U: [f64; 6] = [
+    0.860117757,
+    1.54118254e-4,
+    1.28641212e-7,
+    1.0,
+    8.42420235e-4,
+    7.08145163e-7,
+];
+pub const PLANCKIAN_V: [f64; 6] = [
+    0.317398726,
+    4.22806245e-5,
+    4.20481691e-8,
+    1.0,
+    -2.89741816e-5,
+    1.61456053e-7,
+];
+/// The locus's normal at T is read from its points at these multiples of T.
+pub const NORMAL_FACTORS: [f64; 2] = [0.999, 1.001];
+/// The temperatures a white balance can name, in kelvin.
+pub const TEMPERATURE_RANGE: [f64; 2] = [1000.0, 50000.0];
+/// `xy_to_temp_tint`'s coarse scan in mired (from, to, step), then its golden-section refinement's iterations.
+pub const INVERSE_SCAN: [f64; 3] = [20.0, 1000.0, 5.0];
+pub const GOLDEN_ITERATIONS: usize = 60;
+
 fn locus_uv(t: f64) -> [f64; 2] {
     let t2 = t * t;
-    let u = (0.860117757 + 1.54118254e-4 * t + 1.28641212e-7 * t2)
-        / (1.0 + 8.42420235e-4 * t + 7.08145163e-7 * t2);
-    let v = (0.317398726 + 4.22806245e-5 * t + 4.20481691e-8 * t2)
-        / (1.0 - 2.89741816e-5 * t + 1.61456053e-7 * t2);
+    let [u0, u1, u2, u3, u4, u5] = PLANCKIAN_U;
+    let [v0, v1, v2, v3, v4, v5] = PLANCKIAN_V;
+    let u = (u0 + u1 * t + u2 * t2) / (u3 + u4 * t + u5 * t2);
+    let v = (v0 + v1 * t + v2 * t2) / (v3 + v4 * t + v5 * t2);
     [u, v]
 }
 
 /// Unit normal to the locus at `t`, oriented toward green (increasing v).
 fn locus_normal(t: f64) -> [f64; 2] {
-    let a = locus_uv(t * 0.999);
-    let b = locus_uv(t * 1.001);
+    let a = locus_uv(t * NORMAL_FACTORS[0]);
+    let b = locus_uv(t * NORMAL_FACTORS[1]);
     let (du, dv) = (b[0] - a[0], b[1] - a[1]);
     let len = du.hypot(dv);
     let n = [-dv / len, du / len];
@@ -40,7 +65,7 @@ fn xy_to_uv(xy: [f64; 2]) -> [f64; 2] {
 }
 
 pub fn temp_tint_to_xy(temperature_k: f64, tint: f64) -> [f64; 2] {
-    let t = temperature_k.clamp(1000.0, 50000.0);
+    let t = temperature_k.clamp(TEMPERATURE_RANGE[0], TEMPERATURE_RANGE[1]);
     let base = locus_uv(t);
     let n = locus_normal(t);
     let off = tint / TINT_SCALE;
@@ -54,20 +79,21 @@ pub fn xy_to_temp_tint(xy: [f64; 2]) -> (f64, f64) {
         (uv[0] - p[0]).hypot(uv[1] - p[1])
     };
     // Coarse scan in mired space (20–1000 ↔ 50,000–1,000 K), then golden-section refinement.
-    let mut best = 20.0;
+    let [from, to, step] = INVERSE_SCAN;
+    let mut best = from;
     let mut best_d = f64::MAX;
-    let mut m = 20.0;
-    while m <= 1000.0 {
+    let mut m = from;
+    while m <= to {
         let d = dist(m);
         if d < best_d {
             best_d = d;
             best = m;
         }
-        m += 5.0;
+        m += step;
     }
-    let (mut lo, mut hi) = ((best - 5.0).max(20.0), (best + 5.0).min(1000.0));
+    let (mut lo, mut hi) = ((best - step).max(from), (best + step).min(to));
     let g = (5f64.sqrt() - 1.0) / 2.0;
-    for _ in 0..60 {
+    for _ in 0..GOLDEN_ITERATIONS {
         let a = hi - g * (hi - lo);
         let b = lo + g * (hi - lo);
         if dist(a) < dist(b) { hi = b } else { lo = a }

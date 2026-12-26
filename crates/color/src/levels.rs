@@ -20,13 +20,13 @@ pub const BINS: usize = 256;
 
 /// Saturation is never looked for below this fraction of the declared maximum. Under it, a "spike" is a
 /// subject — a wall, a sky, a studio backdrop — not the sensor running out of range.
-const FLOOR: f32 = 0.5;
+pub const FLOOR: f32 = 0.5;
 
 /// How much of a channel's own counted samples a bin must hold to count as saturation, and how many times
 /// the neighbouring bins it must stand above. A clipped sky is percent of the frame; sensor noise spread
 /// over the top half of the range is not.
-const SHARE: f32 = 0.0005;
-const RELIEF: f32 = 8.0;
+pub const SHARE: f32 = 0.0005;
+pub const RELIEF: f32 = 8.0;
 
 /// The top of the range for one channel, counted into [`BINS`] bins between `FLOOR` of declared and
 /// declared itself. Build one per colour, then ask [`clip_threshold`].
@@ -90,7 +90,6 @@ impl TopOfRange {
     /// [`RELIEF`]× above the bins below it. Nothing qualifying means the sensor reaches its declared
     /// maximum, and the answer is 1.0 less a hair for rounding.
     pub fn threshold(&self) -> f32 {
-        const DECLARED: f32 = 0.995;
         if self.counted == 0 {
             return DECLARED;
         }
@@ -127,7 +126,15 @@ pub fn clip_threshold(channels: &[TopOfRange; 4]) -> [f32; 4] {
 
 /// A spike below this is a channel saturating short of the declared maximum; at or above it, the channel
 /// reaches declared (the top bin's edge clamps to `threshold`'s 0.995).
-const SHORT_OF_DECLARED: f32 = 0.99;
+pub const SHORT_OF_DECLARED: f32 = 0.99;
+
+/// A channel found to reach its declared maximum saturates here: 1.0 less a hair for rounding (`threshold`).
+pub const DECLARED: f32 = 0.995;
+
+/// The ingest's clip level as a share of where the frame saturates (`ingest_clip`): 98 % of the brightest sample
+/// seen, never above `CLIP_CAP`; a channel saturating short of declared lowers it to 98 % of its own ceiling.
+pub const CLIP_OF_OBSERVED: f32 = 0.98;
+pub const CLIP_CAP: f32 = 0.985;
 
 /// The one clip level the GPU ingest compares every normalized sample against (`IngestParams::clip`):
 /// 98 % of where the frame saturates. Where that is was the brightest sample anywhere (`white_obs`, a
@@ -137,14 +144,14 @@ const SHORT_OF_DECLARED: f32 = 0.99;
 /// (`TopOfRange`) now lowers it to its own ceiling; a frame whose channels all reach declared is unchanged.
 pub fn ingest_clip(white_obs: f32, thresholds: [f32; 4]) -> f32 {
     let observed = if white_obs > 0.5 {
-        (white_obs * 0.98).min(0.985)
+        (white_obs * CLIP_OF_OBSERVED).min(CLIP_CAP)
     } else {
-        0.985
+        CLIP_CAP
     };
     thresholds
         .into_iter()
         .filter(|&t| t < SHORT_OF_DECLARED)
-        .fold(observed, |clip, t| clip.min(0.98 * t))
+        .fold(observed, |clip, t| clip.min(CLIP_OF_OBSERVED * t))
 }
 
 /// The clip level of a whole mosaic (`IngestParams::clip`, through `ingest_clip`): the brightest sample and each CFA

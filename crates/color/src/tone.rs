@@ -5,6 +5,27 @@
 
 pub const GREY_ENCODED: f64 = 0.461_356_129_5;
 
+/// How far Blacks and Whites at ±100 move a developed file's black and white points, in encoded units
+/// (`develop/tone.wgsl`'s `BLACKS_RANGE`, `WHITES_RANGE`).
+pub const BLACKS_RANGE: f64 = 0.1;
+pub const WHITES_RANGE: f64 = 0.2;
+
+/// Below this spread between a colour's largest and smallest channel, `hue_hold` (`develop/tone.wgsl`) has no
+/// hue to hold and returns the per-channel curve's result as it is.
+pub const HUE_HOLD_EPSILON: f64 = 1e-7;
+
+/// The sRGB transfer function's constants (IEC 61966-2-1), as `common/transfer.wgsl` and every CPU twin write
+/// them: linear values up to `LINEAR_LIMIT` encode as `SLOPE × v`, above it as `SCALE × v^(1/GAMMA) − OFFSET`;
+/// encoded values up to `ENCODED_LIMIT` decode as `v / SLOPE`.
+pub mod srgb {
+    pub const LINEAR_LIMIT: f64 = 0.0031308;
+    pub const ENCODED_LIMIT: f64 = 0.04045;
+    pub const SLOPE: f64 = 12.92;
+    pub const SCALE: f64 = 1.055;
+    pub const OFFSET: f64 = 0.055;
+    pub const GAMMA: f64 = 2.4;
+}
+
 fn logistic(x: f64, k: f64, p: f64) -> f64 {
     1.0 / (1.0 + (-k * (x - p)).exp())
 }
@@ -184,6 +205,64 @@ mod tests {
             e / 12.92
         } else {
             ((e + 0.055) / 1.055).powf(2.4)
+        }
+    }
+
+    /// `develop/tone.wgsl` holds this module's constants, each as the f32 the Rust one narrows to. `HEADROOM_STOPS`
+    /// is written with the Rust constant's own digits (it was `2.47393119`, the same f32 either way, which the
+    /// test also says).
+    #[test]
+    fn the_tone_shader_has_these_constants() {
+        let wgsl = include_str!("../../../shaders/develop/tone.wgsl");
+        let value = |name: &str| -> &str {
+            let prefix = format!("const {name} = ");
+            let line = wgsl
+                .lines()
+                .find(|l| l.starts_with(&prefix))
+                .unwrap_or_else(|| panic!("{name} in tone.wgsl"));
+            line[prefix.len()..].trim_end_matches(';')
+        };
+        assert_eq!(value("HEADROOM_STOPS"), format!("{HEADROOM_STOPS}"));
+        assert_eq!(
+            value("HEADROOM_STOPS").parse::<f32>().unwrap().to_bits(),
+            (HEADROOM_STOPS as f32).to_bits()
+        );
+        assert_eq!(
+            "2.47393119".parse::<f32>().unwrap().to_bits(),
+            (HEADROOM_STOPS as f32).to_bits(),
+            "the shader's old spelling named another f32"
+        );
+        assert_eq!(value("GREY_ENC"), format!("{GREY_ENCODED}"));
+        assert_eq!(value("BLACKS_RANGE"), format!("{BLACKS_RANGE}"));
+        assert_eq!(value("WHITES_RANGE"), format!("{WHITES_RANGE}"));
+        assert_eq!(
+            value("SHOULDER_ORDER"),
+            format!("{:?}", crate::params::SHOULDER_ORDER)
+        );
+        assert!(
+            wgsl.contains(&format!(
+                "if (hi - lo < {HUE_HOLD_EPSILON:e}) {{ return o; }}"
+            )),
+            "hue_hold's guard"
+        );
+    }
+
+    /// `common/transfer.wgsl` (and `develop/channels.wgsl`, which has its own copy of the encode) write the sRGB
+    /// curve with `srgb`'s constants.
+    #[test]
+    fn the_transfer_shaders_have_the_srgb_constants() {
+        use srgb::*;
+        let encode_linear = format!("if (v <= {LINEAR_LIMIT}) {{ return {SLOPE} * v; }}");
+        let encode_curve = format!("{SCALE} * pow(v, 1.0 / {GAMMA}) - {OFFSET}");
+        let decode_linear = format!("if (v <= {ENCODED_LIMIT}) {{ return v / {SLOPE}; }}");
+        let decode_curve = format!("return pow((v + {OFFSET}) / {SCALE}, {GAMMA});");
+        let transfer = include_str!("../../../shaders/common/transfer.wgsl");
+        for want in [&encode_linear, &encode_curve, &decode_linear, &decode_curve] {
+            assert!(transfer.contains(want.as_str()), "transfer.wgsl: {want}");
+        }
+        let channels = include_str!("../../../shaders/develop/channels.wgsl");
+        for want in [&encode_linear, &encode_curve] {
+            assert!(channels.contains(want.as_str()), "channels.wgsl: {want}");
         }
     }
 
