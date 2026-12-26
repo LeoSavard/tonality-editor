@@ -128,14 +128,14 @@ try {
 	r = await toFolder('survey_5285.NEF');
 	check(r.status() === 422 && /nothing in it has been exported/.test(await r.text()), 'a third is refused: nothing in the folder has been exported');
 
-	await page.goto(base, { waitUntil: 'networkidle' });
+	await page.goto(`${base}/photos`, { waitUntil: 'networkidle' });
 	const row = page.locator('section', { has: page.getByRole('heading', { name: 'Imported' }) });
-	check((await row.innerText()).includes('2 of 2, full'), 'the home page counts what the folder holds');
+	check((await row.innerText()).includes('2 of 2, full'), 'the Photos page counts what the folder holds');
 	await page.locator('fieldset').getByText('Editing', { exact: true }).click();
 	const importBtn = page.getByRole('button', { name: 'Import a photo', exact: true });
 	check(!(await opensPicker(importBtn)), 'a full folder stops the file picker opening');
 	const dialog = page.locator('[role="alertdialog"]');
-	check((await dialog.isVisible()) && /nothing in it has been exported/i.test(await dialog.innerText()), 'and says why instead');
+	check((await dialog.isVisible()) && /nothing in it is exported/i.test(await dialog.innerText()), 'and says why instead');
 	check((await page.getByRole('button', { name: 'Remove it and import' }).count()) === 0, 'with no way to proceed: every photo is the only copy of itself');
 
 	// The export of one makes it the one that goes.
@@ -146,7 +146,7 @@ try {
 	await rendered(victim.assetKey, saved.etag);
 	f = await folder();
 	check(f.nextOut === 'IMG_1768.CR2', 'once one is exported, it is the one that would go');
-	await page.goto(base, { waitUntil: 'networkidle' });
+	await page.goto(`${base}/photos`, { waitUntil: 'networkidle' });
 	await page.locator('fieldset').getByText('Editing', { exact: true }).click();
 	check(!(await opensPicker(importBtn)), 'the full folder still stops the picker');
 	check((await dialog.innerText()).includes('IMG_1768.CR2'), 'and the message names what would go');
@@ -157,7 +157,7 @@ try {
 	check((await page.request.get(`${base}/api/assets/${victim.assetKey}/meta`)).status() === 404, 'and the one removed no longer opens');
 
 	// ---- two taps to remove
-	await page.goto(base, { waitUntil: 'networkidle' });
+	await page.goto(`${base}/photos`, { waitUntil: 'networkidle' });
 	await page.getByRole('button', { name: 'More info' }).click();
 	const tile = row.locator('li').first();
 	const removeBtn = tile.getByRole('button');
