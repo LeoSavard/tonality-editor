@@ -94,7 +94,7 @@ export type Layer = {
 	fadeOut: number;
 	transform: Transform | undefined;
 	title?: Title;
-	/** An item's own grade, where it has one in place of its clip's. */
+	/** A storyline clip's or a lane video's own grade, where it has one in place of its clip's. */
 	grade?: Record<string, unknown> | null;
 	/** Its sound plays apart (from the timeline's `audio`), or it has none: its picture is silent. */
 	silent: boolean;
@@ -153,6 +153,7 @@ export function layers(t: Timeline): Layer[] {
 			fadeOut: number(o.fade_out, 0),
 			transform: o.transform,
 			title: kind === 'title' ? (o.title ?? {}) : undefined,
+			grade: kind === 'video' ? o.grade : undefined,
 			silent: kind !== 'video' || !!o.sound_apart,
 			level: pieceLevel(o)
 		};

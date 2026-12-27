@@ -436,7 +436,7 @@ slider under its speed and fades. The page's state and what it does with the tra
 					{/if}
 				{/if}
 
-				<!-- The tools: +, Edit clip; then, for what is chosen, Transform, cut, separate the sound, remove. -->
+				<!-- The tools: +, Edit clip; then, for what is chosen, Grade, Transform, cut, separate the sound, remove. -->
 				<div class="flex items-center gap-2">
 					<Menu
 						label="Import"
@@ -453,11 +453,14 @@ slider under its speed and fades. The page's state and what it does with the tra
 					<button
 						type="button"
 						class="inline-flex min-h-control shrink-0 items-center gap-1.5 rounded-control border border-line bg-raised px-2.5 text-sm text-fg active:scale-[0.97] disabled:opacity-40"
-						title={editor.selectedTitle !== null ? 'Its words, style, size and colour' : 'Its grade, sound and angle, wherever it is used'}
+						title={editor.selectedTitle !== null ? 'Its words, style, size and colour' : 'Its sound and angle, wherever it is used, and its grade in the library'}
 						disabled={!canEdit}
 						onclick={() => editor.editClip((k) => (titleIndex = k))}><CutIcon name="film-edit" />Edit clip</button
 					>
 					<span class="min-w-0 flex-1"></span>
+					<!-- This piece's own grade, kept in the timeline (the owner, 2026-12-26): the frame under the playhead in the
+					     photo editor, starting at the piece's grade; the library's grade is Edit clip's. -->
+					{@render tool('grade', 'Grade the clip on the frame under the playhead', () => editor.gradePiece(), !editor.gradable)}
 					{@render tool('crop-rotate', editor.transformed ? 'Stop transforming the clip' : 'Transform the clip', () => editor.toggleTransform(), !editor.selection || editor.selection.kind === 'sound', !!editor.transformed)}
 					{@render tool('scissors', 'Cut the clip at the playhead', () => editor.split(), !t.items.length)}
 					{@render tool(editor.soundApart ? 'sound-back' : 'sound-apart', editor.soundApart ? 'Bring the clip’s sound back' : 'Separate the clip’s sound', () => editor.separate(), editor.selection?.kind !== 'item', editor.soundApart)}

@@ -46,11 +46,12 @@ check(first && second, `the two films are clips (${firstName}, ${secondName})`);
 const proxyOf = async (c) => until(async () => (await fetch(`${base}/api/video/clips/${c.key}/proxy?own=1`, { method: 'POST' })).json(), (p) => p.state !== 'queued' && p.state !== 'making', 240);
 for (const c of [first, second]) check((await proxyOf(c)).state === 'ready', `${c.name}'s preview is made`);
 
-// ---------- a grade for each: the photo editor's defaults (a still's edit), its exposure moved and its colour taken out
+// ---------- a grade for each: the photo editor's defaults (a frame's edit to grade on), its exposure moved and its colour
+// taken out
 const gradeFor = async (c, ev) => {
 	const still = await (await fetch(`${base}/api/video/clips/${c.key}/still`, { method: 'POST', headers: json, body: JSON.stringify({ at: 1 }) })).json();
-	const { grade } = await (await fetch(`${base}/api/video/clips/${c.key}`)).json();
-	check(!!grade && !!still.assetKey, `${c.name}: a still's edit to start the grade from`);
+	const { edit: grade } = still.assetKey ? await (await fetch(`${base}/api/assets/${still.assetKey}/edit`)).json() : {};
+	check(!!grade && !!still.assetKey, `${c.name}: a frame's edit to start the grade from`);
 	const g = { ...grade, exposure: { ...grade.exposure, ev }, saturation: -100 };
 	const kept = await (await fetch(`${base}/api/video/clips/${c.key}/edit`, { method: 'PUT', headers: json, body: JSON.stringify({ grade: g }) })).json();
 	check(kept.grade?.exposure?.ev === ev && !kept.still, `${c.name} graded, ${ev} stop${ev === 1 ? '' : 's'}`);

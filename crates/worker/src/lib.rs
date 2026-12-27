@@ -5590,6 +5590,23 @@ mod tests {
             named,
             "so does a turn"
         );
+        // An identity grade is none (PEER S-73): named as the edit without it, which the api answers has none.
+        let plain = ClipEdit {
+            grade: None,
+            ..turned.clone()
+        };
+        let identity = ClipEdit {
+            grade: Some(tonality_color::EditParams {
+                process_version: 12,
+                ..Default::default()
+            }),
+            ..turned.clone()
+        };
+        assert_eq!(
+            video::graded_version(&clip.key, &identity),
+            video::graded_version(&clip.key, &plain),
+            "an identity grade is as it came"
+        );
 
         let _turn = GPU_TURN.lock().await;
         let w = Worker::new(tmp.path().join("cache")).unwrap();

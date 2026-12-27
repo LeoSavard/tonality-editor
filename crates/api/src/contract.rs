@@ -522,8 +522,8 @@ fn example(name: &str, answer: &Value, tmp: &Path, out: &mut Vec<String>) {
 }
 
 /// A timeline with every field this server writes and reads: storyline clips with a grade, a speed, fades, a
-/// transform, a sound apart, a level of its own (`gain_db`, `muted`) and a picture; a separated sound; a video, a
-/// picture and a title over the storyline;
+/// transform, a sound apart, a level of its own (`gain_db`, `muted`) and a picture; a separated sound; a video with a
+/// grade of its own, a picture and a title over the storyline;
 /// the phone's export settings.
 fn server_timeline() -> Value {
     let (a, b, p) = ("a".repeat(40), "b".repeat(40), "c".repeat(40));
@@ -542,6 +542,7 @@ fn server_timeline() -> Value {
         "overlays": [
             { "id": "o1", "kind": "video", "key": a, "in_s": 1.0, "out_s": 2.5, "at_s": 0.5, "lane": 1,
               "speed": 0.5, "opacity": 0.8, "fade_in": 0.25, "gain_db": 3.5,
+              "grade": { "processVersion": 14, "exposure": { "ev": -0.3 }, "saturation": -40 },
               "transform": { "x": 0.3, "y": 0.2, "scale": 0.4 } },
             { "id": "o2", "kind": "picture", "key": p, "in_s": 0.0, "out_s": 2.0, "at_s": 1.0, "lane": -1 },
             { "id": "o3", "kind": "title", "key": "title", "in_s": 0.0, "out_s": 2.0, "at_s": 0.0, "lane": 2,

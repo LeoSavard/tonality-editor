@@ -71,9 +71,11 @@ export type ClipEdit = {
   turns: number;
   volumeDb: number;
   muted: boolean;
+  /** The clip's grade in the library: the settings, and nothing else (docs/VIDEO.md, "A clip's grade"). */
   grade: EditParams | null;
   gradeFrom: number | null;
-  /** The still the grade is made on, a photo's asset key: while set, that photo's edit is the grade. */
+  /** An edit from before grades were kept as settings: the still it was made on, whose edit is the grade while this
+   *  is set. Never set again; a grade saved clears it. */
   still: string | null;
   /** The steadying measured on the clip (module `video-steady`); `null`: as it was shot. */
   steady: Steadying | null;
@@ -205,22 +207,25 @@ export function tagLine(c: Clip): string {
     .join(" · ");
 }
 
-/** The clip, the person's edit, and the grade as it stands (the still's edit, where the grade is made on one). */
+/** The clip, the person's edit, and the grade as it stands (`null` as it came; an old edit's, its still's edit). */
 export async function clip(
   key: string,
 ): Promise<{ clip: Clip; edit: ClipEdit; grade: EditParams | null }> {
   return (await api(`/api/video/clips/${key}`)).json();
 }
 
-/** The frame at `at` kept as the grade's still and opened as a photo; its asset key, for the photo editor. */
+/** The frame at `at` kept as a picture to grade on and opened as a photo, its edit starting at the grade being
+ *  made: the clip's own, or `from.grade` (a timeline piece's; `null` as it came) for the piece `from.piece`. Its asset
+ *  key, for the photo editor, and the grade it starts at. The clip's edit is left as it is (`grading.ts`). */
 export async function makeStill(
   key: string,
   at: number,
-): Promise<{ assetKey: string; edit: ClipEdit }> {
+  from?: { grade: EditParams | Record<string, unknown> | null; piece: string },
+): Promise<{ assetKey: string; grade: EditParams | null }> {
   const r = await api(`/api/video/clips/${key}/still`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ at }),
+    body: JSON.stringify(from ? { at, grade: from.grade, piece: from.piece } : { at }),
   });
   return r.json();
 }
@@ -256,13 +261,14 @@ export function version(edit: ClipEdit): string {
 }
 
 /** A frame of the clip through its edit (with `grade`, the grade as it stands); `at` seconds into the film, else its
- *  in point. */
+ *  in point. `piece`: `grade` is a timeline piece's own, in place of the clip's, sent with it. */
 export function posterUrl(
   key: string,
   edit: ClipEdit,
   grade: EditParams | null,
   at?: number,
   longEdge = 480,
+  piece = false,
 ): string {
   // `.2`: posters since clips are stood upright by their rotation flag, so a sideways one kept by the browser
   // isn't shown again.
@@ -271,6 +277,7 @@ export function posterUrl(
     longEdge: String(longEdge),
   });
   if (at !== undefined) q.set("at", at.toFixed(3));
+  if (piece && grade) q.set("grade", JSON.stringify(grade));
   return `/api/video/clips/${key}/poster?${q}`;
 }
 

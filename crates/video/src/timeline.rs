@@ -73,7 +73,9 @@ pub struct Item {
     /// Seconds of the clip; a picture's 0 and how long it shows.
     pub in_s: f64,
     pub out_s: f64,
-    /// The grade here, where the phone gave the item one; otherwise the clip's own.
+    /// This piece's own grade (docs/VIDEO.md, "A clip's grade"): a copy of its clip's grade in the library, made
+    /// when it was put on the timeline or kept when that one changed (`Timeline::keep_grade`), or one made on the
+    /// piece itself; where it has none, its clip's. An identity grade is its own: as it came.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grade: Option<EditParams>,
     /// The item's sound was separated (into the timeline's `audio`): its picture plays silent. Written only when true.
@@ -172,7 +174,8 @@ impl Item {
         Gain::of(&self.other)
     }
 
-    /// The clip's own edit, cut as this item cuts it, with this item's grade where it has one.
+    /// The clip's own edit, cut as this item cuts it, with this item's grade where it has one (an identity grade
+    /// its own too: as it came, not its clip's), the clip's where it has none; settled (`ClipEdit::settled`).
     pub fn edit(&self, clip: &ClipEdit) -> ClipEdit {
         ClipEdit {
             in_s: self.in_s,
@@ -180,6 +183,7 @@ impl Item {
             grade: self.grade.clone().or_else(|| clip.grade.clone()),
             ..clip.clone()
         }
+        .settled()
     }
 }
 
@@ -452,6 +456,37 @@ impl Timeline {
             }
         }
         out
+    }
+
+    /// Before clip `key`'s grade in the library changes: each of its pieces with no grade of its own (a storyline
+    /// clip, a video over the storyline) given `grade`, the one it played with until then (an identity grade where
+    /// that was none), so the timeline's look doesn't change under the person (docs/VIDEO.md, "A clip's grade"; the
+    /// phone's P-85, 4). A piece with a grade of its own, an identity one too, is left as it is. Whether any was given
+    /// it.
+    pub fn keep_grade(&mut self, key: &str, grade: &EditParams) -> bool {
+        let mut kept = false;
+        for item in &mut self.items {
+            if item.key == key && !item.is_picture() && item.grade.is_none() {
+                item.grade = Some(grade.clone());
+                kept = true;
+            }
+        }
+        let written = serde_json::to_value(grade).unwrap_or_default();
+        if let Some(list) = self
+            .other
+            .get_mut("overlays")
+            .and_then(serde_json::Value::as_array_mut)
+        {
+            for o in list.iter_mut().filter_map(serde_json::Value::as_object_mut) {
+                let video = o.get("kind").is_none_or(|k| k == "video");
+                let own = o.get("grade").is_some_and(|g| !g.is_null());
+                if video && !own && o.get("key").and_then(serde_json::Value::as_str) == Some(key) {
+                    o.insert("grade".into(), written.clone());
+                    kept = true;
+                }
+            }
+        }
+        kept
     }
 
     /// The pictures the timeline names: its storyline's and its picture overlays', each once, in that order.
@@ -1206,11 +1241,13 @@ mod tests {
 
     #[test]
     fn an_items_edit_is_its_clips_cut_by_it() {
+        let mut library = EditParams::default();
+        library.exposure.ev = 0.4;
         let clip = ClipEdit {
             in_s: 3.0,
             turns: 1,
             volume_db: -6.0,
-            grade: Some(EditParams::default()),
+            grade: Some(library.clone()),
             ..ClipEdit::default()
         };
         let mut item = Item {
@@ -1227,13 +1264,77 @@ mod tests {
             (e.in_s, e.out_s, e.turns, e.volume_db),
             (1.0, Some(2.0), 1, -6.0)
         );
-        assert!(e.grade.is_some());
+        assert_eq!(
+            e.grade,
+            Some(library),
+            "the clip's, where it has none of its own"
+        );
         let own = EditParams {
             saturation: 20.0,
             ..EditParams::default()
         };
         item.grade = Some(own.clone());
         assert_eq!(item.edit(&clip).grade, Some(own));
+        // Its own identity grade is as it came, not its clip's: nothing to develop (PEER S-73).
+        item.grade = Some(EditParams {
+            process_version: 12,
+            ..EditParams::default()
+        });
+        assert_eq!(item.edit(&clip).grade, None);
+        // An identity grade of the clip's is none either.
+        item.grade = None;
+        let plain = ClipEdit {
+            grade: Some(EditParams::default()),
+            ..clip.clone()
+        };
+        assert_eq!(item.edit(&plain).grade, None);
+    }
+
+    /// Before a clip's grade in the library changes, its pieces with none of their own take the one they played
+    /// with: a storyline clip and a video over the storyline, not a picture, another clip's piece, or one with a grade
+    /// of its own (an identity one too); a lane piece's other fields are kept as written (PEER S-73).
+    #[test]
+    fn a_library_grade_change_leaves_the_timelines_look() {
+        let mut t: Timeline = serde_json::from_value(serde_json::json!({
+            "id": "p1", "name": "x",
+            "items": [
+                { "id": "a", "key": "k", "in_s": 0, "out_s": 2 },
+                { "id": "b", "key": "k", "in_s": 2, "out_s": 3, "grade": { "exposure": { "ev": -1.0 } } },
+                { "id": "c", "key": "k", "in_s": 3, "out_s": 4, "grade": {} },
+                { "id": "d", "key": "other", "in_s": 0, "out_s": 1 },
+                { "id": "e", "kind": "picture", "key": "k", "in_s": 0, "out_s": 1 }
+            ],
+            "overlays": [
+                { "id": "o1", "key": "k", "out_s": 1, "lane": 0, "from": { "device": "iPhone" } },
+                { "id": "o2", "kind": "video", "key": "k", "out_s": 1, "at_s": 2, "lane": 0, "grade": { "saturation": 10 } },
+                { "id": "o3", "kind": "picture", "key": "k", "out_s": 1, "lane": 1 },
+                { "id": "o4", "key": "other", "out_s": 1, "lane": 2 }
+            ]
+        }))
+        .unwrap();
+        let mut old = EditParams::default();
+        old.exposure.ev = 0.7;
+        assert!(t.keep_grade("k", &old));
+        let grades: Vec<_> = t.items.iter().map(|i| i.grade.clone()).collect();
+        assert_eq!(grades[0], Some(old.clone()), "a clip with none takes it");
+        assert_eq!(
+            grades[1].as_ref().unwrap().exposure.ev,
+            -1.0,
+            "its own is kept"
+        );
+        assert!(
+            crate::edit::is_identity_grade(grades[2].as_ref().unwrap()),
+            "an identity grade is its own"
+        );
+        assert_eq!((grades[3].clone(), grades[4].clone()), (None, None));
+        let lanes = crate::overlay::of(&t);
+        assert_eq!(lanes[0].grade().unwrap(), Some(old.clone()));
+        assert_eq!(lanes[0].other["from"]["device"], "iPhone");
+        assert_eq!(lanes[1].grade().unwrap().unwrap().saturation, 10.0);
+        assert!(lanes[2].grade().unwrap().is_none() && lanes[2].other.get("grade").is_none());
+        assert!(lanes[3].other.get("grade").is_none());
+        // Done once: nothing is left to keep.
+        assert!(!t.keep_grade("k", &EditParams::default()));
     }
 
     #[test]

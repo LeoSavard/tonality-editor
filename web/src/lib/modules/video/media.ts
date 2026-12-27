@@ -22,14 +22,16 @@ export function pictureUrl(key: string, width = 1280): string {
 	return `/api/video/pictures/${key}/preview?width=${w}`;
 }
 
-/** The grade a clip is shown with on a timeline: the item's own where it has one, else the clip's (its still's edit,
- *  where the grade is made on one). */
-export function gradeOf(own: { edit: ClipEdit; grade: EditParams | null } | undefined, items?: Record<string, unknown> | null): EditParams | null {
-	return ((items ?? (own?.edit.still ? own.grade : own?.edit.grade)) ?? null) as EditParams | null;
+/** The grade a clip is shown with on a timeline: the piece's own (a storyline clip's or a video's on a lane) where it
+ *  has one, an identity one too (as it came: the server develops nothing for it), else the clip's (an old edit's,
+ *  its still's edit). docs/VIDEO.md, "A clip's grade". */
+export function gradeOf(own: { edit: ClipEdit; grade: EditParams | null } | undefined, piece?: Record<string, unknown> | null): EditParams | null {
+	return ((piece ?? (own?.edit.still ? own.grade : own?.edit.grade)) ?? null) as EditParams | null;
 }
 
-/** A frame of a clip through its edit at `at` seconds into the film, graded as the timeline shows it, its long edge
- *  `longEdge` pixels: what the viewer shows while paused, and the tracks' thumbnails. */
-export function frameUrl(key: string, own: { edit: ClipEdit; grade: EditParams | null }, at: number, longEdge = 1280, itemGrade?: Record<string, unknown> | null): string {
-	return posterUrl(key, own.edit, gradeOf(own, itemGrade), Math.max(at, 0), longEdge);
+/** A frame of a clip through its edit at `at` seconds into the film, graded as the timeline shows it (the piece's
+ *  own grade sent with it, where it has one), its long edge `longEdge` pixels: what the viewer shows while paused,
+ *  and the tracks' thumbnails. */
+export function frameUrl(key: string, own: { edit: ClipEdit; grade: EditParams | null }, at: number, longEdge = 1280, pieceGrade?: Record<string, unknown> | null): string {
+	return posterUrl(key, own.edit, gradeOf(own, pieceGrade), Math.max(at, 0), longEdge, pieceGrade != null);
 }

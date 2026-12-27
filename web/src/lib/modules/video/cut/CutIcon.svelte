@@ -2,11 +2,11 @@
 Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 The timeline page's icons, as the phone's page shows them (its SF Symbols, drawn here in the kit's way: 16 × 16, a 1.5
 stroke, round caps), for those the kit's Icon hasn't: play, pause, the gear, ⋯, +, Edit clip's film with its sliders,
-Transform's crop and turn, the scissors, the sound separated and brought back, the bin, the speed's gauge, the fades'
+Transform's crop and turn, Grade's circle half filled, the scissors, the sound separated and brought back, the bin, the speed's gauge, the fades'
 arrows, Text's "Aa", where media comes from, and full screen and back. -->
 <script lang="ts">
 	export type CutIconName =
-		| 'play' | 'pause' | 'gear' | 'ellipsis' | 'plus' | 'film' | 'film-edit' | 'crop-rotate' | 'scissors' | 'sound-apart' | 'sound-back'
+		| 'play' | 'pause' | 'gear' | 'ellipsis' | 'plus' | 'film' | 'film-edit' | 'crop-rotate' | 'grade' | 'scissors' | 'sound-apart' | 'sound-back'
 		| 'bin' | 'gauge' | 'fade-in' | 'fade-out' | 'text' | 'server' | 'takes' | 'folder' | 'picture' | 'chevron-back'
 		| 'fullscreen' | 'fullscreen-exit';
 	let { name, class: extra = 'size-[18px] pointer-fine:size-4' }: { name: CutIconName; class?: string } = $props();
@@ -21,6 +21,7 @@ arrows, Text's "Aa", where media comes from, and full screen and back. -->
 	{:else if name === 'film'}<rect x="2" y="2.75" width="12" height="10.5" rx="1.5" /><path d="M5 2.75v10.5M11 2.75v10.5M2 6h3M2 10h3M11 6h3M11 10h3" stroke-width="1" />
 	{:else if name === 'film-edit'}<rect x="1.5" y="2" width="10" height="9" rx="1.5" /><path d="M4 2v9M9 2v9" stroke-width="1" /><circle cx="12" cy="12" r="3.5" fill="var(--color-raised)" stroke="none" /><path d="M10 11h4M10 13.25h4" stroke-width="1" /><path d="M11.25 10.25v1.5M12.75 12.5v1.5" stroke-width="1.25" />
 	{:else if name === 'crop-rotate'}<path d="M4.5 1.5V11.5h10" /><path d="M1.5 4.5h10v7" /><path d="M9 1.5a5 5 0 0 1 4.5 3.5M13.5 2.5V5H11" stroke-width="1.25" />
+	{:else if name === 'grade'}<circle cx="8" cy="8" r="6" /><path d="M8 2a6 6 0 0 0 0 12Z" fill="currentColor" stroke="none" />
 	{:else if name === 'scissors'}<circle cx="4" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><path d="M5.4 10.6 12 2M10.6 10.6 4 2" />
 	{:else if name === 'sound-apart'}<path d="M1.5 7v2M4 4.5v7M6.5 6v4M9 3v10" /><circle cx="12.5" cy="12" r="3" fill="var(--color-raised)" stroke="none" /><path d="M11 12h3" />
 	{:else if name === 'sound-back'}<path d="M1.5 7v2M4 4.5v7M6.5 6v4M9 3v10" /><circle cx="12.5" cy="12" r="3" fill="var(--color-raised)" stroke="none" /><path d="M11 12h3M12.5 10.5v3" />

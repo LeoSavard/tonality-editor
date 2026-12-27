@@ -18,11 +18,13 @@ import { HttpError } from '$lib/api';
 import type { EditParams } from '$lib/types';
 import * as tl from '../timeline';
 import type { Timeline, Title, Transform } from '../timeline';
-import { clip as loadClip, follow, posterUrl, proxy as askProxy, rememberedCodec, type Clip, type ClipEdit, type Codec, type Proxy, type RenderEvent } from '../video';
+import { clip as loadClip, follow, proxy as askProxy, rememberedCodec, type Clip, type ClipEdit, type Codec, type Proxy, type RenderEvent } from '../video';
 import { keepOwnPreviews, otherCopy, wantsOwnPreviews } from '../copies';
 import * as cut from './model';
 import { fileNote, moved, pieceLevel, sliderOf, type Level } from './gain';
-import { pictureUrl } from '../media';
+import { frameUrl, pictureUrl } from '../media';
+import * as grading from '../grading';
+import { clipTime } from './compose';
 import type { Piece, Place, Sel } from './model';
 
 /** A waiting piece being carried onto the timeline: where the pointer is, in the page's coordinates. */
@@ -119,12 +121,13 @@ export class Editor {
 		for (const [key, c] of Object.entries(this.clips)) out[key] = { duration: c.duration, name: c.name, edited: edited(this.edits[key]?.edit) };
 		return out;
 	}
-	/** A clip's frame at `t` seconds of it through its own edit, or a picture's still, `width` wide at most. */
-	thumb = (key: string, t: number, width: number): string => {
+	/** A clip's frame at `t` seconds of it through its own edit (with `grade`, a piece's own, where it has one), or a
+	 *  picture's still, `width` wide at most. */
+	thumb = (key: string, t: number, width: number, grade?: Record<string, unknown> | null): string => {
 		if (this.isPicture(key)) return pictureUrl(key, width);
 		const e = this.edits[key];
 		if (!e) return '';
-		return posterUrl(key, e.edit, (e.edit.still ? e.grade : e.edit.grade) as EditParams | null, t, Math.max(64, Math.round(width)));
+		return frameUrl(key, e, t, Math.max(64, Math.round(width)), grade);
 	};
 	/** Whether a key is a picture's on this timeline (in its storyline or over it), or a piece waiting. */
 	isPicture(key: string): boolean {
@@ -198,6 +201,7 @@ export class Editor {
 			this.missing = (r as { missing?: string[] }).missing ?? [];
 			this.seedUndo(r.head);
 			this.knowAll(r.timeline);
+			await this.takeBackGrades();
 		} catch (e) {
 			this.error = e instanceof HttpError && e.status === 404 ? 'This timeline isn’t here: it may have been deleted.' : e instanceof Error ? e.message : String(e);
 		}
@@ -663,10 +667,13 @@ export class Editor {
 		this.placed(piece, cut.placeOver(this.timeline, piece, this.at, 0));
 	}
 	/** A piece placed: it leaves the waiting area, chosen; a title with the Transform tool on, to place it on the
-	 *  picture (the phone's). */
+	 *  picture (the phone's). A clip takes a copy of its grade in the library, where it has one: the two are apart from
+	 *  then on (docs/VIDEO.md, "A clip's grade"; the phone's P-85, 4). */
 	private placed(piece: Piece, r: { timeline: Timeline; sel: Sel }) {
 		this.carrying = null;
-		this.change(r.timeline);
+		const id = cut.idOf(r.timeline, r.sel);
+		const own = piece.kind === 'video' ? this.libraryGrade(piece.key) : null;
+		this.change((own && id && cut.setGrade(r.timeline, id, own)) || r.timeline);
 		this.unwait(piece.id);
 		this.select(r.sel);
 		if (piece.kind === 'video') this.know(piece.key);
@@ -746,8 +753,50 @@ export class Editor {
 		this.transforming = true;
 		if (this.at < span.start || this.at >= span.end - 0.01) this.scrub(span.start + Math.min(0.04, (span.end - span.start) / 2));
 	}
-	/** Edit clip: the chosen clip's own page (its grade, sound and angle), or, for a title, its words and look
-	 *  (`editTitle`, the page's sheet). */
+	// ---------- a piece's own grade (docs/VIDEO.md, "A clip's grade"; the owner, 2026-12-26: "A clip that has a grade
+	// in the timeline, or several grades if it's been cut and graded after, should save its grading in the timeline
+	// itself")
+
+	/** A clip's grade in the library as the server reads it (`null` as it came; an old edit's, its still's): a copy of
+	 *  it for a piece put on the timeline, and where a piece with none of its own starts its grading. */
+	private libraryGrade(key: string): Record<string, unknown> | null {
+		return (this.edits[key]?.grade ?? null) as Record<string, unknown> | null;
+	}
+	/** Whether the chosen piece can be graded: a storyline clip or a video on a lane. */
+	get gradable(): boolean {
+		return !!this.timeline && !!this.selection && !!cut.gradable(this.timeline, this.selection);
+	}
+	/** Grade: the chosen clip's frame under the playhead (its first where the playhead isn't on it) opened in the photo
+	 *  editor, starting at the piece's grade as it stands (its own, else its clip's); its way back is this timeline,
+	 *  where its edit is taken back as this piece's own grade (`takeBackGrades`). */
+	async gradePiece() {
+		const t = this.timeline;
+		const p = t && this.selection ? cut.gradable(t, this.selection) : null;
+		if (!t || !p) return;
+		this.playing = false;
+		await this.flush();
+		const at = Math.round(clipTime(p, this.at) * 1000) / 1000;
+		const from = p.grade !== undefined ? p.grade : this.libraryGrade(p.key);
+		try {
+			const still = await grading.begin(grading.forPiece(this.id, p.id), p.key, at, { grade: from, piece: p.id });
+			await goto(`/edit/${still}?back=${encodeURIComponent(`/videos/timelines/${this.id}`)}`);
+		} catch (e) {
+			this.error = e instanceof Error ? e.message : String(e);
+		}
+	}
+	/** The frames graded for this timeline's pieces in the photo editor, back: each edit that was changed is its
+	 *  piece's own grade, one step of undo and a version (a piece removed meanwhile is let go). */
+	private async takeBackGrades() {
+		const prefix = grading.forPiece(this.id, '');
+		for (const [target, g] of grading.waiting(prefix)) {
+			const back = await grading.takeBack(target, g);
+			const next = back && this.timeline ? cut.setGrade(this.timeline, target.slice(prefix.length), back as unknown as Record<string, unknown>) : null;
+			if (next) this.change(next);
+		}
+	}
+
+	/** Edit clip: the chosen clip's own page (its grade in the library, sound and angle), or, for a title, its words
+	 *  and look (`editTitle`, the page's sheet). */
 	editClip(editTitle: (k: number) => void) {
 		this.playing = false;
 		if (this.selectedTitle !== null) return editTitle(this.selectedTitle);

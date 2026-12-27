@@ -220,6 +220,9 @@
       "formats": {
        "type": "boolean"
       },
+      "laneGrades": {
+       "type": "boolean"
+      },
       "laneSpeeds": {
        "type": "boolean"
       },

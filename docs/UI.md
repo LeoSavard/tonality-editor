@@ -210,7 +210,7 @@ owner's call, and until then neither side changes to match the other.
     from takes; the phone's Import from Photos has none here. A waiting piece also goes on the timeline by a click (Put in the storyline, Put over it at the
     playhead), which the phone offers to VoiceOver. History is the web's version tree; on a computer each version's
     actions open under its row, on a phone they are its ⋯ menu, as the phone's. Settings has what the server reads (the frame, the rate, fit or fill) and the web's codec choice (AV1 or
-    HEVC) in place of the phone's colour, codec and sound settings. Edit clip opens the clip's own page (its grade, sound and angle).
+    HEVC) in place of the phone's colour, codec and sound settings. Edit clip opens the clip's own page (its grade in the library, sound and angle); Grade, beside Transform, grades the chosen piece itself ("A clip's grade, and a piece's", below).
 - **A timeline's exports, in its history** (the owner, 2026-12-17: "The server should keep a list of a timeline's
   exports in history"). The server keeps each export with the timeline's versions (VIDEO.md, "A timeline's exports"):
   the version it was made from, when, the codec, the frame and length, and its film. History shows each on its version,
@@ -292,6 +292,18 @@ owner's call, and until then neither side changes to match the other.
   `audio`, the lane clip silent), as a storyline item has; a clip keeps both when it moves between the storyline and
   a lane. Its length on the timeline is its cut at its speed. History's word: "Overlay at 2×". The server's export
   says `video.laneSpeeds` once it plays them.
+- **A clip's grade, and a piece's** (the owner, 2026-12-26, to the phone's session; its P-85, this side's S-73;
+  VIDEO.md, "A clip's grade"). A grade is the settings that made it, never the frame it was made on: grading opens the
+  frame under the playhead in the photo editor at the grade as it stands (an earlier grade is where its history
+  starts, not an empty editor), and the frame's edit comes back as the grade. A clip graded in the library is apart
+  from a clip on a timeline: a piece put on a timeline takes a copy of the library's grade, and keeps its own grade in
+  the timeline (a storyline clip's `grade`, a lane video's), several where it was cut and graded after. A change of the
+  library's grade never changes a timeline's look: the pieces that had none of their own are first given the one
+  they played with (the server does it too). The web: the clip page's Grade this frame (the library's), and the
+  timeline page's Grade tool for the chosen storyline clip or lane video (the piece's), a half-filled circle between
+  the spacer and Transform (the web's own place until the phone's page shows where its Grade sits); the editor's way
+  back is "Back to the clip" or "Back to the timeline". The server's export says `video.laneGrades` once it grades a
+  lane video by its own grade.
 - **A timeline's first version** is the timeline as it was made: settings chosen before its first clip (the name,
   the frame, the rate) go into it, so opening it never brings back a frame chosen against, and opening a version adds
   no step (the owner's report, 2026-12-16; the phone's tree and the server's history alike).
