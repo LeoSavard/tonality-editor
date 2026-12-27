@@ -288,7 +288,7 @@
     "assembleAlphaGain": 4.0,
     "cameraGeneration": 2,
     "desaturation": 0.3,
-    "generation": 8,
+    "generation": 9,
     "hiliteHeadroom": 16.0,
     "hilitePyramidWeights": [
       0.0625,

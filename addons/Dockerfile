@@ -19,7 +19,9 @@ WORKDIR /src
 COPY . .
 COPY --from=onnx / /w/onnx/
 ARG ADD_ONS
-RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,target=/src/target/addons \
+# A Cargo target of each checkout's own, as the main Dockerfile's (`TARGET_CACHE`, there).
+ARG TARGET_CACHE=default
+RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,id=tonality-addons-${TARGET_CACHE},target=/src/target/addons \
     test -n "$ADD_ONS" \
  && export CARGO_TARGET_DIR=/src/target/addons TONALITY_ADD_ON_ONNX=/w/onnx \
  && cargo build --release -p tonality-ml --features "$ADD_ONS" --bin tonality-ml \

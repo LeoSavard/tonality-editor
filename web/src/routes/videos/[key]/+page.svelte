@@ -3,7 +3,9 @@ Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality
 A clip (module `video`, docs/VIDEO.md, "The pages"): the player — the timeline's own viewer and strip over a timeline of
 this clip alone (the owner, 2026-12-21, from the phone: docs/PEER.md P-34), a tap on the picture playing or pausing it,
 a drag across the strip seeking, a pinch scaling its time — then the clip's length (Set in, Set out at the playhead),
-its angle (Rotate, a quarter turn), its steadying (module `video-steady`: Steady, measured on the server), its sound (Level, Mute), its grade (the frame under the playhead graded in the photo editor, a look pasted from a photo,
+its angle (Rotate, a quarter turn), its steadying (module `video-steady`: Steady, measured on the server), its sound (Level, Mute), its grade in the
+library (the frame under the playhead graded in the photo editor, starting at the grade as it stands, its edit taken
+back as the clip's grade when the page is shown again, the frame thrown away: `grading.ts`; a look pasted from a photo;
 or a preset), and
 Render with its progress, then the movie to play or download. Every change is kept as it is made. -->
 <script lang="ts">
@@ -18,7 +20,8 @@ Render with its progress, then the movie to play or download. Every change is ke
 	import type { EditParams } from '$lib/types';
 	import { goto } from '$app/navigation';
 	import CodecChoice from '$lib/modules/video/CodecChoice.svelte';
-	import { clip as load, clock, colourLabel, follow, IDENTITY, makeStill, posterUrl, proxy as askProxy, render as startRender, saveEdit, sizeOf, steady as startSteady, turnsOf, STEADY_BUDGET, VOLUME_DB, type Clip, type ClipEdit, type Codec, type Proxy, type RenderEvent } from '$lib/modules/video/video';
+	import * as grading from '$lib/modules/video/grading';
+	import { clip as load, clock, colourLabel, follow, IDENTITY, posterUrl, proxy as askProxy, render as startRender, saveEdit, sizeOf, steady as startSteady, turnsOf, STEADY_BUDGET, VOLUME_DB, type Clip, type ClipEdit, type Codec, type Proxy, type RenderEvent } from '$lib/modules/video/video';
 	import { keepOwnPreviews, wantsOwnPreviews } from '$lib/modules/video/copies';
 	import type { Timeline } from '$lib/modules/video/storyline';
 	import Viewer from '$lib/modules/video/cut/Viewer.svelte';
@@ -34,7 +37,7 @@ Render with its progress, then the movie to play or download. Every change is ke
 	let edit = $state<ClipEdit>({ ...IDENTITY });
 	/** The edit as the server last kept it: what its posters show. */
 	let kept = $state<ClipEdit>({ ...IDENTITY });
-	/** The grade as it stands: the still's edit where the grade is made on one, as the server reads it. */
+	/** The grade as it stands, as the server reads it (an old edit's, its still's edit). */
 	let grade = $state<EditParams | null>(null);
 	let error = $state('');
 
@@ -75,6 +78,7 @@ Render with its progress, then the movie to play or download. Every change is ke
 			error = e instanceof HttpError && e.status === 404 ? 'This clip isn’t here: its film may have been moved or removed.' : e instanceof Error ? e.message : String(e);
 			return;
 		}
+		await takeBackGrade();
 		watchPreview();
 		fetch('/api/capabilities')
 			.then((r) => (r.ok ? r.json() : null))
@@ -192,7 +196,8 @@ Render with its progress, then the movie to play or download. Every change is ke
 		}
 	}
 
-	/** The frame under the playhead kept as the grade's still and opened in the photo editor, which comes back here. */
+	/** Grade this frame: the frame under the playhead opened in the photo editor, starting at the clip's grade as it
+	 *  stands; its way back is the clip, where its edit is taken back as the grade (`takeBackGrade`). */
 	let opening = $state(false);
 	async function gradeInEditor() {
 		opening = true;
@@ -200,12 +205,26 @@ Render with its progress, then the movie to play or download. Every change is ke
 		await save();
 		playing = false;
 		try {
-			const r = await makeStill(key, at);
-			await goto(`/edit/${r.assetKey}?back=${encodeURIComponent(`/videos/${key}`)}`);
+			const still = await grading.begin(grading.forClip(key), key, at);
+			await goto(`/edit/${still}?back=${encodeURIComponent(`/videos/${key}`)}`);
 		} catch (e) {
 			error = e instanceof Error ? e.message : String(e);
 		}
 		opening = false;
+	}
+	/** A frame graded in the photo editor, back: its edit, where it was changed, is the clip's grade, kept at once (an
+	 *  old edit's still let go). */
+	async function takeBackGrade() {
+		const target = grading.forClip(key);
+		for (const [t, g] of grading.waiting(target)) {
+			if (t !== target) continue;
+			const back = await grading.takeBack(t, g);
+			if (back === undefined) continue;
+			clearTimeout(saveTimer);
+			grade = back;
+			edit = { ...edit, grade: back, gradeFrom: g.at, still: null };
+			await save();
+		}
 	}
 
 	// ---------- the steadying (module `video-steady`): measured on the server, kept in the edit there
@@ -389,13 +408,11 @@ Render with its progress, then the movie to play or download. Every change is ke
 				<section class="mt-5">
 					<h2 class="text-sm font-medium">Grade</h2>
 					<p class="max-w-prose mt-1 text-sm text-fg-2">
-						{#if edit.still}Graded on the frame at {clock(edit.gradeFrom ?? 0)} in the photo editor; every frame gets it.
-						{:else if graded}Every frame gets this grade, as an exported photo gets its edit.
+						{#if graded}Every frame gets this grade, as an exported photo gets its edit. Grade this frame opens the frame under the playhead at this grade; a timeline keeps its own.
 						{:else}As it came: no grade yet.{/if}
 					</p>
 					<div class="mt-2 flex flex-wrap items-center gap-2">
-						<Button disabled={opening} onclick={gradeInEditor}>{opening ? 'Keeping the frame…' : 'Grade this frame'}</Button>
-						{#if edit.still}<a href="/edit/{edit.still}?back={encodeURIComponent(`/videos/${key}`)}" class="inline-flex min-h-control items-center rounded-control border border-line bg-raised px-3 text-sm text-fg">Open the grade</a>{/if}
+						<Button disabled={opening} onclick={gradeInEditor}>{opening ? 'Opening the frame…' : 'Grade this frame'}</Button>
 					</div>
 					<div class="mt-2 flex flex-wrap items-center gap-2">
 						<Button disabled={!look} title={look ? `The look copied from ${look.from}` : 'Copy a look in the photo editor first'} onclick={pasteLook}>{look ? `Paste look from ${look.from}` : 'Paste look'}</Button>

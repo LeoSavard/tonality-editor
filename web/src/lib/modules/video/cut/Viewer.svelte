@@ -6,8 +6,9 @@ shows the whole timeline as the export composes it (`compose.ts`): the lanes und
 lanes over it and the titles, each at its time, speed, fades, opacity and place in the frame, fitted or filling as
 the timeline says; and plays it with its sound (`player.svelte.ts`), from the clips' previews. Paused, each clip
 shows its frame through its edit (its grade), a moment after the playhead rests; while it moves and plays, the
-preview's own frames: graded where the clip is (its graded preview, `graded.svelte.ts`, the server's grade of every
-frame as its render makes it: the owner, 2026-12-21, docs/PEER.md P-34), else as they came, while its graded preview is
+preview's own frames: graded where the piece is (by its own grade, a storyline clip's or a lane video's, else its
+clip's: its graded preview, `graded.svelte.ts`, the server's grade of every frame as its render makes it: the owner,
+2026-12-21, docs/PEER.md P-34), else as they came, while its graded preview is
 being made or where it can't be had. With the Transform tool on, the chosen clip's outline lies over it
 (`TransformOverlay.svelte`). -->
 <script lang="ts">

@@ -2690,6 +2690,10 @@ export function createEditor(editKey: string, url: () => URL) {
 			session.end();
 			cancelAnimationFrame(frame);
 			frame = 0;
+			// A preview or a zoomed tile asked for a moment ago (a save heard just before the way back) has no canvas
+			// to draw on any more.
+			clearTimeout(liveTimer);
+			clearTimeout(tileTimer);
 			ro.disconnect();
 			mq.removeEventListener('change', onWide);
 			side.removeEventListener('change', onWide);

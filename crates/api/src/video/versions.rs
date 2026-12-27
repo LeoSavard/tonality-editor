@@ -13,7 +13,9 @@
 //! Where one of the three sides has an entry without an id (a version saved before ids were kept, a device that
 //! doesn't keep them), that list is one setting, replaced whole, as before.
 //!
-//! Generic over JSON: what is versioned is the timeline as JSON, less when it was saved.
+//! Generic over JSON: what is versioned is the timeline as JSON, less when it was saved. One field is read for what it
+//! is rather than how it is written: a piece's `grade` (an item's, a lane video's), the same grade written in another
+//! form (a device's whole `EditParams`, an identity grade as `{}`) being no change (`grades_as_known`).
 
 use std::collections::{HashMap, HashSet};
 
@@ -382,13 +384,91 @@ fn with_ids(content: &Value, known: &[&Value]) -> Value {
     out
 }
 
+/// The lists whose entries carry a piece's own `grade` (docs/VIDEO.md, "A clip's grade").
+const GRADED: [&str; 2] = ["items", "overlays"];
+
+/// Whether two of a piece's grades as written (`None` or `null`: none, its clip's) are the same grade: the same edit
+/// as read (`EditParams`), or both as it came (`tonality_video::edit::is_identity_grade`, whatever process version
+/// either names; `{}` too). None is only none: an identity grade is a piece's own. One that can't be read is the same
+/// only as written.
+pub(crate) fn same_grade(a: Option<&Value>, b: Option<&Value>) -> bool {
+    use tonality_color::EditParams;
+    fn read(v: Option<&Value>) -> Option<Option<EditParams>> {
+        match v {
+            None | Some(Value::Null) => Some(None),
+            Some(g) => serde_json::from_value(g.clone()).ok().map(Some),
+        }
+    }
+    match (read(a), read(b)) {
+        (Some(None), Some(None)) => true,
+        (Some(Some(x)), Some(Some(y))) => {
+            use tonality_video::edit::is_identity_grade;
+            x == y || (is_identity_grade(&x) && is_identity_grade(&y))
+        }
+        _ => a == b,
+    }
+}
+
+/// `content` with each piece's grade written as a version in `known` (the head, then the version the save was made
+/// from) has the same piece's, by its id, where the two are the same grade (`same_grade`): a grade sent again in
+/// another form (a device's whole `EditParams` at its process version, its fields in another order or at their
+/// defaults written out, an identity grade as `{}`) is then no change, so it makes no version of its own and clashes
+/// with nothing, a save crossing the server's own write of the same grade (`timelines::keep_looks`) included.
+fn grades_as_known(content: &Value, known: &[&Value]) -> Value {
+    let mut out = content.clone();
+    for key in GRADED {
+        let Some(entries) = out.get_mut(key).and_then(Value::as_array_mut) else {
+            continue;
+        };
+        for entry in entries.iter_mut() {
+            let Some(id) = id_of(entry).map(str::to_string) else {
+                continue;
+            };
+            let Some(sent) = entry.get("grade").filter(|g| !g.is_null()).cloned() else {
+                continue;
+            };
+            let kept = known
+                .iter()
+                .flat_map(|k| list(k, key))
+                .filter(|k| id_of(k) == Some(id.as_str()))
+                .filter_map(|k| k.get("grade").filter(|g| !g.is_null()))
+                .find(|g| same_grade(Some(g), Some(&sent)));
+            if let Some(kept) = kept {
+                entry["grade"] = kept.clone();
+            }
+        }
+    }
+    out
+}
+
+/// Whether an entry's field `k` is the same on two sides: a grade as the edit it reads as (`same_grade`), any other
+/// as written.
+fn same_field(k: &str, a: Option<&Value>, b: Option<&Value>) -> bool {
+    if k == "grade" {
+        same_grade(a, b)
+    } else {
+        a == b
+    }
+}
+
+/// Whether two entries are the same, field by field (`same_field`).
+fn same_entry(a: &Value, b: &Value) -> bool {
+    match (a.as_object(), b.as_object()) {
+        (Some(x), Some(y)) => x
+            .keys()
+            .chain(y.keys())
+            .all(|k| same_field(k, x.get(k), y.get(k))),
+        _ => a == b,
+    }
+}
+
 /// One entry put together from both sides, field by field: each field as the side that changed it has it. `Err`
 /// with the fields both changed differently.
 fn merge_entry(base: &Value, theirs: &Value, yours: &Value) -> Result<Value, Vec<String>> {
-    if theirs == base {
+    if same_entry(theirs, base) {
         return Ok(yours.clone());
     }
-    if yours == base || theirs == yours {
+    if same_entry(yours, base) || same_entry(theirs, yours) {
         return Ok(theirs.clone());
     }
     let empty = Map::new();
@@ -399,9 +479,9 @@ fn merge_entry(base: &Value, theirs: &Value, yours: &Value) -> Result<Value, Vec
     let (mut out, mut clashing) = (Map::new(), Vec::new());
     for k in keys {
         let (bv, tv, yv) = (b.get(k), t.get(k), y.get(k));
-        let v = if tv == bv {
+        let v = if same_field(k, tv, bv) {
             yv
-        } else if yv == bv || tv == yv {
+        } else if same_field(k, yv, bv) || same_field(k, tv, yv) {
             tv
         } else {
             clashing.push(k.clone());
@@ -464,13 +544,13 @@ fn merge_list(
                 }
             }
             // Removed on one side: gone, unless the other changed it.
-            (Some(bv), Some(tv), None) if tv != bv => clashes.push(Clash {
+            (Some(bv), Some(tv), None) if !same_entry(tv, bv) => clashes.push(Clash {
                 path: format!("{name}/{id}"),
                 base: bv.clone(),
                 theirs: tv.clone(),
                 yours: Value::Null,
             }),
-            (Some(bv), None, Some(yv)) if yv != bv => clashes.push(Clash {
+            (Some(bv), None, Some(yv)) if !same_entry(yv, bv) => clashes.push(Clash {
                 path: format!("{name}/{id}"),
                 base: bv.clone(),
                 theirs: Value::Null,
@@ -678,9 +758,10 @@ impl Versions {
             .map(|(key, _)| *key)
             .filter(|key| identified(list(content, key)))
             .collect();
-        let content = &with_ids(
-            content,
-            &[&self.content_of(&base)?, &self.content_of(&self.head)?],
+        let (of_base, of_head) = (self.content_of(&base)?, self.content_of(&self.head)?);
+        let content = &grades_as_known(
+            &with_ids(content, &[&of_base, &of_head]),
+            &[&of_head, &of_base],
         );
         let plain = |head: String| Saved {
             head,
@@ -1423,6 +1504,153 @@ mod tests {
             .unwrap();
         let c = s.conflict.unwrap();
         assert_eq!(c.settings[0].path, "overlays/o1/at_s");
+    }
+
+    /// A piece's grade the server wrote (`timelines::keep_looks`, its own serialisation) and the same grade a phone's
+    /// save sends in its own form (its whole `EditParams`, defaults written out, from the version before the
+    /// server's), and an identity grade against `{}`: the same, so no clash and, with nothing else changed, no new
+    /// version; with something else changed, put together (PEER S-73).
+    #[test]
+    fn a_grade_in_another_form_is_no_change() {
+        let mut g = tonality_color::EditParams::default();
+        g.exposure.ev = 0.6;
+        g.saturation = -20.0;
+        let server = serde_json::to_value(&g).unwrap();
+        // The phone's: every field it has written out, defaults included, its keys in its own order.
+        let mut phone = serde_json::Map::new();
+        for (k, v) in server.as_object().unwrap().iter().rev() {
+            phone.insert(k.clone(), v.clone());
+        }
+        for (k, v) in [
+            ("vibrance", json!(0.0)),
+            ("haze", json!(0.0)),
+            ("masks", json!([])),
+            ("spots", json!([])),
+        ] {
+            phone.insert(k.into(), v);
+        }
+        let phone = Value::Object(phone);
+        assert_ne!(phone, server, "written differently");
+        assert!(same_grade(Some(&phone), Some(&server)), "read the same");
+        let identity = serde_json::to_value(tonality_color::EditParams::default()).unwrap();
+        assert!(
+            same_grade(Some(&json!({})), Some(&identity)),
+            "identity is `{{}}`"
+        );
+        assert!(
+            !same_grade(None, Some(&json!({}))),
+            "none is not as it came"
+        );
+        assert!(!same_grade(
+            Some(&json!({ "exposure": { "ev": 0.5 } })),
+            Some(&server)
+        ));
+
+        let graded = |item: Option<&Value>, over: Option<&Value>, out: f64| {
+            let mut t = cut(&[("a", "k1", 0.0, 1.0), ("b", "k1", 0.0, out)]);
+            t["overlays"] = json!([{ "id": "o", "kind": "video", "key": "k1", "in_s": 0.0, "out_s": 1.0, "at_s": 0.0, "lane": 0 }]);
+            if let Some(g) = item {
+                t["items"][0]["grade"] = g.clone();
+            }
+            if let Some(g) = over {
+                t["overlays"][0]["grade"] = g.clone();
+            }
+            t
+        };
+        let mut v = Versions::begin(&graded(None, None, 1.0), 0);
+        let before = v.head.clone();
+        // The server gives both pieces the old grade, a version of its own.
+        let s = v
+            .save(&graded(Some(&server), Some(&server), 1.0), None, None, 1)
+            .unwrap();
+        let written = s.head.clone();
+        let count = v.nodes.len();
+        // The phone wrote the same first, from the version before: the same timeline, nothing new.
+        let s = v
+            .save(
+                &graded(Some(&phone), Some(&phone), 1.0),
+                Some(&before),
+                Some("phone"),
+                2,
+            )
+            .unwrap();
+        assert!(s.conflict.is_none() && !s.forked, "{s:?}");
+        assert_eq!(
+            (v.head.clone(), v.nodes.len()),
+            (written.clone(), count),
+            "no version of its own"
+        );
+        // Sent again from the head in its own form: still nothing new.
+        let s = v
+            .save(
+                &graded(Some(&phone), Some(&phone), 1.0),
+                None,
+                Some("phone"),
+                3,
+            )
+            .unwrap();
+        assert_eq!((s.head, v.nodes.len()), (written.clone(), count));
+        // With a trim besides, from the version before: put together, the grade as kept, the trim the phone's.
+        let s = v
+            .save(
+                &graded(Some(&phone), Some(&phone), 0.5),
+                Some(&before),
+                Some("phone"),
+                4,
+            )
+            .unwrap();
+        assert!(s.conflict.is_none() && s.merged.is_some(), "{s:?}");
+        let now = v.content_of(&v.head).unwrap();
+        assert_eq!(
+            (&now["items"][0]["grade"], &now["overlays"][0]["grade"]),
+            (&server, &server)
+        );
+        assert_eq!(now["items"][1]["out_s"], 0.5);
+
+        // An identity grade the server wrote, and the phone's `{}` crossing it: the same.
+        let mut v = Versions::begin(&graded(None, None, 1.0), 0);
+        let before = v.head.clone();
+        let written = v
+            .save(
+                &graded(Some(&identity), Some(&identity), 1.0),
+                None,
+                None,
+                1,
+            )
+            .unwrap()
+            .head;
+        let count = v.nodes.len();
+        let s = v
+            .save(
+                &graded(
+                    Some(&json!({})),
+                    Some(&json!({ "processVersion": 12 })),
+                    1.0,
+                ),
+                Some(&before),
+                Some("phone"),
+                2,
+            )
+            .unwrap();
+        assert!(s.conflict.is_none(), "{s:?}");
+        assert_eq!(
+            (v.head.clone(), v.nodes.len()),
+            (written, count),
+            "identity is `{{}}`: no change"
+        );
+        // A grade really changed on both sides still clashes.
+        let s = v
+            .save(
+                &graded(Some(&json!({ "exposure": { "ev": 1.0 } })), None, 1.0),
+                Some(&before),
+                Some("tab"),
+                3,
+            )
+            .unwrap();
+        let c = s
+            .conflict
+            .expect("a grade changed differently on both sides");
+        assert_eq!(c.settings[0].path, "items/a/grade");
     }
 
     #[test]

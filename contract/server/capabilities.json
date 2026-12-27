@@ -62,6 +62,7 @@
     "develop": true,
     "fades": true,
     "formats": true,
+    "laneGrades": true,
     "laneSpeeds": true,
     "lanesBelow": true,
     "overlays": true,

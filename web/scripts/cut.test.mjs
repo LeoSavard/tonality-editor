@@ -17,6 +17,7 @@ import {
 	endOf,
 	frameFor,
 	freeLane,
+	gradable,
 	itemToLane,
 	laneToStoryline,
 	lanesBelow,
@@ -40,6 +41,7 @@ import {
 	soundPiece,
 	setChosenFades,
 	setFades,
+	setGrade,
 	setOpacity,
 	setOverlaySpeed,
 	setSpeed,
@@ -307,6 +309,39 @@ test('a sped clip with its sound apart moves onto a lane and back', () => {
 	const put = laneToStoryline(p, k, 0);
 	assert.ok(put.timeline.items[put.index].speed === 0.5 && put.timeline.items[put.index].sound_apart);
 	assert.equal(setOverlaySpeed(addOverlay(project(), 'picture', 'pic', { out_s: 4, at: 0 }).timeline, 0, 2).overlays[0].speed, undefined, 'a picture keeps its speed');
+});
+
+// A piece's own grade (docs/VIDEO.md, "A clip's grade"; PEER S-73): set on a storyline clip or a lane video by its
+// id, carried between the storyline and the lanes, read for grading with where it lies; a picture and a title have none.
+test('a piece keeps its own grade, on the storyline and on a lane', () => {
+	const warm = { exposure: { ev: 0.5 } };
+	let p = add(add(project(), 'a', 4), 'b', 4);
+	const [first, second] = p.items.map((i) => i.id);
+	p = setGrade(p, second, warm);
+	assert.deepEqual(p.items[1].grade, warm);
+	assert.equal(p.items[0].grade, undefined, 'the other is left with its clip’s');
+	const g = gradable(p, { kind: 'item', index: 1 });
+	assert.ok(g && g.id === second && g.key === 'b' && g.start === 4 && g.inS === 0 && g.outS === 4);
+	assert.deepEqual(g.grade, warm);
+	assert.equal(gradable(p, { kind: 'item', index: 0 }).grade, undefined, 'none of its own: its clip’s is its grade');
+	// Onto a lane and back, its grade with it.
+	const lane = itemToLane(p, 1, 1, 0);
+	assert.deepEqual(lane.timeline.overlays[lane.index].grade, warm);
+	const back = laneToStoryline(lane.timeline, lane.index, 0);
+	assert.deepEqual(back.timeline.items[back.index].grade, warm);
+	// A lane video's own, by its id; an identity one is its own too.
+	const o = addOverlay(p, 'video', 'a', { out_s: 2, at: 0 });
+	const id = o.timeline.overlays[o.index].id;
+	const graded = setGrade(o.timeline, id, {});
+	assert.deepEqual(graded.overlays[o.index].grade, {});
+	assert.deepEqual(gradable(graded, { kind: 'overlay', index: o.index }).grade, {});
+	// Nothing to grade on a picture or a title, and no piece of an unknown id.
+	const pic = addOverlay(p, 'picture', 'pic', { out_s: 2, at: 0 });
+	assert.equal(gradable(pic.timeline, { kind: 'overlay', index: pic.index }), null);
+	assert.equal(setGrade(pic.timeline, pic.timeline.overlays[pic.index].id, warm), null);
+	assert.equal(gradable(addPicture(p, 'pic'), { kind: 'item', index: 2 }), null);
+	assert.equal(setGrade(p, 'nobody', warm), null);
+	assert.equal(setGrade(p, first, warm).items[0].grade, warm);
 });
 
 test('a lane clip sped up is moved off a neighbour it would now overlap', () => {

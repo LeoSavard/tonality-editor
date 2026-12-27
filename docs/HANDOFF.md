@@ -34,6 +34,25 @@ machine without a GPU encoder catches the contract's machine-dependent values (b
 2026-12-22).
 
 **Landed since 2026-12-21** (newest first; PEER.md has the details the phone needs):
+- **A clip's grade is its settings, not a frame** (branch `clip-grades`, from main, not merged; PEER S-73, answering
+  P-85; the owner, 2026-12-26: "just save the settings that made the grade and apply them to the clip and any later
+  frame that's used for grading"; VIDEO.md, "A clip's grade"). Grade this frame opens the frame at the clip's grade
+  as it stands and its edit comes back as the clip's `grade`, the frame thrown away; an edit from before (a `still`)
+  renders as it did until its grade is first saved. A timeline's piece keeps its own grade (an item's, and now a lane
+  video's, rendered by the export and the viewer: `video.laneGrades`), graded with the timeline page's Grade tool; a
+  clip put on a timeline takes a copy of its library grade, and before a library grade changes the server gives every
+  piece with none of its own the grade it played with, so no timeline's look changes. An identity grade
+  (`tonality_video::edit::is_identity_grade`) is none: no graded preview, no develop. Smoke `video-grades`. To land
+  with the phone's branch of the same name.
+- **The proxy's resample is explicit arithmetic** (branch `resample-explicit`, a pull request for the owner to judge on
+  output and speed, not merged): `shaders/ingest/resample.wgsl` reads its four texels with `textureLoad` and writes
+  the blend out in place of a hardware bilinear sampler, whose fixed-point weights differed from one GPU to the next
+  (the phone's finding: mean ΔE2000 0.02 between its Mac-made vectors and this NVIDIA, the full-size pictures
+  agreeing). `INGEST_GENERATION` 9: every cached proxy is made again once; a photo's export reads the demosaic and is untouched
+  (a photo placed small in a video frame, and the frame-wide maps of a tiled export, go through the pass too).
+  `RgbaF32::resampled` is the pass on the CPU, held to the GPU by `the_resample_is_its_cpu_twin`; `tonality-dev
+  proxy-drift` measures two GPUs against each other (DESIGN.md, "Explicit bilinear in the proxy's resample"; PEER.md
+  S-71). The phone's `Picture.resampled` and its `kernels.json` follow (the sampler binding is gone).
 - **The browser's own decode reads a DNG's tags as the server does** (branch `fix/stale-home-smokes`, not merged): the
   camera profile a DNG carries (forward matrices, hue/saturation maps, look table) and the gain a mosaic of the phone
   states. The TIFF walk and both readers moved from `tonality_raw::linear_dng` into `tonality_color::dng`, which the

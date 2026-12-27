@@ -439,6 +439,28 @@ the browser selects it; the masks the models make are made once per photo, from 
 render"). The release check's `camera-tone-map` smoke (`web/scripts/camera-tone-map-smoke.mjs`) checks it on an iPhone
 17 Pro's ProRAW among the fixtures.
 
+**Explicit bilinear in the proxy's resample** (`INGEST_GENERATION` 9; `shaders/ingest/resample.wgsl`, `RgbaF32::resampled`).
+The proxy is the demosaic halved by 2 × 2 boxes while both sides stay at least twice the target, then resampled
+bilinearly to the exact size. That last pass read its four texels through a hardware sampler, whose weights are fixed
+point of the vendor's choosing (Vulkan and Metal promise no more than 8 bits), so the same code gave a different proxy
+on each GPU: the phone's reference vectors, made on a Mac's AMD GPU, were a mean ΔE2000 0.02 from this server's
+NVIDIA while the full-size pictures agreed to 0.00003 (the phone's finding, 2026-12-26), and on this machine the NVIDIA and
+lavapipe (Mesa's software Vulkan) disagreed on 38 % of a proxy's values, mean ΔE2000 0.012 to 0.018, p99 0.025 to
+0.051, their full-size pictures agreeing but for RCD's 0.005 to 0.014 % (`tonality-dev proxy-drift`, 2026-12-26). The
+pass now reads the four texels with `textureLoad` and writes the blend out: output texel (x, y) is centred at source
+position ((2x + 1)·in − out) / (2·out) in each direction, found in integers; the texel at its floor and the next, each
+clamped into the picture, are blended by the fraction as `a + (b − a)·t`, single precision throughout, then stored as
+half floats as before. With it the two GPUs' proxies differ only where their full-size pictures do (0.005 to 0.015 %
+of values, mean ΔE2000 0.00001), and `RgbaF32::resampled` on the CPU gives the GPU's values (`the_resample_is_its_cpu_twin`:
+to the bit on lavapipe; on the NVIDIA one value in some sixty thousand lands one half step away, where a fused
+multiply-add's last bit crosses a half's edge). What the owner sees move: every proxy is made again once, by a mean
+ΔE2000 0.012 to 0.018 on the NVIDIA (p99 0.05, the largest 0.3 at a hard edge); a photo's export and the loupe read
+the demosaic, not the proxy, and are untouched. Two things besides the proxy go through this pass and move by the
+same hair: a photo placed in a video frame smaller than itself (`timeline.rs`), and the frame-wide maps of a picture
+too large for one texture, exported in tiles (`regions.rs`, `downsample_to`). It costs nothing measurable on the NVIDIA (the pass
+is about a millisecond either way) and up to 3 ms more on lavapipe for a 2,560-pixel proxy (its build 1 to 5 %
+slower). The phone writes the same expression in `Picture.resampled`, dropping its 1/256 weights (PEER S-71).
+
 **One decode per photo.** Opening a photo fans out into four requests that all want the same decode: `/open`'s
 background pre-build, the `meta` route's re-ingest pre-build, and the client's own proxy and focus fetches for the
 first paint. They wait on each other by asset key, not by key and size, because one decode writes every size it

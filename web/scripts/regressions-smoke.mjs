@@ -163,6 +163,25 @@ try {
 		await page.context().close();
 		await fetch(`${base}/api/video/timelines/${made.id}`, { method: 'DELETE' });
 	}
+
+	// ---------- a photo's proxy kept a day by its address (found with INGEST_GENERATION 9, 2026-12-26): a generation
+	// moved showed only once that day was out. It is kept and asked again, and the same answer costs a 304.
+	{
+		const key = await keyOf(photo);
+		const at = `${base}/api/assets/${key}/proxy?long_edge=768`;
+		const first = await fetch(at);
+		const tag = first.headers.get('etag');
+		const kept = first.headers.get('cache-control') ?? '';
+		await first.arrayBuffer();
+		const again = await fetch(at, { headers: { 'if-none-match': tag ?? '' } });
+		const body = (await again.arrayBuffer()).byteLength;
+		const other = await fetch(at, { headers: { 'if-none-match': '"another-generation"' } });
+		await other.arrayBuffer();
+		check(
+			first.ok && !!tag && /\bno-cache\b/.test(kept) && !/max-age=86400/.test(kept) && again.status === 304 && body === 0 && other.status === 200,
+			`a proxy names what made it and is asked again: ${tag}, "${kept}", the same answered ${again.status} with ${body} bytes, another ${other.status}`
+		);
+	}
 } finally {
 	await browser.close();
 }

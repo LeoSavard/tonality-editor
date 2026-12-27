@@ -439,7 +439,7 @@ pub fn render(
 }
 
 /// What a graded preview is made of: the edit without what the page applies itself as it plays (its in and out, its
-/// level and mute), so that changing those makes no new one.
+/// level and mute), so that changing those makes no new one; an identity grade as none (`ClipEdit::settled`).
 fn graded_edit(edit: &ClipEdit) -> ClipEdit {
     ClipEdit {
         in_s: 0.0,
@@ -450,6 +450,7 @@ fn graded_edit(edit: &ClipEdit) -> ClipEdit {
         still: None,
         ..edit.clone()
     }
+    .settled()
 }
 
 /// The name of a graded preview of `key` through `edit` (`graded_edit`): it changes with the grade, the turn and the
@@ -1042,6 +1043,8 @@ pub async fn still_handler(
         return StatusCode::BAD_REQUEST.into_response();
     }
     let mut req = req;
+    // An identity grade develops nothing: the footage as it came (PEER S-73).
+    req.clip.edit = req.clip.edit.settled();
     if let Err(e) = as_developed(&w, &mut req.clip.path, &mut req.clip.clip) {
         return failed(e);
     }
@@ -1067,6 +1070,8 @@ pub async fn render_handler(
         return no_gpu();
     };
     let mut req = req;
+    // An identity grade develops nothing: the footage as it came (PEER S-73).
+    req.clip.edit = req.clip.edit.settled();
     if let Err(e) = as_developed(&w, &mut req.clip.path, &mut req.clip.clip) {
         return failed(e);
     }

@@ -65,8 +65,13 @@ COPY --from=node:24-trixie-slim /usr/local/lib/node_modules /usr/local/lib/node_
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm
 WORKDIR /src
 COPY . .
+# Each checkout builds into a Cargo target of its own (`TARGET_CACHE`: the installer names its checkout's, dev/release-check
+# each worktree's). Cargo tells a crate is fresh by its files' times and BuildKit's layers by their contents, so a target
+# shared with another checkout could hold a crate built from that checkout's newer files and keep it: on 2026-12-26 the
+# release check's build of a branch left its shader in the live install's build, which then failed to start.
+ARG TARGET_CACHE=default
 ARG FEATURES=
-RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,target=/src/target \
+RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,id=tonality-target-${TARGET_CACHE},target=/src/target \
     cargo build --release -p tonality ${FEATURES:+--features "$FEATURES"} -p tonality-shaders \
  && cargo build --release -p tonality-color-wasm --target wasm32-unknown-unknown \
  && cp target/release/tonality /usr/local/bin/tonality \
@@ -91,8 +96,9 @@ RUN --mount=type=cache,target=/root/.npm cd web && npm ci --no-audit --no-fund &
 # generated code gives them. (Compiled the other way round, a conversion that numbered its constants
 # differently from the committed code shipped weights that failed to load.)
 FROM build AS build-ml
+ARG TARGET_CACHE=default
 COPY --from=ml-onnx / /models/src/
-RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,target=/src/target \
+RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,id=tonality-target-${TARGET_CACHE},target=/src/target \
     cargo build --release -p tonality-ml --features import --bin tonality-ml-import \
  && ./target/release/tonality-ml-import /models \
  && cargo build --release -p tonality-ml --features import --bin tonality-ml \

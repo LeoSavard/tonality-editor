@@ -16,6 +16,9 @@
 //!                                        clipped by raising its mosaic `ev` stops, compared with itself
 //! `tonality-dev lens <file>…`             the lens correction and identity each file yields
 //! `tonality-dev profile <dng|dcp>…`       the camera profile each file carries (`tonality_color::dcp`)
+//! `tonality-dev proxy-drift dump <raw | synthetic:WxH> <dir> [edge…]`  this GPU's full demosaic and proxies as
+//!                                        RGBA16F dumps, with the proxy build, downsample chain and resample pass timed
+//! `tonality-dev proxy-drift compare <dirA> <dirB>`  two GPUs' dumps compared: values differing, ΔE2000
 //! With the `film` module (docs/MODULES.md):
 //! `tonality-dev stock check <file.json>`  a stock file checked as an import checks it, its fitted curve, and its
 //!                                        speed point against the sheet's ISO (docs/STOCKS.md)
@@ -57,6 +60,7 @@
 //!                                        direction, stitched onto the whole sphere
 //! `tonality-dev stack <out.dng> <raw>… [--depth <out.png>] [--png <out.png>] [--force]`  a focus stack into one DNG
 
+mod drift;
 #[cfg(feature = "merge")]
 mod merge;
 mod parity;
@@ -285,6 +289,17 @@ fn main() -> Result<()> {
             }
             Ok(())
         }
+        ["proxy-drift", "dump", source, dir, edges @ ..] => {
+            let edges = edges
+                .iter()
+                .map(|e| {
+                    e.parse::<u32>()
+                        .map_err(|_| anyhow::anyhow!("not a long edge: {e}"))
+                })
+                .collect::<Result<Vec<_>>>()?;
+            drift::dump(source, dir.as_ref(), &edges)
+        }
+        ["proxy-drift", "compare", a, b] => drift::compare(a.as_ref(), b.as_ref()),
         ["parity", "fixtures", dir] => parity::fixtures(dir.as_ref()),
         ["parity", "native", dir, out] => parity::native(dir.as_ref(), out.as_ref()),
         ["parity", "compare", dir, out] => parity::compare(dir.as_ref(), out.as_ref()),

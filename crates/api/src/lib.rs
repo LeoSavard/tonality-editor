@@ -624,6 +624,7 @@ pub(crate) async fn relay(resp: reqwest::Result<reqwest::Response>) -> Response 
     let mut out = Response::builder().status(resp.status().as_u16());
     for name in [
         "content-type",
+        "etag",
         "x-width",
         "x-height",
         "x-process-version",
@@ -673,19 +674,57 @@ fn tone_map_query(camera_tone_map: Option<bool>) -> &'static str {
 /// is retried once after re-ingesting. `meta` re-ingests up front instead; both are cheap once the worker has
 /// hashed the file, and cost one hash after a restart.
 ///
-/// Both are keyed by content hash, so a success is cached for a day. A failure is not: the browser would
-/// go on showing a broken photo long after the worker recovered.
+/// Both are keyed by content hash. What the worker gives a validator for (a proxy, a focus mask, a camera's JPEG: an
+/// `ETag` naming the generation of the code that made it) is kept by the client and asked again each time
+/// (`no-cache`): the worker answers 304 at once while it is the same, so a generation moved shows at the next look.
+/// Anything else is cached for a day. A failure is not cached: the browser would go on showing a broken photo long
+/// after the worker recovered.
+#[cfg(feature = "masks")]
 pub(crate) async fn pixels(app: &Arc<App>, key: &str, worker_path: String) -> Response {
+    pixels_asked(app, key, worker_path, &HeaderMap::new()).await
+}
+
+/// `pixels` with the client's request headers: its `If-None-Match` goes to the worker.
+pub(crate) async fn pixels_asked(
+    app: &Arc<App>,
+    key: &str,
+    worker_path: String,
+    asked: &HeaderMap,
+) -> Response {
     let Some(rec) = asset_for(app, key).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    pixels_for(app, &rec, worker_path).await
+    pixels_for_asked(app, &rec, worker_path, asked).await
 }
 
 /// `pixels` for a photo already found: its record says where the worker can read it again.
+#[cfg(feature = "masks")]
 pub(crate) async fn pixels_for(app: &App, rec: &AssetRecord, worker_path: String) -> Response {
-    let fetch = || async { relay(app.http.get(app.worker(&worker_path)).send().await).await };
+    pixels_for_asked(app, rec, worker_path, &HeaderMap::new()).await
+}
+
+async fn pixels_for_asked(
+    app: &App,
+    rec: &AssetRecord,
+    worker_path: String,
+    asked: &HeaderMap,
+) -> Response {
+    let fetch = || async {
+        let mut req = app.http.get(app.worker(&worker_path));
+        if let Some(v) = asked.get(header::IF_NONE_MATCH) {
+            req = req.header(header::IF_NONE_MATCH, v.as_bytes());
+        }
+        relay(req.send().await).await
+    };
     let mut resp = fetch().await;
+    // The client's copy is still the picture: nothing to send, nothing to re-ingest.
+    if resp.status() == StatusCode::NOT_MODIFIED {
+        resp.headers_mut().insert(
+            header::CACHE_CONTROL,
+            header::HeaderValue::from_static("private, no-cache"),
+        );
+        return resp;
+    }
     if !resp.status().is_success() {
         let ingested = app.ingest(&rec.path).await;
         if ingested.is_ok_and(|r| r.status().is_success()) {
@@ -697,9 +736,14 @@ pub(crate) async fn pixels_for(app: &App, rec: &AssetRecord, worker_path: String
         }
     }
     if resp.status().is_success() {
+        let kept = if resp.headers().contains_key(header::ETAG) {
+            "private, no-cache"
+        } else {
+            "private, max-age=86400"
+        };
         resp.headers_mut().insert(
             header::CACHE_CONTROL,
-            header::HeaderValue::from_static("private, max-age=86400"),
+            header::HeaderValue::from_static(kept),
         );
     }
     resp
@@ -709,13 +753,15 @@ async fn proxy(
     State(app): State<Arc<App>>,
     Path(key): Path<String>,
     Query(q): Query<ProxyQuery>,
+    asked: HeaderMap,
 ) -> Response {
     let edge = q.long_edge.unwrap_or(2560);
     let plain = tone_map_query(q.camera_tone_map);
-    pixels(
+    pixels_asked(
         &app,
         &key,
         format!("/v1/assets/{key}/proxy?long_edge={edge}{plain}"),
+        &asked,
     )
     .await
 }
@@ -837,13 +883,15 @@ async fn focus(
     State(app): State<Arc<App>>,
     Path(key): Path<String>,
     Query(q): Query<FocusQuery>,
+    asked: HeaderMap,
 ) -> Response {
     let edge = q.edge.unwrap_or(2560);
     let plain = tone_map_query(q.camera_tone_map);
-    pixels(
+    pixels_asked(
         &app,
         &key,
         format!("/v1/assets/{key}/focus?edge={edge}{plain}"),
+        &asked,
     )
     .await
 }
@@ -994,8 +1042,12 @@ async fn parity_upload(State(app): State<Arc<App>>, Json(up): Json<ParityUpload>
 }
 
 /// `GET /api/assets/{key}/camera` — the JPEG the camera embedded in the RAW, upright: its own rendering.
-async fn camera(State(app): State<Arc<App>>, Path(key): Path<String>) -> Response {
-    pixels(&app, &key, format!("/v1/assets/{key}/camera")).await
+async fn camera(
+    State(app): State<Arc<App>>,
+    Path(key): Path<String>,
+    asked: HeaderMap,
+) -> Response {
+    pixels_asked(&app, &key, format!("/v1/assets/{key}/camera"), &asked).await
 }
 
 #[derive(Serialize)]
