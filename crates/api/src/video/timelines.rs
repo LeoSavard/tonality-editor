@@ -1304,6 +1304,42 @@ mod tests {
         assert!(tonality_video::edit::is_identity_grade(&g));
     }
 
+    /// The phone writes the old grade onto its pieces before it saves the clip's new one (P-85, 4): the server's
+    /// write-through then finds each piece with a grade of its own, the old one in the phone's form or an identity
+    /// one as `{}`, and writes nothing, no version either (PEER S-73).
+    #[tokio::test]
+    async fn a_piece_the_phone_kept_is_left_as_it_is() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (app, clip) = graded_app(tmp.path());
+        let k = clip.key.clone();
+        let mut old = tonality_color::EditParams::default();
+        old.exposure.ev = 0.6;
+        let mut phone = serde_json::to_value(&old).unwrap();
+        phone["vibrance"] = json!(0.0);
+        phone["masks"] = json!([]);
+        let mut t = Timeline::create("Kept by the phone", 1);
+        t.items = serde_json::from_value(
+            json!([{ "id": "a", "key": k, "in_s": 0.0, "out_s": 1.0, "grade": phone }]),
+        )
+        .unwrap();
+        t.other.insert(
+            "overlays".into(),
+            json!([{ "id": "o", "key": k, "out_s": 1, "lane": 0, "grade": phone },
+                   { "id": "i", "key": k, "out_s": 1, "lane": 1, "grade": {} }]),
+        );
+        keep(&app, &t).await.unwrap();
+        let head = versions_of(&app, &t).await.head;
+        assert_eq!(keep_looks(&app, &k, Some(&old)).await.unwrap(), 0);
+        assert_eq!(keep_looks(&app, &k, None).await.unwrap(), 0);
+        let now = &kept(&app).await[&t.id];
+        assert_eq!(now, &t, "as the phone wrote it");
+        assert_eq!(
+            versions_of(&app, now).await.head,
+            head,
+            "no version of its own"
+        );
+    }
+
     #[test]
     fn a_films_name_is_the_timelines() {
         let mut t = Timeline::create("A walk / by the river.", 1);

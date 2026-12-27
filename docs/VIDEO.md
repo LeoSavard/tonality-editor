@@ -202,7 +202,10 @@ P-85; this side's answer is PEER.md S-73.
   timelines that plays it with no grade of its own is given the grade it played with, an identity grade where that was
   none, so no timeline's look changes under the person. The server does this wherever a library grade is saved
   (`PUT /api/video/clips/{key}/edit`, the browser's and a device's: `timelines::keep_looks`), each timeline changed
-  kept as a version of its own and heard on the event stream. Why the server: a client that forgets (an older phone,
+  kept as a version of its own and heard on the event stream. A timeline's saves read a piece's `grade` for the
+  edit it is, not for how it is written (`versions::same_grade`: the same `EditParams`, or both identity, `{}`
+  too): a save crossing the server's write of the same grade in another form (the phone's whole `EditParams`, its
+  defaults written out) makes no version of its own and clashes with nothing. Why the server: a client that forgets (an older phone,
   a page left open since before) can't change a timeline; the server holds every timeline of the person's and
   writes them under the lock their saves take, where a client would load and save each with its own version and
   race the others; and a client that does it first, as the phone's P-85 says it will, finds nothing left to do. The
