@@ -96,6 +96,7 @@ no WebGPU: POST …/preview → worker develops the proxy with the same shaders 
            zoomed in, POST …/preview {region} → the part on screen, at the size it is shown;
            the eyedroppers and Measure, POST …/sample → read from the proxy WebGPU would have;
            a heal's source, POST …/spot-source → chosen there as the browser chooses it;
+           Upright, POST …/upright → that proxy developed, its lines found and solved by the browser's own code;
            a proxy of a new size (zoom, crop) → made from the photo's full-resolution session, not the file
 ```
 
@@ -304,7 +305,8 @@ The global Saturation slider (PR #4: one commit for the core, one for the UI) is
 - **The tools that read the photo, with WebGPU and without**, `web/scripts/fallback-tools-smoke.mjs <url> <photo path>
   [tool]`: each tool used at the same place in Chromium with WebGPU and then without, from the original each time,
   and what each saved compared — the white balance eyedropper, Measure, a film negative and its base, a brush stroke,
-  two heals and their sources, tap to focus.
+  two heals and their sources, Upright (Vertical, on the `--upright` photo: the geometry within a rounding step, the
+  view rendered again), tap to focus.
 
 ### The diagnostic log
 

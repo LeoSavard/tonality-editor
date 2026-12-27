@@ -763,19 +763,31 @@ export function createEditor(editKey: string, url: () => URL) {
 
 	/**
 	 * Upright: the picture as developed, its lines found and the geometry solved so they stand true
-	 * (`tonality_color::upright`). The lens's focal length, in picture diagonals, sets Aspect when the photo
+	 * (`tonality_color::upright::stand_up`). The lens's focal length, in picture diagonals, sets Aspect when the photo
 	 * gives it with a crop factor. False when the photo hasn't the lines for the mode.
 	 */
 	async function upright(mode: 'level' | 'vertical' | 'full'): Promise<boolean> {
 		const size = pictureSize();
-		if (!edit || !size || !develop) return false;
-		const { lum, size: lumSize } = await develop.luminance(800);
+		if (!edit || !size || !(fallback || develop)) return false;
 		const info = meta?.info;
 		const crop = info?.lensIdentity?.cropFactor;
 		const focal = info && info.focalLengthMm > 0 && crop ? (info.focalLengthMm * crop) / 43.27 : null;
-		const was: Geometry = $state.snapshot(edit.geometry) ?? NO_GEOMETRY;
-		const next = packer.upright(was, size, lum, lumSize, mode, focal);
-		if (!next) return false;
+		let next: Geometry | null;
+		if (fallback) {
+			// Without WebGPU the server develops the proxy WebGPU would have here, takes its luminance as
+			// `DevelopPass.luminance` does and solves with the same code (`POST …/upright`).
+			const r = await api(`/api/assets/${key}/upright`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ edit: $state.snapshot(edit), colorSpace: display, longEdge: editingEdge(), mode, focal, ...proofAsked() })
+			});
+			next = ((await r.json()) as { geometry: Geometry | null }).geometry;
+		} else {
+			const { lum, size: lumSize } = await develop.luminance(800);
+			const was: Geometry = $state.snapshot(edit.geometry) ?? NO_GEOMETRY;
+			next = packer.upright(was, size, lum, lumSize, mode, focal);
+		}
+		if (!next || !edit) return false;
 		edit.geometry = next;
 		changed();
 		committed();

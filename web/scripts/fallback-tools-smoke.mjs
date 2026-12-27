@@ -3,17 +3,22 @@
 // The editor's tools that read the photo, with WebGPU and without, giving the same answers: each is used at the same
 // place of the photo in Chromium with WebGPU, then in a browser without it (Firefox where Playwright has it, else
 // Chromium with WebGPU off), from the original each time, and what each saved is compared. Without WebGPU the server
-// reads the photo for the editor (`POST …/sample`, `…/spot-source`), from the proxy WebGPU would have on this screen.
+// reads the photo for the editor (`POST …/sample`, `…/spot-source`, `…/upright`), from the proxy WebGPU would have on
+// this screen.
 //
-//   node scripts/fallback-tools-smoke.mjs <base-url> <photo path on the server> [tool]
+//   node scripts/fallback-tools-smoke.mjs <base-url> <photo path on the server> [tool] [--upright <photo path>]
 //
-// With a tool's name (or the start of it), only that one.
+// With a tool's name (or the start of it), only that one. Upright runs on the `--upright` photo when one is given (it
+// needs a photo with straight lines), else on the first.
 // Run from web/ inside the dev container with --network host, against `./dev/serve` with the GPU. The photo's edit is
 // reset to the original between runs.
 import { chromium, firefox } from 'playwright';
 
-const [base, photo, only] = process.argv.slice(2);
-if (!base || !photo) throw new Error('usage: fallback-tools-smoke.mjs <base-url> <photo path>');
+const args = process.argv.slice(2);
+const uprightAt = args.indexOf('--upright');
+const uprightPhoto = uprightAt >= 0 ? args.splice(uprightAt, 2)[1] : null;
+const [base, photo, only] = args;
+if (!base || !photo) throw new Error('usage: fallback-tools-smoke.mjs <base-url> <photo path> [tool] [--upright <photo path>]');
 
 const GPU = ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-vulkan=native', '--use-angle=vulkan', '--disable-vulkan-surface', '--ignore-gpu-blocklist'];
 const withGpu = await chromium.launch({ headless: true, args: ['--no-sandbox', ...GPU] });
@@ -39,12 +44,12 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 let key = '';
 const edit = async (page) => (await (await page.request.get(`${base}/api/assets/${key}/edit`)).json()).edit;
 
-/** The editor on the original, in `browser`, its picture shown; `gpu` says which editor it must be. */
-async function open(browser, gpu) {
+/** The editor on the original of `which`, in `browser`, its picture shown; `gpu` says which editor it must be. */
+async function open(browser, gpu, which = photo) {
 	const page = await browser.newPage({ viewport: { width: 1400, height: 1000 }, deviceScaleFactor: 1 });
 	const errors = [];
 	page.on('pageerror', (e) => errors.push(e.message));
-	await page.goto(`${base}/open?path=${encodeURIComponent(photo)}`, { waitUntil: 'load' });
+	await page.goto(`${base}/open?path=${encodeURIComponent(which)}`, { waitUntil: 'load' });
 	key = page.url().split('/edit/')[1].split('?')[0];
 	await page.request.post(`${base}/api/assets/${key}/history/checkout`, { data: { node: 'original' } });
 	// With WebGPU the editor shows a small proxy first and then its own: the tools read that one, so it is waited for.
@@ -147,6 +152,21 @@ const tools = {
 		const spots = (await saved(page)).spots;
 		return spots?.map((s) => ({ at: s.at, from: s.from, radius: s.radius }));
 	},
+	async 'Upright'(page) {
+		await section(page, /^Crop and straighten$/);
+		const group = page.getByRole('group', { name: 'Upright' }).last();
+		await group.scrollIntoViewIfNeeded();
+		// Without WebGPU the view is the server's: after Upright, a render of the edit with its new geometry.
+		const rendered = page.waitForRequest((r) => r.url().endsWith('/preview') && !!JSON.parse(r.postData() ?? '{}').edit?.geometry?.vertical, { timeout: 60000 }).catch(() => null);
+		const asked = page.waitForResponse((r) => r.url().endsWith('/upright'), { timeout: 60000 }).catch(() => null);
+		await group.getByRole('button', { name: 'Vertical', exact: true }).click();
+		const gpu = !(await page.getByText('No WebGPU here').count());
+		if (!gpu) check((await asked)?.ok() === true, 'Upright without WebGPU asks the server (POST …/upright)');
+		await page.waitForTimeout(1500);
+		const g = (await saved(page)).geometry;
+		if (!gpu) check(!!(await rendered), `and the view is rendered again with the geometry it set (${JSON.stringify(g && { angle: g.angle, vertical: g.vertical })})`);
+		return g ? { angle: g.angle, vertical: g.vertical, horizontal: g.horizontal, aspect: g.aspect, crop: g.crop } : null;
+	},
 	async 'tap to focus'(page) {
 		await section(page, /^Depth$/);
 		const ask = page.getByRole('button', { name: 'ML-assisted depth' });
@@ -180,7 +200,22 @@ const sameSpots = (a, b) =>
 		return placed && step && s.radius === t.radius;
 	});
 
+/**
+ * Upright agrees within what two GPUs' develops of one proxy leave between them (mean ΔE2000 ≤ 0.5 by the parity
+ * rule): the same lines found, so the solve's sliders within a step of their rounding (0.01°, 0.1) and the crop it
+ * fits within 0.002 of the picture.
+ */
+const sameUpright = (a, b) =>
+	!!a &&
+	!!b &&
+	Math.abs(a.angle - b.angle) <= 0.05 &&
+	Math.abs(a.vertical - b.vertical) <= 0.3 &&
+	Math.abs(a.horizontal - b.horizontal) <= 0.3 &&
+	Math.abs(a.aspect - b.aspect) <= 1 &&
+	['left', 'top', 'right', 'bottom'].every((k) => Math.abs(a.crop[k] - b.crop[k]) <= 0.002);
+
 const agree = {
+	Upright: sameUpright,
 	'retouch spots': sameSpots,
 	'brush stroke': sameStroke,
 	Measure: (a, b) => a.code === b.code && Math.abs(a.linear - b.linear) <= 2e-4 && Math.abs(a.highest - b.highest) <= 2e-4 && Math.abs(parseFloat(a.white) - parseFloat(b.white)) <= 0.2 && Math.abs(parseFloat(a.black) - parseFloat(b.black)) <= 0.2
@@ -202,7 +237,7 @@ try {
 		}
 		const results = [];
 		for (const [browser, gpu] of [[withGpu, true], [fallback.browser, false]]) {
-			const { page, errors } = await open(browser, gpu);
+			const { page, errors } = await open(browser, gpu, name === 'Upright' ? (uprightPhoto ?? photo) : photo);
 			results.push(await run(page));
 			check(errors.length === 0, `${name} ${gpu ? 'with' : 'without'} WebGPU: no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`);
 			await page.close();

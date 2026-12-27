@@ -20,7 +20,7 @@ colour packer — so this section only asks for changes; the crop itself is draw
 		onturn: (by: 1 | -1) => void;
 		onreset: () => void;
 		oncommit: () => void;
-		/** Stand the photo up by its own lines; resolves false when it hasn't the lines for it. Absent without WebGPU. */
+		/** Stand the photo up by its own lines; resolves false when it hasn't the lines for it. */
 		onupright?: (mode: 'level' | 'vertical' | 'full') => Promise<boolean>;
 		/** There is room for the proportions as a row of their own (a desktop's panel), so they aren't folded away. */
 		roomy?: boolean;

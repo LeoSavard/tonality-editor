@@ -54,6 +54,63 @@ pub enum Mode {
     Full,
 }
 
+/// The long side, in pixels, of the luminance Upright is given: `luminance`'s `edge`, the browser's too.
+pub const LUMINANCE_EDGE: usize = 800;
+
+/// The developed picture's luminance as the browser hands it to Upright (`DevelopPass.luminance`, then
+/// `ColorPacker.upright`), so the server gives `stand_up` the same numbers for the same picture: Rec. 709's weights
+/// over boxes of `k × k` pixels, `k` the least whole factor that brings the long side to at most `edge`, the edges
+/// past a whole box left out. Each pixel's weighted sum is taken in double precision and added into a single float
+/// in the browser's order (rows, then columns, as a `Float32Array` adds), the box then divided by `k²`, and the
+/// result rounded to four decimals as the browser rounds it for its JSON (`Math.round`: halves up). `pixel(x, y)`
+/// is the developed picture's red, green and blue.
+pub fn luminance(
+    w: usize,
+    h: usize,
+    edge: usize,
+    pixel: impl Fn(usize, usize) -> [f32; 3],
+) -> (Vec<f32>, [usize; 2]) {
+    let k = w.max(h).div_ceil(edge.max(1)).max(1);
+    let (lw, lh) = (w / k, h / k);
+    let mut lum = vec![0f32; lw * lh];
+    for y in 0..lh * k {
+        for x in 0..lw * k {
+            let [r, g, b] = pixel(x, y).map(f64::from);
+            let i = (y / k) * lw + x / k;
+            lum[i] = (lum[i] as f64 + (0.2126 * r + 0.7152 * g + 0.0722 * b)) as f32;
+        }
+    }
+    let boxed = (k * k) as f64;
+    for v in &mut lum {
+        let mean = (*v as f64 / boxed) as f32 as f64 * 1e4;
+        // `Math.round`: the nearest whole number, a half rounded up (`x − ⌊x⌋` is exact).
+        let whole = if mean - mean.floor() >= 0.5 {
+            mean.floor() + 1.0
+        } else {
+            mean.floor()
+        };
+        *v = (whole / 1e4) as f32;
+    }
+    (lum, [lw, lh])
+}
+
+/// `g` stood up by the lines of a picture of `size` pixels (its proportions are what count) whose luminance is
+/// `lum`, `lum_size` pixels (any scale): `segments` found, then `solve`d. What the browser's wasm runs
+/// (`sc_upright`) and what the worker runs for an editor without WebGPU (`POST /v1/upright`), so one picture gets
+/// one answer. `None` when it hasn't the lines `mode` needs.
+pub fn stand_up(
+    g: &Geometry,
+    size: [u32; 2],
+    lum: &[f32],
+    lum_size: [usize; 2],
+    mode: Mode,
+    focal: Option<f64>,
+) -> Option<Geometry> {
+    let aspect = size[0] as f64 / size[1].max(1) as f64;
+    let segs = segments(lum, lum_size[0], lum_size[1]);
+    solve(g, aspect, &segs, mode, focal)
+}
+
 /// Line segments in a luminance image (`w × h`, linear or log, any scale), by gradient-orientation region growing.
 pub fn segments(lum: &[f32], w: usize, h: usize) -> Vec<Segment> {
     // Work at most 800 across: segments are long, and noise at full size only fragments them.
@@ -593,6 +650,38 @@ mod tests {
         assert!(kept.len() - from_facade < 6, "few strays agree by chance");
         let solved = solve(&Geometry::default(), a, &mixed, Mode::Vertical, None).unwrap();
         assert!((solved.vertical - truth.vertical).abs() < 2.0, "{solved:?}");
+    }
+
+    /// `luminance` is what the browser hands Upright: boxes of the least whole factor that brings the long side to
+    /// `edge`, the right and bottom edges past the last whole box left out, Rec. 709's weights, and four decimals
+    /// with halves rounded up, as `Math.round` rounds them.
+    #[test]
+    fn luminance_is_the_browsers() {
+        // 1,700 × 900 at 800: boxes of 3, 566 × 300 of them, the last two columns left out.
+        let (lum, size) = luminance(1700, 900, 800, |x, y| {
+            if x >= 1698 {
+                [100.0; 3]
+            } else {
+                [(x % 3) as f32 * 0.1, 0.2, (y % 3) as f32 * 0.05]
+            }
+        });
+        assert_eq!(size, [566, 300]);
+        assert_eq!(lum.len(), 566 * 300);
+        // Each box: red 0, 0.1 and 0.2 across, green 0.2, blue 0, 0.05 and 0.1 down; 0.16791 to four decimals.
+        let want = 0.2126 * 0.1 + 0.7152 * 0.2 + 0.0722 * 0.05;
+        assert!((want - 0.16791f64).abs() < 1e-9);
+        assert!(
+            lum.iter().all(|v| (v - 0.1679).abs() < 1e-7),
+            "{:?}",
+            &lum[560..566]
+        );
+        // 1/32 is 312.5 ten-thousandths, exactly: a half, rounded up whichever its sign.
+        let (halves, size) = luminance(2, 1, 800, |x, _| [[1.0, -1.0][x] / 32.0; 3]);
+        assert_eq!(size, [2, 1]);
+        assert!(
+            (halves[0] - 0.0313).abs() < 1e-9 && (halves[1] + 0.0312).abs() < 1e-9,
+            "{halves:?}"
+        );
     }
 
     /// A photo with no lines to speak of gives no answer rather than a wrong one.

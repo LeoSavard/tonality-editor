@@ -1384,6 +1384,7 @@ whose originals it moves).
 | DELETE | `/api/assets/{key}/history/{node}/after` | Delete every version after a node and make it current; on `original`, the reset |
 | POST | `/api/assets/{key}/loupe` | A 1:1 tile, developed on the server |
 | POST | `/api/assets/{key}/spot-source` | Where a new heal or clone takes its patch from, for an editor without WebGPU: `{ edit, longEdge, at: [x, y], radius }` → `{ from: [x, y] }`, chosen as the browser chooses it (`retouch::choose_source`) in the proxy at `longEdge` with the edit's spots applied |
+| POST | `/api/assets/{key}/upright` | Upright for an editor without WebGPU: `{ edit, colorSpace, longEdge, mode, focal, proof? }` → `{ geometry }`, null when the photo hasn't the lines `mode` (`level`, `vertical`, `full`) needs; the proxy at `longEdge` developed with the edit, its luminance taken as the browser takes it and solved by the same code (§15, "Upright") |
 | POST | `/api/assets/{key}/sample` | What lies under a point, for an editor without WebGPU (`tonality_worker::sample`): `{ edit, colorSpace, longEdge, at: [x, y], radius, from }` over the proxy at `longEdge` (the one WebGPU would have on this screen), `proof?` as for the preview. `from: source` — the proxy as decoded, `at` before lens correction, the square `radius` pixels out with its clipped pixels left out (the eyedroppers) — and `developed` — the edit developed, `at` in the picture before the geometry (Measure's probe) — answer `{ rgb: [r, g, b] \| null, max, count }`, `developed` with `clipping: { atWhite, atBlack, counted }` over the output; `blocks` answers `{ blocks: [[r, g, b], …] }`, the proxy box-averaged to at most `radius` a side (a negative's start) |
 | POST | `/api/assets/{key}/preview` | The whole photo developed on the server, JPEG, with its histogram in `x-histogram` — for browsers without WebGPU: `{ edit, colorSpace, longEdge, overlays, region?, mask?, proof? }`, `proof` the soft proof's options (`{ id, intent, bpc, paper, warn }`, module `proof`), applied after develop as WebGPU applies it. `overlays` is the view's flags, painted in as `view.wgsl` draws them (1 highlight clipping, 2 shadow clipping, 4 focus peaking, 8 the mask of layer `mask` shown, greying what it leaves out, 32 with 4 peaking on the subject alone, the focus mask weighed by the subject mask as `weighByMask` does); with `region` (left, top, right, bottom, fractions of the output), only that part, and no histogram: what a zoomed-in editor shows |
 | POST, GET | `/api/exports`, `/api/exports/{id}/events` | Start an export; its progress as `text/event-stream` |
@@ -1611,6 +1612,21 @@ edited and open cropped again. An absent `sc:Geometry` still means none wherever
 one exception: a photo never edited, drawn without being opened (its tile in a library, an export of it), is
 drawn with the file's crop, as the editor would open it. The routes say so to the worker (`unedited`), which has
 the file; a stored edit, or all of the picture said outright, is drawn as it stands.
+
+**Upright.** Level, Vertical and Full (Crop and straighten) stand a photo up by its own lines
+(`tonality_color::upright`). Line segments are found by growing regions of pixels whose gradients point the same
+way, as the line-segment detector does (Grompone von Gioi, Jakubowicz, Morel and Randall, PAMI 2010, from the paper);
+each family's vanishing point is found by RANSAC (Fischler and Bolles, 1981); and the geometry's own sliders are
+solved through its map by Nelder–Mead, so the answer is sliders the person can carry on moving. The lines are found in
+the developed picture before the geometry, box-averaged to at most 800 pixels a side. With WebGPU the page reads its
+own develop and the colour wasm solves. Without it the server does the same (`POST /api/assets/{key}/upright`): it
+develops the proxy WebGPU would have on this screen with the edit, takes the luminance in the browser's arithmetic
+(`upright::luminance`: single-float sums in the page's order, rounded to four decimals as its JSON is) and runs the
+same function (`upright::stand_up`), the picture's size the proxy's and the lens's focal length the page's. For one
+developed picture the two answers are the same to the last digit (worker test `upright_without_webgpu_is_the_browsers`).
+What can still differ is the develop, two GPU stacks rendering one proxy (the parity rule allows a mean ΔE2000 of 0.5):
+on a NEF and a ProRAW the three modes came out the same to the last digit in Chromium's WebGPU and on the
+server, and `fallback-tools-smoke.mjs` allows 0.05°, 0.3 on Vertical and Horizontal, 1 on Aspect and 0.002 on the crop.
 
 **Defringe.** Lateral CA is the lens profile's job; what it leaves is longitudinal CA — the lens focusing blue-violet and green at a different distance from the rest, so a high-contrast edge in front of or behind the focal plane carries a purple or green rim. No profile models it, because it depends on the focus distance and the edge's own defocus. Defringe (`EditParams.defringe`, Lens → Defringe) takes the colour out of such rims and only such rims:
 

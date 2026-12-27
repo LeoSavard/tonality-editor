@@ -1582,6 +1582,131 @@ async fn spot_source_handler(
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct UprightRequest {
+    pub key: String,
+    pub path: PathBuf,
+    /// The edit as it is: developed as the browser develops it, its geometry the one stood up.
+    pub edit: tonality_color::EditParams,
+    #[serde(default)]
+    pub color_space: tonality_color::DisplaySpace,
+    /// The long edge of the proxy developed: the one the editor with WebGPU would have on this screen.
+    pub long_edge: u32,
+    pub mode: tonality_color::upright::Mode,
+    /// The lens's focal length in picture diagonals, when the photo says it: for Aspect.
+    #[serde(default)]
+    pub focal: Option<f64>,
+    /// A soft proof, as the browser's develop applies it after the look (its picture is what the lines are found in).
+    #[serde(default)]
+    pub proof: Option<ProofTable>,
+}
+
+/// `POST /v1/upright`: Upright for an editor without WebGPU, as the editor with WebGPU runs it — the proxy it would
+/// have on this screen developed with the edit (`develop_proxy`, the browser's `develop.output`), its luminance taken
+/// as the browser takes it (`upright::luminance`) and the geometry stood up by the same code the browser's wasm runs
+/// (`upright::stand_up`), the picture's size the proxy's: `{ "geometry": … }`, null when the photo hasn't the lines
+/// the mode needs.
+async fn upright_handler(
+    State(w): State<Arc<Worker>>,
+    Json(req): Json<UprightRequest>,
+) -> Response {
+    if let Some(refused) = needs::refuse(&req.edit) {
+        return refused;
+    }
+    let Some(kit) = w.gpu.clone() else {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "This worker has no GPU; the developed picture needs one.",
+        )
+            .into_response();
+    };
+    w.paths
+        .lock()
+        .unwrap()
+        .insert(req.key.clone(), req.path.clone());
+    let edge = req.long_edge.clamp(256, 4096);
+    let (width, height, bytes) = match w.proxy(&req.key, edge, req.edit.camera_tone_map()).await {
+        Ok(p) => p,
+        Err(e) => return internal(e),
+    };
+    let rendering = match w.cached_meta(&req.key).await {
+        Ok(m) => export::Rendering::of(&m.info),
+        Err(e) => return internal(e),
+    };
+    let masks = w.mask_images(&req.key, &req.edit).await;
+    let depth = w.depth_map(&req.key, &req.edit).await;
+    let solved = tokio::task::spawn_blocking(
+        move || -> Result<Option<tonality_color::geometry::Geometry>> {
+            let img = upright_picture(
+                &kit,
+                &rendering,
+                &req,
+                (width, height, &bytes),
+                &masks,
+                depth.as_ref(),
+            )?;
+            Ok(upright_of(&req, &img))
+        },
+    )
+    .await;
+    match solved {
+        Ok(Ok(geometry)) => Json(serde_json::json!({ "geometry": geometry })).into_response(),
+        Ok(Err(e)) => internal(e),
+        Err(e) => internal(e.into()),
+    }
+}
+
+/// The picture Upright finds lines in: the proxy developed with the edit, before the geometry, as the browser's
+/// `develop.output` holds it.
+fn upright_picture(
+    kit: &export::Kit,
+    rendering: &export::Rendering,
+    req: &UprightRequest,
+    proxy: (u32, u32, &[u8]),
+    masks: &[Option<tonality_engine::RgbaF32>],
+    depth: Option<&depth::DepthMap>,
+) -> Result<tonality_engine::RgbaF32> {
+    let (developed, _) = develop_proxy(
+        kit,
+        rendering,
+        &req.edit,
+        req.color_space,
+        proxy,
+        masks,
+        depth,
+        req.proof.as_ref(),
+    )?;
+    tonality_engine::read_rgba16(&kit.gpu, &developed)
+}
+
+/// Upright over the developed picture `img`, as the browser runs it over its own (`DevelopPass.luminance`,
+/// `ColorPacker.upright`): the edit's geometry, or none, stood up; the picture's size is the proxy's, as the
+/// browser's `pictureSize` is.
+fn upright_of(
+    req: &UprightRequest,
+    img: &tonality_engine::RgbaF32,
+) -> Option<tonality_color::geometry::Geometry> {
+    use tonality_color::upright;
+    let (lum, lum_size) = upright::luminance(
+        img.width as usize,
+        img.height as usize,
+        upright::LUMINANCE_EDGE,
+        |x, y| {
+            let i = (y * img.width as usize + x) * 4;
+            [img.data[i], img.data[i + 1], img.data[i + 2]]
+        },
+    );
+    upright::stand_up(
+        &req.edit.geometry.clone().unwrap_or_default(),
+        [img.width, img.height],
+        &lum,
+        lum_size,
+        req.mode,
+        req.focal,
+    )
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct LoupeRequest {
     pub key: String,
     pub path: PathBuf,
@@ -1814,6 +1939,7 @@ pub fn router(worker: Arc<Worker>) -> Router {
         .route("/v1/preview", post(preview))
         .route("/v1/sample", post(sample_handler))
         .route("/v1/spot-source", post(spot_source_handler))
+        .route("/v1/upright", post(upright_handler))
         .route("/v1/outbox/{job}/{file}", get(outbox_file))
         .route("/v1/outbox/{job}", axum::routing::delete(outbox_delete))
         .route("/v1/ingest", post(ingest))
@@ -6051,6 +6177,192 @@ mod tests {
             "the least recently used goes"
         );
         assert_eq!(w.sessions.lock().unwrap().len(), SESSION_LIMIT);
+    }
+
+    /// Upright as the editor with WebGPU runs it over its developed picture `img`, written out step by step as the
+    /// browser takes them: `DevelopPass.luminance` (a `Float32Array` added to in its order, then divided),
+    /// `ColorPacker.upright`'s JSON (each value rounded to four decimals as `Math.round` rounds, written as a number),
+    /// that JSON read as the wasm reads its request, and `sc_upright`'s call.
+    fn upright_as_the_browser(
+        img: &tonality_engine::RgbaF32,
+        geometry: &tonality_color::geometry::Geometry,
+        mode: &str,
+        focal: Option<f64>,
+    ) -> Option<tonality_color::geometry::Geometry> {
+        let (w, h) = (img.width as usize, img.height as usize);
+        let k = ((w.max(h) as f64 / 800.0).ceil() as usize).max(1);
+        let (lw, lh) = (w / k, h / k);
+        let mut lum = vec![0f32; lw * lh];
+        for y in 0..lh * k {
+            for x in 0..lw * k {
+                let i = (y * w + x) * 4;
+                let (r, g, b) = (
+                    img.data[i] as f64,
+                    img.data[i + 1] as f64,
+                    img.data[i + 2] as f64,
+                );
+                let at = (y / k) * lw + x / k;
+                lum[at] = (lum[at] as f64 + (0.2126 * r + 0.7152 * g + 0.0722 * b)) as f32;
+            }
+        }
+        for v in &mut lum {
+            *v = (*v as f64 / (k * k) as f64) as f32;
+        }
+        let sent: Vec<f64> = lum
+            .iter()
+            .map(|&v| ((v as f64 * 1e4) + 0.5).floor() / 1e4)
+            .collect();
+        let json = serde_json::json!({
+            "geometry": geometry,
+            "size": [w, h],
+            "lum": sent,
+            "lumSize": [lw, lh],
+            "mode": mode,
+            "focal": focal,
+        })
+        .to_string();
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        struct Asked {
+            geometry: tonality_color::geometry::Geometry,
+            size: [u32; 2],
+            lum: Vec<f32>,
+            lum_size: [u32; 2],
+            mode: tonality_color::upright::Mode,
+            focal: Option<f64>,
+        }
+        let asked: Asked = serde_json::from_str(&json).unwrap();
+        tonality_color::upright::stand_up(
+            &asked.geometry,
+            asked.size,
+            &asked.lum,
+            asked.lum_size.map(|v| v as usize),
+            asked.mode,
+            asked.focal,
+        )
+    }
+
+    /// Upright without WebGPU (`POST /v1/upright`) gives what the browser's Upright gives for the same developed
+    /// picture, to the last digit: the same proxy developed with the same edit, its luminance taken and rounded as the
+    /// browser takes it, and the same solve. The photo is a facade whose verticals lean together toward its top, as a
+    /// camera tilted up sees one; Vertical stands them up.
+    #[tokio::test]
+    async fn upright_without_webgpu_is_the_browsers() {
+        use tonality_color::geometry::Geometry;
+        let tmp = tempfile::tempdir().unwrap();
+        let _turn = GPU_TURN.lock().await;
+        let w = Worker::new(tmp.path().join("cache")).unwrap();
+        let Some(kit) = w.gpu.clone() else {
+            return eprintln!("skipping: no GPU");
+        };
+        // Windows on a wall, the facade's width shrinking toward the top of the picture, supersampled 4 × 4.
+        let (pw, ph) = (1200u32, 800u32);
+        let shade = |u: f64, v: f64| {
+            let x = 0.5 + (u - 0.5) / (0.85 + 0.15 * v);
+            let (a, b) = ((x * 9.0).rem_euclid(1.0), (v * 6.0).rem_euclid(1.0));
+            if (0.2..0.8).contains(&a) && (0.25..0.75).contains(&b) {
+                0.55
+            } else {
+                0.07
+            }
+        };
+        let rgb: Vec<f32> = (0..pw * ph)
+            .flat_map(|i| {
+                let (x, y) = ((i % pw) as f64, (i / pw) as f64);
+                let mut s = 0.0;
+                for j in 0..4 {
+                    for k in 0..4 {
+                        s += shade(
+                            (x + (k as f64 + 0.5) / 4.0) / pw as f64,
+                            (y + (j as f64 + 0.5) / 4.0) / ph as f64,
+                        );
+                    }
+                }
+                [(s / 16.0) as f32; 3]
+            })
+            .collect();
+        let color = tonality_color::camera::SourceSpace::Srgb.camera_color();
+        let path = tmp.path().join("facade.dng");
+        tonality_raw::dng_write::write(
+            &path,
+            pw,
+            ph,
+            &rgb,
+            &tonality_raw::dng_write::DngMeta {
+                make: "Test",
+                model: "Facade",
+                software: "test",
+                color: &color,
+                orientation: 1,
+                noise: None,
+                linear_response_limit: Some(1.0),
+            },
+        )
+        .unwrap();
+        let key = w.ingest(path.clone()).await.unwrap().asset_key;
+        let edit = tonality_color::EditParams::default();
+        let req = UprightRequest {
+            key: key.clone(),
+            path: path.clone(),
+            edit: edit.clone(),
+            color_space: tonality_color::DisplaySpace::Srgb,
+            long_edge: 1200,
+            mode: tonality_color::upright::Mode::Vertical,
+            focal: None,
+            proof: None,
+        };
+        // The route, as the api relays it.
+        let resp = upright_handler(
+            State(w.clone()),
+            Json(serde_json::from_value(serde_json::json!({
+                "key": key, "path": path, "edit": edit, "colorSpace": "srgb", "longEdge": 1200, "mode": "vertical",
+            }))
+            .unwrap()),
+        )
+        .await;
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(resp.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        let answered: Option<Geometry> = serde_json::from_slice::<serde_json::Value>(&body)
+            .unwrap()
+            .get("geometry")
+            .map(|g| serde_json::from_value(g.clone()).unwrap())
+            .unwrap();
+        // The browser's way over the picture the route developed: the proxy, the edit's develop.
+        let proxy = w.proxy(&key, 1200, true).await.unwrap();
+        let size = (proxy.0, proxy.1);
+        let rendering = export::Rendering::of(&w.cached_meta(&key).await.unwrap().info);
+        let img = tokio::task::spawn_blocking(move || {
+            upright_picture(
+                &kit,
+                &rendering,
+                &req,
+                (proxy.0, proxy.1, &proxy.2),
+                &[],
+                None,
+            )
+        })
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!((img.width, img.height), size, "the proxy's size");
+        let browsers = upright_as_the_browser(&img, &Geometry::default(), "vertical", None);
+        eprintln!("server {answered:?}\nbrowser {browsers:?}");
+        let g = answered.expect("a facade has the lines Vertical needs");
+        assert_eq!(
+            Some(&g),
+            browsers.as_ref(),
+            "the same answer, to the last digit"
+        );
+        assert!(
+            (5.0..95.0).contains(&g.vertical.abs()),
+            "the verticals stood up, within the slider: {g:?}"
+        );
+        assert!(
+            g.angle.abs() < 0.5,
+            "and the facade was level already: {g:?}"
+        );
     }
 
     /// A linear DNG `w × h` (before `orientation`) of what a seam, a filter's margin or a map out of place would

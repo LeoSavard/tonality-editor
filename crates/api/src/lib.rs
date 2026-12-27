@@ -1634,6 +1634,39 @@ async fn sample(
     .await
 }
 
+/// `POST /api/assets/{key}/upright` — Upright for an editor without WebGPU: the proxy WebGPU would have on this screen
+/// developed with the edit, its lines found and the geometry stood up as the browser does it
+/// (`tonality_worker::UprightRequest`, without the key and path; `proof` as for the preview). `{ geometry }`, null
+/// when the photo hasn't the lines the mode needs.
+async fn upright(
+    State(app): State<Arc<App>>,
+    Path(key): Path<String>,
+    Json(mut body): Json<serde_json::Value>,
+) -> Response {
+    let Some(rec) = asset_for(&app, &key).await else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let Some(fields) = body.as_object_mut() else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    fields.insert("key".into(), key.into());
+    fields.insert("path".into(), serde_json::json!(rec.path));
+    let display = fields
+        .get("colorSpace")
+        .and_then(|d| serde_json::from_value(d.clone()).ok())
+        .unwrap_or_default();
+    let proof = proof_for_worker(&app, fields.get("proof"), display).await;
+    fields.insert("proof".into(), proof);
+    relay(
+        app.http
+            .post(app.worker("/v1/upright"))
+            .json(&body)
+            .send()
+            .await,
+    )
+    .await
+}
+
 /// `POST /api/assets/{key}/spot-source` — where a new heal or clone takes its patch from, chosen on the server for an
 /// editor without WebGPU as the browser chooses it (`tonality_worker::SpotSourceRequest`, without the key and path).
 async fn spot_source(
@@ -2069,6 +2102,7 @@ pub fn router(app: Arc<App>, web: Router<()>) -> Router {
             "/api/assets/{key}/spot-source",
             axum::routing::post(spot_source),
         )
+        .route("/api/assets/{key}/upright", axum::routing::post(upright))
         .route("/api/exports", axum::routing::post(export::create))
         .route("/api/exports/{id}", get(export::status))
         .route("/api/exports/{id}/events", get(export::events))
