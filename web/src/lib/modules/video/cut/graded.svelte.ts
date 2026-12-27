@@ -18,12 +18,14 @@ export type GradedState =
 	| { state: 'failed' | 'none'; version?: string; reason?: string };
 
 /** What makes a graded preview, as the page names it: its clip's edit without what the player applies itself (its
- *  in and out, level and mute), and the grade it is played with (an item's own, or the clip's). */
+ *  in and out, level and mute), and the grade it is played with (a piece's own, a storyline clip's or a lane video's,
+ *  or the clip's). */
 export function gradedId(key: string, edit: ClipEdit, grade: EditParams | Record<string, unknown> | null): string {
 	return `${key}|${version({ ...edit, inS: 0, outS: null, volumeDb: 0, muted: false, gradeFrom: null, still: null, grade: (grade ?? null) as EditParams | null })}`;
 }
 
-/** Whether a clip's edit asks for a graded preview: it grades or steadies. */
+/** Whether a clip's edit asks for a graded preview: it grades or steadies. An identity grade asks, and the server,
+ *  which decides what is identity (`tonality_video::edit::is_identity_grade`), answers it has none. */
 export const wantsGraded = (edit: ClipEdit | undefined, grade: unknown): boolean => !!edit && (!!grade || !!edit.steady);
 
 /** Whether this browser plays the graded previews' AV1 (10-bit, in MP4). */
@@ -44,7 +46,7 @@ export class GradedPreviews {
 	/** This browser can play them at all; else nothing is asked for. */
 	readonly offered = playsAv1();
 
-	/** The graded preview of `key` through `edit` with `grade` (an item's own, `item`, else the clip's), asked for if it
+	/** The graded preview of `key` through `edit` with `grade` (a piece's own, `item`, else the clip's), asked for if it
 	 *  hasn't been. Not from a page's drawing: it changes what is known. */
 	ensure(key: string, edit: ClipEdit, grade: EditParams | Record<string, unknown> | null, item: boolean) {
 		if (!this.offered || !wantsGraded(edit, grade)) return;

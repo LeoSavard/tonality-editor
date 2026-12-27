@@ -240,6 +240,15 @@ fn version_for(exports: &[Value], edit_etag: &str) -> u64 {
         })
 }
 
+/// The extension of a file in `format`, one `create` takes.
+fn extension(format: &str) -> &'static str {
+    match format {
+        "tiff" => "tif",
+        "png" => "png",
+        _ => "jpg",
+    }
+}
+
 /// What a file name says beyond its version. The plain name is the full-size sRGB JPEG at the default
 /// quality; anything else names how it differs, so one version's files sit side by side in a
 /// folder instead of two renders claiming the same name.
@@ -288,12 +297,12 @@ pub async fn create(
     let Some(rec) = crate::asset_for(&app, &req.asset_key).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    if !matches!(req.format.as_str(), "jpeg" | "tiff") {
-        return (StatusCode::BAD_REQUEST, "format must be jpeg or tiff").into_response();
+    if !matches!(req.format.as_str(), "jpeg" | "png" | "tiff") {
+        return (StatusCode::BAD_REQUEST, "format must be jpeg, png or tiff").into_response();
     }
-    // A 16-bit TIFF has no quality, but the sheet keeps whatever the last JPEG used and sends it anyway. Left
-    // alone it would make two identical TIFFs two different renders under one file name.
-    if req.format == "tiff" {
+    // A PNG and a 16-bit TIFF have no quality, but the sheet keeps whatever the last JPEG used and sends it anyway.
+    // Left alone it would make two identical TIFFs two different renders under one file name.
+    if req.format != "jpeg" {
         req.quality = quality();
     }
     let idem = headers
@@ -353,7 +362,7 @@ pub async fn create(
             .into_response();
     }
     let version = version_for(&exports, &req.edit_etag);
-    let ext = if req.format == "tiff" { "tif" } else { "jpg" };
+    let ext = extension(&req.format);
     // A render that was recorded before keeps the name it was recorded under, whatever the naming rule was then.
     let file_name = already
         .as_ref()
@@ -620,10 +629,10 @@ pub async fn file(State(app): State<Arc<App>>, Path(id): Path<String>) -> Respon
             .await,
     )
     .await;
-    let ct = if name.ends_with(".tif") {
-        "image/tiff"
-    } else {
-        "image/jpeg"
+    let ct = match name.rsplit_once('.') {
+        Some((_, "tif")) => "image/tiff",
+        Some((_, "png")) => "image/png",
+        _ => "image/jpeg",
     };
     resp.headers_mut()
         .insert("content-type", ct.parse().unwrap());
@@ -739,7 +748,7 @@ mod tests {
             format!(
                 "DSC_1234-v1{}.{}",
                 settings_suffix(&req),
-                if req.format == "tiff" { "tif" } else { "jpg" }
+                extension(&req.format)
             )
         };
         assert_eq!(
@@ -749,6 +758,10 @@ mod tests {
         assert_eq!(
             name(r#"{"assetKey":"a","editEtag":"b","format":"tiff"}"#),
             "DSC_1234-v1.tif"
+        );
+        assert_eq!(
+            name(r#"{"assetKey":"a","editEtag":"b","format":"png","longEdge":1024,"quality":80}"#),
+            "DSC_1234-v1-1024px.png"
         );
         assert_eq!(
             name(r#"{"assetKey":"a","editEtag":"b","longEdge":2048}"#),

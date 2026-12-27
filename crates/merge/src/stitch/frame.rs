@@ -27,6 +27,9 @@ pub struct Frame {
     /// picture is as its own exposure made it, 1 the sensor's white, and its gain begins from this. 0, the
     /// reference's own, or a picture brought to it already.
     pub exposure: f64,
+    /// The stops over its picture's values the editor opens it at, by itself: what its file states of its gain
+    /// (`super::opens`).
+    pub opens: f32,
     /// Its luminance, smaller and smaller, for the alignment and the exposure fit.
     pub levels: Vec<Luminance>,
     /// The lens's distortion and what is left after it: none until `adjust` finds them.
@@ -53,6 +56,7 @@ impl Frame {
             camera,
             priority: 1.0,
             exposure: 0.0,
+            opens: super::EDITOR_EXPOSURE,
             levels,
             distortion: Distortion::none(),
             warp: None,

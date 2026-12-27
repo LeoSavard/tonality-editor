@@ -42,7 +42,7 @@ From tonalite-ios's PORT.md ("The phone's own", "To bring to the web editor and 
 |---|---|---|---|
 | Develop a take: `.mosaic` → `developed.mov`, at full or half size | Capture's `MosaicDevelop` | Built (step 4): `tonality-capture`, from tonality-nle's `nle-develop` with its history, which runs the phone's own WGSL on wgpu, the full size through the engine's demosaic; a worker job writing `developed.mp4` beside the mosaic; Develop on the Videos page and `POST /api/device/video/takes/develop` ("A take's develop") | `video` |
 | Takes: where each is, Send, Free up space once the server has checked a take | `TakesView`, Server's `FootageQueue` | Built (#38, #41): the videos folder, resumable uploads. Takes listed on the Videos page | `video` |
-| A clip's grade: a still opened in the photo editor; its edit grades every frame | `ClipEditor`, `Export/VideoGrade.swift` | The same: the still kept in a folder of the server's own, opened in the photo editor, its sidecar the grade; every frame through the same develop as an exported photo | `video` |
+| A clip's grade: its settings, made on a frame opened in the photo editor, the frame thrown away; a timeline's piece keeps its own (P-85) | `ClipEditor`, `Export/VideoGrade.swift` | The same ("A clip's grade"): the frame under the playhead opened at the grade as it stands, its edit kept back as the clip's or the piece's `grade`; every frame through the same develop as an exported photo | `video` |
 | Sound: level −40…+12 dB, mute | `ClipEdit` | The same, rendered by ffmpeg's `volume` | `video` |
 | — (a storyline item's in and out) | `Project` | A clip's own in and out, and the timeline's | `video` |
 | — (a take's rotation, as recorded) | `MosaicLayout.rotation` | Quarter turns of a clip, and the grade's straighten | `video` |
@@ -73,8 +73,8 @@ its progress is a `GET` the phone polls; its result is a file the phone download
 The edit a render takes is the server's `ClipEdit`, camelCase: `inS`, `outS` (seconds, `null` for the end), `turns`
 (quarter turns clockwise, 0…3, on top of those that stand the clip upright: 0 is the clip as a player shows it),
 `volumeDb` (−40…+12), `muted`, and `grade`, an `EditParams` as a photo's sidecar holds
-it (`null` for the footage as it came), and `steady`, the phone's `Steadying` as it keeps it (`null`: as it was
-shot). A field left out is the identity. The phone converts its `ClipEdit` and
+it (`null`, or an identity grade, for the footage as it came: "A clip's grade"), and `steady`, the phone's `Steadying`
+as it keeps it (`null`: as it was shot). A field left out is the identity. The phone converts its `ClipEdit` and
 `EditRecipe` into it, field by field, as it does for an export. A still is the server's: the phone sends its grade.
 A part of the phone's edit this server can't render yet is refused (`422`, naming the module that would), never left
 out: a `steady` on a server without `video-steady` is the one there is.
@@ -160,6 +160,69 @@ The routes need `video` and `devices` (the videos folder is the phone's). `web/s
 develops a synthetic take (`tonality-capture synth`, its mosaic renamed `.mosaic` as the phone names it) from both
 sides (dev/release-check, profile `video`).
 
+## A clip's grade
+
+The owner (2026-12-26, to the phone's session): "I think the grade should be applied to a whole clip and rather than
+save the frame that's been edited, just save the settings that made the grade and apply them to the clip and any later
+frame that's used for grading. These settings should follow the clip between the phone and the server. A clip that's
+graded in the library is separate from a clip within a timeline. A clip that has a grade in the timeline, or several
+grades if it's been cut and graded after, should save its grading in the timeline itself." Agreed with the phone, its
+P-85; this side's answer is PEER.md S-73.
+
+- **A grade is settings.** A clip's grade in the library is the `grade` of its edit (an `EditParams`), and nothing
+  else. The frame it was made on is a picture to grade on, thrown away. An edit from before (a `still`, no `grade`)
+  renders as it did, its still's edit the grade, until a grade is first saved on it: any save that sends a grade
+  writes `grade` and clears `still`, a device's save that leaves `still` out clears it, and nothing sets one
+  (`video::saved_edit`).
+- **An identity grade is none.** A grade equal to `EditParams::default()`, its process version left out of the
+  comparison (`{}` reads as one), is the footage as it came: no graded preview is made for it and the export
+  develops nothing for it. One helper decides it, `tonality_video::edit::is_identity_grade`, which `ClipEdit::settled`,
+  `timeline::Item::edit`, `overlay::Overlay::edit`, the api's grades (a clip's, a poster's, a graded preview's, a
+  device's edit) and the worker's handlers ask. A clip's library grade at identity is kept as none.
+- **Grade this frame**, on the clip's page: the frame under the playhead is kept in the stills' root
+  (`POST /api/video/clips/{key}/still`, `{ at }`), and its sidecar made to start at the clip's grade as it stands, a
+  version of its own over the frame as it came, so the photo editor's history begins at that grade and Undo goes back
+  from it. The clip's edit is not touched. The page notes the frame and the ETag its edit starts at for the tab
+  (`grading.ts`), and when it is shown again, however the person comes back (the editor's way back, the browser's, a
+  reload), takes the frame's edit as the clip's `grade` where it was changed and saves it; where it wasn't, nothing is
+  written. Graded again on another frame, the editor starts from the grade the first made. Why this way: the photo
+  editor stays the photo editor, editing a photo's sidecar with its history, its autosave and its versions; the clip
+  is written once, when the person is done, not at every slider's step; and nothing the person didn't change is
+  written.
+- **A piece keeps its own grade** in the timeline: a storyline item's `grade` in `items[]`, as before, and a video on a
+  lane's `grade` in `overlays[]`, the same `EditParams` by the same rule: its own where it has one (an identity one is
+  its own, as it came), else its clip's (`Item::edit`, `Overlay::edit`). The export grades each so, the timeline's
+  viewer plays each piece's graded preview by it, and its frames and the strip's thumbnails are drawn with it (the
+  poster's `grade`). The timeline page's **Grade** tool grades the chosen storyline clip or lane video as Grade this
+  frame does a clip, the frame named for the piece (`{ at, grade, piece }`: the piece's grade, its own or its clip's,
+  `null` as it came), and its edit comes back as the piece's own `grade`, a change of the timeline (one step of undo,
+  a version). A piece's grade goes with it between the storyline and a lane, and to both halves of a cut.
+- **The library and a timeline are apart.** A clip put on a timeline takes a copy of its library grade where it has
+  one (the page does it as the piece is placed). Before a clip's library grade changes, every piece of the person's
+  timelines that plays it with no grade of its own is given the grade it played with, an identity grade where that was
+  none, so no timeline's look changes under the person. The server does this wherever a library grade is saved
+  (`PUT /api/video/clips/{key}/edit`, the browser's and a device's: `timelines::keep_looks`), each timeline changed
+  kept as a version of its own and heard on the event stream. A timeline's saves read a piece's `grade` for the
+  edit it is, not for how it is written (`versions::same_grade`: the same `EditParams`, or both identity, `{}`
+  too): a save crossing the server's write of the same grade in another form (the phone's whole `EditParams`, its
+  defaults written out) makes no version of its own and clashes with nothing. Why the server: a client that forgets (an older phone,
+  a page left open since before) can't change a timeline; the server holds every timeline of the person's and
+  writes them under the lock their saves take, where a client would load and save each with its own version and
+  race the others; and a client that does it first, as the phone's P-85 says it will, finds nothing left to do. The
+  phone's own projects, kept on the phone, are the phone's to keep.
+- **Between the phone and the server**, a clip's library grade is the edit at
+  `/api/device/library/video/clips/{key}` (`grade`: the one to read, `null` as it came), saved by its `PUT …/edit` as
+  the clip page saves it: the whole edit as read, `grade` changed. `GET /api/device/capabilities` says
+  `video.laneGrades: true` where the export grades a lane video by its own grade.
+- Tests: `edit`'s `an_identity_grade_is_none`, `timeline`'s `an_items_edit_is_its_clips_cut_by_it` and
+  `a_library_grade_change_leaves_the_timelines_look`, `overlay`'s `an_overlays_own_grade_is_over_its_clips`, the
+  api's `a_frame_to_grade_starts_at_the_clips_grade`, `a_grade_saved_is_the_clips_and_its_still_goes`,
+  `each_pieces_grade_goes_to_the_worker` and `a_library_grade_change_keeps_each_timelines_look`, the worker's graded
+  preview's names, the web's `cut.test.mjs` and `viewer.test.mjs`, and `web/scripts/video-grades-smoke.mjs`
+  (dev/release-check, profile `video`): a clip graded twice, the second time from the first grade; put on a timeline,
+  its copy; the library's grade changed, the timeline's look kept; a piece graded on the timeline page; an identity
+  grade with no graded preview.
+
 ## Timelines
 
 Module `video-editor` (step 6). A timeline is Tonalité NLE's project as its prototype kept it (tonality-nle's
@@ -167,11 +230,12 @@ Module `video-editor` (step 6). A timeline is Tonalité NLE's project as its pro
 phone reads and writes it (`Cut/Project.swift`): `id`, `name`, `width`, `height`, `fps_num`, `fps_den`, `items` (each
 its own `id` (see "A timeline's history"), `key`, `in_s`, `out_s`, `grade` where the phone gave the item one,
 `speed`, `fade_in` and `fade_out` where it set them: "Speed and fades" below, `gain_db` and `muted`: "A piece's own
-level" below, and `kind: "picture"` for a picture: "Pictures in the storyline" below),
+level" below, and `kind: "picture"` for a picture: "Pictures in the storyline" below; a piece's own `grade`: "A clip's
+grade" above),
 `updated`, snake case, so a project moves between the phone and the server as it is. Its checks are the prototype's (`Timeline::validate`).
 
 Each item is its clip used with the clip's own edit (angle, sound, grade, crop and straighten), cut by the item's in
-and out; an item's own `grade` is the grade there (`Item::edit`). The export (`/v1/video/timeline`, the worker's
+and out; an item's own `grade` is the grade there (`Item::edit`; an identity one as it came). The export (`/v1/video/timeline`, the worker's
 `timeline.rs`) runs each item's frames through the clip's grade as a clip's render does, read at the timeline's rate
 (conformed by the frames' times, as the prototype did) and at the size that fills the frame once developed, then
 placed in the middle of the frame with black around (or filling it, or where the item's `transform` puts it: "Placing
@@ -321,8 +385,8 @@ storyline's clips move), as the phone writes them (`Cut/Overlay.swift`) and comp
   is left out of the export, as the phone leaves it out.
 - **The export composes as the phone does.** Each stretch between any start or end of a clip or an overlay is a stack
   of layers: the storyline's clip at the bottom, then the overlays lying over it, by lane, low to high. Each layer is
-  its clip used with the clip's own edit (grade, turn, steadying, as the storyline's items get theirs; an overlay has
-  no grade of its own), placed by its transform (fitted or filling as the timeline's `fill` says, then the matrix),
+  its clip used with the clip's own edit (grade, turn, steadying, as the storyline's items get theirs; a video
+  overlay's own `grade` in place of its clip's where it has one, as an item's: "A clip's grade"), placed by its transform (fitted or filling as the timeline's `fill` says, then the matrix),
   and laid over the layers under it "source over" at its opacity, all over black, in linear light (display light over
   reference white, as the developed frames are), then written as HLG. An overlay lies over the frames whose time is
   within it (from the first at or after `at_s`, its clip read from the time that frame falls on); a clip a frame short
@@ -334,7 +398,8 @@ storyline's clips move), as the phone writes them (`Cut/Overlay.swift`) and comp
 - **What the export needs** (`prepare` in `video/timelines.rs`): each video overlay's clip, found by key as an item's
   is, with the device's own edit for that key where the export gives one (`edits`), else the edit kept here. The worker
   is sent, for each overlay, `{ path, clip, edit, kind, key, in_s, out_s, at_s, lane, opacity, transform }` (the edit the
-  clip's own; the worker cuts it by the overlay), with `fade_in`, `fade_out`, `speed` and `sound_apart` where it has
+  clip's own with the overlay's own grade where it has one, `Overlay::edit`; the worker cuts it by the overlay; a
+  grade that can't be read refuses the export, `422`), with `fade_in`, `fade_out`, `speed` and `sound_apart` where it has
   them. A video overlay whose clip is a device's film of a take filed here
   (`from.take`) is `pending` and developed before the export, as an item is ("Develop before export"). A picture
   overlay is sent with its file, found by its key (`footage::picture`), and no clip: `{ path, kind: "picture", key,
@@ -1089,16 +1154,16 @@ chosen, trimmed or moved. There is no Play button, time or slider; the in and ou
 plays Immich's own encode of the clip where Immich has one (module `immich`; below), else the worker's AV1 preview
 (made once per clip, 720 lines at most, by ranges), turned as the clip is, and its **graded preview** once there is
 one (below); paused, the graded frame under the playhead (the worker's poster, through the clip's edit). "Graded
-frame", the switch that showed the graded still over the paused player, is gone: the grade plays. **Grade this frame** keeps the frame under the playhead as a still and opens it in the photo editor, whose way
-back is the clip; from then on the still's edit is the grade, read from its sidecar for each poster and render. A
-grade can also be a **Paste look** (a look copied in the photo editor, its sections onto the clip's grade, or onto the
+frame", the switch that showed the graded still over the paused player, is gone: the grade plays. **Grade this frame** opens the frame under the playhead in the photo editor at the clip's grade as it stands,
+whose way back is the clip, where the frame's edit is kept as the clip's grade and the frame thrown away ("A clip's
+grade"). A grade can also be a **Paste look** (a look copied in the photo editor, its sections onto the clip's grade, or onto the
 default edit where it has none) or a **preset**, applied as it is chosen; **As it came** takes it off. On a wide
 screen (from 1280 px) the player takes the room, as tall as the screen allows, and the tools sit in a column beside it.
 
 **Graded previews** (the owner, 2026-12-21: "the grade shows in the viewer"; P-34). A graded clip plays graded on
 its page and in a timeline's viewer, on the storyline and on the lanes, its LUT and colour stock with it. The server
-makes it: `POST /api/video/clips/{key}/graded` (a body `{ grade }` for a timeline item's own grade) answers where it
-stands, `{ state, version }`, starting it when there is none, and `GET …/graded/{version}.mp4` is the film, by ranges.
+makes it: `POST /api/video/clips/{key}/graded` (a body `{ grade }` for a timeline piece's own grade, a storyline
+item's or a lane video's) answers where it stands, `{ state, version }`, starting it when there is none, and `GET …/graded/{version}.mp4` is the film, by ranges.
 It is the proxy's size and encoding (AV1, SVT-AV1 preset 10, CRF 32, 720 lines), every frame of the file run through
 the worker's `Developer` exactly as a render runs it (`video::graded`: linear in, the grade for an HLG screen, the
 turn, the steadying, the grade's crop and straighten, back to HLG), with the file's sound as recorded: the page sets
@@ -1109,7 +1174,8 @@ an export takes it, so a poster or a photo asked meanwhile waits a frame, not th
 (`cut/graded.svelte.ts`) asks for one for each video whose edit grades or steadies it, plays it once it is ready
 (already turned and cropped, so laid in its box as the clip's frame through its edit is), and until then, or where
 it can't be had or played, plays the ungraded preview with the graded stills over it when paused, as before. A
-browser that doesn't play AV1 is never asked to. A clip whose edit grades nothing has none. The timeline's clip store
+browser that doesn't play AV1 is never asked to. A clip whose edit grades nothing has none, an identity grade's
+too (`{ state: "none" }`). The timeline's clip store
 keeps the ungraded previews only, so a graded one plays from the server. **Why on the server:** the browser can't
 grade a playing film to match the render. A `<video>` element gives WebGPU the picture after the browser's own
 colour handling, which tone-maps an HLG or log film to the screen in its own way, so the develop would start from
@@ -1138,7 +1204,16 @@ reference"; UI.md, "The timeline page agrees with the phone's"). It never scroll
   under it, at its opacity and in its place. A clip whose film has no frame yet is black in its own place, then
   its still, then its film: what lies under it is never let through meanwhile. A silent clip of which nothing is
   seen (a film over it covers the whole frame, opaque: `veils`) rests, and starts running a second before it is
-  seen again. On a phone's browser (iOS) one film is heard at a time: a film that is heard, asked to play, pauses
+  seen again. One still heard plays on under the other for its sound, and is not the clip on screen: the clock
+  keeps to the film that covers it, which plays as a film plays alone (its speed untouched, never sought), and the
+  one under it is nudged to the clock, unseen, as a sound apart is (`leading`; it led once, being the one heard,
+  and the film on screen was hurried, fell behind and was sought as it played: the owner's recording, 2026-12-25).
+  Its speed is left alone while it is within 0.08 s of the clock, and changed in few steps past that, so under a
+  film that keeps the page's time its sound plays untouched. Where the film on screen stalls, the clock stands
+  with it, and after a moment the sound waits too; stopped so, it goes on from where it stands. A clip sought for
+  having strayed keeps its film on show as it goes (its still, of where playing began, came back over it at each
+  such seek). Smoke `video-lanes-smoke.mjs`, on a page that stands in for the phone.
+  On a phone's browser (iOS) one film is heard at a time: a film that is heard, asked to play, pauses
   any other that is heard and holds the page up; there the loudest clip under the playhead is heard and every
   other plays muted (`cut/player.svelte.ts`, `single`), so two clips' sounds are not mixed on the phone's page as
   the export mixes them.
@@ -1229,7 +1304,7 @@ page that server publishes, and push the footage to the server that way and edit
 laptop, that would be ideal." The page first; a command-line tool later, on the same routes. Built:
 `crates/api/src/push.rs`, `web/src/lib/modules/push/`, the page at `/send`.*
 
-**Send footage** (modules `devices` and `video`, photos with `intake`, into the root `[push] photos` names or else the editing folder; `/api/capabilities`' `push`, linked from Home)
+**Send footage** (modules `devices` and `video`, photos with `intake`, into the photo folder Settings → Storage chooses, at first the root `[push] photos` names or else the editing folder; `/api/capabilities`' `push`, linked from Home)
 takes a folder from a computer — a camera's card, the phone's library drive, any folder — dropped on the page or
 picked with a folder picker. It asks the server first what it already has and shows a plan ("2 photos, 1 video, 1
 phone take to send · 4 already here · 1 not readable here · 2 left out"), with each file's place in a list that
@@ -1238,13 +1313,14 @@ then the sidecars that go beside them), with each file's share and the whole's; 
 where each file stopped, even after the page was closed and the folder chosen again. At the end it says what was
 sent, what was already here, and what was refused and why.
 
-**Where each file goes** (the server decides, from the list alone; the client never names a folder):
+**Where each file goes** (the server decides, from the list alone and the storage settings, "Storage settings" below;
+the client never names a folder). The examples are the configuration's, which stand until a scheme is saved:
 
 | What | Told by | Filed |
 |---|---|---|
-| A photo (a RAW, JPEG, HEIC, PNG, TIFF: what the editor opens), anywhere but the phone's `Pictures/` | its name (`tonality_raw::formats::is_editable`) | the photo folder: the root `[push] photos` names, else the editing folder (`intake`), by that root's storage template on the day it was taken: `2026/12.December/2026-12-17/DSC_1234.NEF` with `{{y}}/{{MM}}.{{MMMM}}/{{y}}-{{MM}}-{{dd}}/{{filename}}` |
+| A photo (a RAW, JPEG, HEIC, PNG, TIFF: what the editor opens), anywhere but the phone's `Pictures/` | its name (`tonality_raw::formats::is_editable`) | the photos' folder (`photos`: at first the root `[push] photos` names, else the editing folder, `intake`), by its scheme on the day it was taken: `2026/12.December/2026-12-17/DSC_1234.NEF` with `{{y}}/{{MM}}.{{MMMM}}/{{y}}-{{MM}}-{{dd}}/{{filename}}` |
 | Its `.xmp` (`DSC_1234.XMP`, `DSC_1234.NEF.xmp`) | the photo of that name in the same folder | beside the photo, named after it where the photo was renamed (`DSC_1234-1.XMP`) |
-| A camera's clip (`.mov`, `.mp4`, `.m4v`, `.mts`, `.m2ts`, `.mkv`; ProRes RAW in a `.mov`) | its name (`library::is_film`) | the videos folder, in the day's own folder (`[devices] videos_template`), by its own name: `2026/12.December/2026-12-17/C0001.MP4` (the owner's script's layout: no take folder) |
+| A camera's clip (`.mov`, `.mp4`, `.m4v`, `.mts`, `.m2ts`, `.mkv`; ProRes RAW in a `.mov`) | its name (`library::is_film`) | the videos folder, in the day's own folder (`clips`: at first `[devices] videos_template`), by its own name: `2026/12.December/2026-12-17/C0001.MP4` (the owner's script's layout: no take folder) |
 | Sony's clip sidecar (`C0001M01.XML`) | the clip whose name it starts with, in the same folder | beside the clip |
 | The phone's take: a folder with a `mosaic.json` (`Takes/run-<yyyyMMdd-HHmmss>-<name>/take-NN/`), every file in it, `ref/` and all | the `mosaic.json` | as the phone's own take uploads file it (DEVICES.md, "Footage"): `<the run's day>/<run>/<take>/…`, on the day the run's name says; a take's `developed….mp4` goes to Immich where footage goes there |
 | The phone's films (`Videos/…`) and pictures (`Pictures/…`, named by their keys) | the phone's library: a folder holding `Takes`, `Shots`, `Pictures` or `Exports`, at the top of what was chosen or one down | as the phone's imports are: the day's `imported` folder (a picture known by its key, `device-pictures`, so a timeline naming it finds it), or the person's Immich where footage goes there |
@@ -1271,9 +1347,12 @@ sent, what was already here, and what was refused and why.
   page's single upload removes the oldest exported photo; a folder sent at once would empty it). Each is said with a
   sentence ("There isn't room for it in the videos folder: it needs 3.1 GB, and 1.2 GB is left there, with 20 GB kept
   free.").
-- **A photo folder a library keeps** (`[push] photos`, a root Immich scans): new files are only added, by its
+- **A photo folder a library keeps** (`[push] photos`, or chosen in Settings → Storage: a root Immich scans): new files are only added, by its
   template, never one there moved, renamed or replaced, and a folder the template names that isn't there yet is made.
 - **Read-only footage.** `[video] folders` stay read only: everything goes to the videos folder, `[devices] videos`.
+- **What a plan says** is where a file goes: each file's `folder` (the folder by the name the server gives it:
+  `Library`, `Videos`) and `dest` inside it; a photo's upload keeps its plan's folder even if the settings change before
+  it arrives. Its own date, read once it has arrived, may still move it to another day's folder.
 - **Streamed, resumable.** Each file is sent in pieces (64 MB) appended where the file stands, as the phone's footage
   is (`footage.rs`), never held whole. Until its last piece it waits beside where it goes, on the same disk
   (`<videos>/.incoming/<id>.push.part`, `<photo folder>/.incoming/<id>.push.part`: no extension a library's scan such as
@@ -1333,13 +1412,14 @@ sent, what was already here, and what was refused and why.
 | DELETE | `/api/panoramas/{id}/merge` | Give the merge up, `?way=`'s or every one under way: the package (`cancelled`); `409` when none is under way |
 | GET | `/api/panoramas/{id}/files/{name}` | A file of the package as it arrived (`name` may hold its folder inside the package), with one range where asked for (`206`, `416`), `ETag` its size and time |
 
-A file of the plan: `{ path, size, modified, kind, state, ticked, day, name, to?, dest?, take?, package?, merge?,
-within?, of?, imported, why? }`:
+A file of the plan: `{ path, size, modified, kind, state, ticked, day, name, to?, dest?, folder?, take?, package?,
+merge?, within?, of?, imported, why? }`:
 - `kind` `photo`, `video`, `picture`, `export`, `take`, `panorama`, `sidecar`, `unknown` or `skipped`;
 - `state` `send`, `here`, `refused` (with `why`), `unreadable` or `skipped`; `ticked` whether it goes unless the person
   says otherwise (every `send` but the phone's exports, and their sidecars);
 - `to` `photos`, `videos`, `immich` or `panoramas`, `dest` the path inside that folder (for Immich, the name it is sent
-  as; for `panoramas`, `<package>/<name>`);
+  as; for `panoramas`, `<package>/<name>`), `folder` that folder by its name here for `photos` and `videos` (`Library`,
+  `Videos`; since 2026-12-26, "Storage settings");
 - a take's file: `take` (`run-…/take-01`) and `within` (`ref`); a panorama's: `package` (`pano-…`), `within` (empty
   for the package's own files) and `merge` (`arrival` or `later`); a sidecar: `of`, the path of its photo or clip;
 - `imported`: filed in the day's `imported` folder, as the phone's imports.
@@ -1362,6 +1442,55 @@ computer"), mounted since 2026-12-22 for the phone's panoramas: its uploads are 
 A package is seen and steered by whoever sent it and by their person, in the browser (`/api/panoramas`) and in
 library mode (`/api/device/library/panoramas`) alike. The tool gives `sha256` for each file, which is checked before the file is filed; the page doesn't, so as
 not to read a file of tens of gigabytes twice.
+
+### Storage settings
+
+*Asked by the owner on 2026-12-26: a page in the server's settings where a user configures their destination folder
+and storage scheme, kept for the phone to refer to, since "different servers will have different storage
+configurations, and the clients must respect them". Their answers: per kind, each starting from what the server did
+before; new arrivals only; the phone shows where files go, and filing stays the server's; Immich's administrator
+alone changes them where there is sign-in. Built: `crates/api/src/storage.rs`, `web/src/lib/storage/`, Settings →
+Storage (docs/UI.md, "Storage"); the phone's side is DEVICES.md, "Where files go".*
+
+Where each kind is filed comes from the **storage settings** now, never from the configuration directly:
+
+| Kind | Its folder may be | Until a scheme is saved |
+|---|---|---|
+| Photos (Send footage's, the editing folder's uploads, a panorama's merged DNG) | any photo folder but the clips' stills; one Immich files itself (`moves_files`) only where the configuration sends photos there already | `[push] photos`, else the editing folder; its `template` and `month_locale` |
+| A camera's clips | the videos folder | `[devices] videos_template`, `videos_month_locale` |
+| The phone's takes | the videos folder | the same |
+| The phone's films and pictures | the videos folder (then `imported/`), or the person's Immich ("Footage in Immich") | the same |
+
+- **What is saved:** for each kind set, its folder (by name), its scheme (a storage template ending in
+  `{{filename}}`, as `tonality_template` writes it) and its months' language, in `<state_dir>/settings/storage.json`,
+  written to a temporary file and renamed over the last (`store::write_atomic`), with a `revision` that counts the
+  saves and, for each kind, the schemes it had before. A kind not set is the configuration's; `null` sets it back.
+- **Read at every arrival.** `push` (photos and their plan's folder, clips, takes, the phone's films and pictures, a
+  panorama's merged DNG), `footage` (the phone's takes and imports, `/api/device/footage`), `intake` (an upload into
+  the editing folder: the photos' scheme where they go there, else the folder's own template) and the browser's
+  imports (`/api/video/imports`) all ask `storage::scheme`. A change applies to the next file that arrives.
+- **Nothing moves.** What was filed stays where it is: a photo sent before is still *already here* where it went (its
+  record keeps its folder); a take begun under an earlier scheme goes on filling its own folder and is found there by
+  its day and name (`footage::place` looks under each earlier scheme for its run's folder); a file of the phone's
+  imports sent again is known where it was filed. Finding a shared photo by its date (`immich_source`) searches with
+  the photos' scheme too.
+- **Checked before it is saved** (`422`, a sentence, nothing saved): the folder is one of this server's for that kind;
+  the scheme ends with `{{filename}}`, its folders hold only plain text and the date's tokens (`{{y}}`, `{{yyyy}}`,
+  `{{yy}}`, `{{MMMM}}`, `{{MMM}}`, `{{MM}}`, `{{M}}`, `{{WW}}`, `{{W}}`, `{{dd}}`, `{{d}}`, `{{filetype}}`,
+  `{{filetypefull}}`), and none leads outside the folder or into a hidden one (`tonality_template::check`); the
+  language is one the months can be named in (`en`, `fr`, `de`, `es`, `it`, `pt`, `nl`). A folder Immich files keeps
+  Immich's template; while the phone's films and pictures go to Immich, theirs isn't changed here.
+- **Who:** anyone who can use the editor, and every paired device, reads them; the server's administrator saves them
+  (an Immich administrator; anyone, without sign-in): `403` with a sentence otherwise.
+- **Not set here:** panoramas' packages stay in this server's own storage (`<state_dir>/panoramas`), outside every
+  library's scan.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/settings/storage` | `{ revision, day, kinds, languages, mayChange, who }`: each kind this server takes as the device route has it (`kind`, `label`, `folder`, `template`, `monthLocale`, `path`, `example`, `immich`), with `setHere`, `configured` (the configuration's `{ folder, template, monthLocale }`), `folders` (`[{ name, immich, own }]`, `own` Immich's scheme where it files the folder) and `presets` (`[{ name, template, path, example }]`: By day `{{y}}/{{MM}}.{{MMMM}}/{{y}}-{{MM}}-{{dd}}/{{filename}}`, By month `{{y}}/{{MM}}.{{MMMM}}/{{filename}}`, By year `{{y}}/{{filename}}`, All in one folder `{{filename}}`), every example for today |
+| PUT | `/api/settings/storage` | `{ kinds: { photos?, clips?, takes?, imports? } }`, each `{ folder, template, monthLocale }` or `null`: the kinds named, set; the others as they were. Answered as `GET`; `403`, `422` as above |
+| POST | `/api/settings/storage/example` | `{ kind, folder, template, monthLocale }`: `{ path, example }` today by that scheme, or `422` why it can't be saved; what the page shows as a scheme is written |
+| GET | `/api/device/storage` | The phone's (DEVICES.md, "Where files go") |
 
 ## The order
 
@@ -1388,8 +1517,10 @@ Each step is a pull request. The history of tonality-nle's pieces comes with the
      rather than HLG because PQ is a curve per channel, so the photo decoder's table reads it back exactly
      (`SourceSpace::Rec2100Pq`, 203 cd/m² its 1), where HLG's system gamma mixes the channels. The worker's test
      reads the still back within 0.2 % of the light a render develops. The stills are kept in `video/stills` in the
-     state directory, a root of its own ("Video stills") so their sidecars can be written; the clip's edit names its
-     still (`still`, an asset key) and the api reads the grade from that sidecar.
+     state directory, a root of its own ("Video stills") so their sidecars can be written. Until 2026-12-26 the clip's
+     edit named its still (`still`, an asset key) and the api read the grade from that sidecar; since, the frame is
+     a picture to grade on and the grade is the clip's settings ("A clip's grade"), an old edit's still read until
+     its grade is first saved.
 4. **Developing a take.** *Done.* `nle-shaders` and `nle-develop` with their history, as `tonality-capture` and
    `tonality-capture-shaders`; the worker's job, the phone's route, Develop on the Videos page ("A take's develop").
 5. **The phone's offload.** *Done.* A take's clips, a render through the phone's edit, the job polled, its movie by

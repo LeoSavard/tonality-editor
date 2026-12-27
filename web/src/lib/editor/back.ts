@@ -2,7 +2,8 @@
 // Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 /**
  * Where the editor's way back goes: the page that opened the photo when it said so (`?back=`, a path of this app: the
- * photos with `#folders` for a photo chosen in a folder, a clip's page for its grade's still, `/videos/<key>`), else
+ * photos with `#folders` for a photo chosen in a folder, a clip's page for a frame graded for it, `/videos/<key>`, or a
+ * timeline's for one graded for its piece, `/videos/timelines/<id>`), else
  * the photos. With module `video` they are a page of their own (`/photos`), Home being the Photos/Videos chooser, so
  * `photosPage` sends the way back there rather than to the chooser (docs/UX-REVIEW-2.md).
  */
@@ -14,6 +15,7 @@ export function backHref(url: URL, photosPage = false): string {
 
 /** What the way back is called. */
 export function backLabel(href: string): string {
+	if (href.startsWith('/videos/timelines/')) return 'Back to the timeline';
 	if (href.startsWith('/videos/')) return 'Back to the clip';
 	if (href.endsWith('#folders')) return 'Back to the folder';
 	return href.startsWith('/photos') ? 'Back to the photos' : 'Back to Tonalité';

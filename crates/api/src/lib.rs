@@ -24,7 +24,6 @@ pub(crate) mod device_assets;
 pub mod devices;
 #[cfg(feature = "devices")]
 pub mod edit_info;
-#[cfg(feature = "video-editor")]
 pub mod events;
 pub mod export;
 mod folders;
@@ -62,6 +61,9 @@ pub mod push;
 pub mod signin;
 #[cfg(feature = "film")]
 pub mod stocks;
+// Where what is sent here is filed, set in Settings → Storage (modules `intake` and `devices`).
+#[cfg(any(feature = "intake", feature = "devices"))]
+pub mod storage;
 pub mod store;
 #[cfg(feature = "video")]
 pub mod video;
@@ -102,8 +104,11 @@ pub struct App {
     /// The footage this server reads (module `video`).
     #[cfg(feature = "video")]
     pub video: tonality_video::library::Library,
-    /// What changed of each person's timelines, held for the event stream (module `video-editor`).
-    #[cfg(feature = "video-editor")]
+    /// Where each kind of what is sent here is filed, as Settings → Storage saved it (`storage`).
+    #[cfg(any(feature = "intake", feature = "devices"))]
+    pub storage: storage::Storage,
+    /// What changed of each person's things (photo edits; timelines with module `video-editor`), held for the event
+    /// stream.
     pub events: events::Events,
 }
 
@@ -136,6 +141,8 @@ impl App {
         let devices = devices::Devices::new(&config.server.state_dir)?;
         #[cfg(feature = "video")]
         let video = video::library(&config)?;
+        #[cfg(any(feature = "intake", feature = "devices"))]
+        let storage = storage::Storage::load(&config.server.state_dir);
         Ok(Arc::new(Self {
             config,
             http: reqwest::Client::new(),
@@ -147,7 +154,8 @@ impl App {
             devices,
             #[cfg(feature = "video")]
             video,
-            #[cfg(feature = "video-editor")]
+            #[cfg(any(feature = "intake", feature = "devices"))]
+            storage,
             events: events::Events::default(),
         }))
     }
@@ -616,6 +624,7 @@ pub(crate) async fn relay(resp: reqwest::Result<reqwest::Response>) -> Response 
     let mut out = Response::builder().status(resp.status().as_u16());
     for name in [
         "content-type",
+        "etag",
         "x-width",
         "x-height",
         "x-process-version",
@@ -665,19 +674,57 @@ fn tone_map_query(camera_tone_map: Option<bool>) -> &'static str {
 /// is retried once after re-ingesting. `meta` re-ingests up front instead; both are cheap once the worker has
 /// hashed the file, and cost one hash after a restart.
 ///
-/// Both are keyed by content hash, so a success is cached for a day. A failure is not: the browser would
-/// go on showing a broken photo long after the worker recovered.
+/// Both are keyed by content hash. What the worker gives a validator for (a proxy, a focus mask, a camera's JPEG: an
+/// `ETag` naming the generation of the code that made it) is kept by the client and asked again each time
+/// (`no-cache`): the worker answers 304 at once while it is the same, so a generation moved shows at the next look.
+/// Anything else is cached for a day. A failure is not cached: the browser would go on showing a broken photo long
+/// after the worker recovered.
+#[cfg(feature = "masks")]
 pub(crate) async fn pixels(app: &Arc<App>, key: &str, worker_path: String) -> Response {
+    pixels_asked(app, key, worker_path, &HeaderMap::new()).await
+}
+
+/// `pixels` with the client's request headers: its `If-None-Match` goes to the worker.
+pub(crate) async fn pixels_asked(
+    app: &Arc<App>,
+    key: &str,
+    worker_path: String,
+    asked: &HeaderMap,
+) -> Response {
     let Some(rec) = asset_for(app, key).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    pixels_for(app, &rec, worker_path).await
+    pixels_for_asked(app, &rec, worker_path, asked).await
 }
 
 /// `pixels` for a photo already found: its record says where the worker can read it again.
+#[cfg(feature = "masks")]
 pub(crate) async fn pixels_for(app: &App, rec: &AssetRecord, worker_path: String) -> Response {
-    let fetch = || async { relay(app.http.get(app.worker(&worker_path)).send().await).await };
+    pixels_for_asked(app, rec, worker_path, &HeaderMap::new()).await
+}
+
+async fn pixels_for_asked(
+    app: &App,
+    rec: &AssetRecord,
+    worker_path: String,
+    asked: &HeaderMap,
+) -> Response {
+    let fetch = || async {
+        let mut req = app.http.get(app.worker(&worker_path));
+        if let Some(v) = asked.get(header::IF_NONE_MATCH) {
+            req = req.header(header::IF_NONE_MATCH, v.as_bytes());
+        }
+        relay(req.send().await).await
+    };
     let mut resp = fetch().await;
+    // The client's copy is still the picture: nothing to send, nothing to re-ingest.
+    if resp.status() == StatusCode::NOT_MODIFIED {
+        resp.headers_mut().insert(
+            header::CACHE_CONTROL,
+            header::HeaderValue::from_static("private, no-cache"),
+        );
+        return resp;
+    }
     if !resp.status().is_success() {
         let ingested = app.ingest(&rec.path).await;
         if ingested.is_ok_and(|r| r.status().is_success()) {
@@ -689,9 +736,14 @@ pub(crate) async fn pixels_for(app: &App, rec: &AssetRecord, worker_path: String
         }
     }
     if resp.status().is_success() {
+        let kept = if resp.headers().contains_key(header::ETAG) {
+            "private, no-cache"
+        } else {
+            "private, max-age=86400"
+        };
         resp.headers_mut().insert(
             header::CACHE_CONTROL,
-            header::HeaderValue::from_static("private, max-age=86400"),
+            header::HeaderValue::from_static(kept),
         );
     }
     resp
@@ -701,13 +753,15 @@ async fn proxy(
     State(app): State<Arc<App>>,
     Path(key): Path<String>,
     Query(q): Query<ProxyQuery>,
+    asked: HeaderMap,
 ) -> Response {
     let edge = q.long_edge.unwrap_or(2560);
     let plain = tone_map_query(q.camera_tone_map);
-    pixels(
+    pixels_asked(
         &app,
         &key,
         format!("/v1/assets/{key}/proxy?long_edge={edge}{plain}"),
+        &asked,
     )
     .await
 }
@@ -829,13 +883,15 @@ async fn focus(
     State(app): State<Arc<App>>,
     Path(key): Path<String>,
     Query(q): Query<FocusQuery>,
+    asked: HeaderMap,
 ) -> Response {
     let edge = q.edge.unwrap_or(2560);
     let plain = tone_map_query(q.camera_tone_map);
-    pixels(
+    pixels_asked(
         &app,
         &key,
         format!("/v1/assets/{key}/focus?edge={edge}{plain}"),
+        &asked,
     )
     .await
 }
@@ -900,6 +956,8 @@ async fn capabilities(State(app): State<Arc<App>>) -> Response {
             let mut out = with_modules(worker, MODULES);
             out["photos"] = serde_json::json!(app.has_photo_folders());
             out["build"] = build();
+            // The event stream (`/api/events`) and the kinds it sends, so the editor listens where there is one.
+            out["events"] = events::capabilities(events::WEB_PATH);
             // Whether a browser may import films and pictures here (`/api/video/imports`): a videos folder to file
             // them in.
             #[cfg(all(feature = "devices", feature = "video-editor"))]
@@ -984,8 +1042,12 @@ async fn parity_upload(State(app): State<Arc<App>>, Json(up): Json<ParityUpload>
 }
 
 /// `GET /api/assets/{key}/camera` — the JPEG the camera embedded in the RAW, upright: its own rendering.
-async fn camera(State(app): State<Arc<App>>, Path(key): Path<String>) -> Response {
-    pixels(&app, &key, format!("/v1/assets/{key}/camera")).await
+async fn camera(
+    State(app): State<Arc<App>>,
+    Path(key): Path<String>,
+    asked: HeaderMap,
+) -> Response {
+    pixels_asked(&app, &key, format!("/v1/assets/{key}/camera"), &asked).await
 }
 
 #[derive(Serialize)]
@@ -1150,7 +1212,6 @@ async fn write_sidecar<O: Into<Outcome>>(
     let roots = app.config.canonical_mounts();
     let path = rec.path.clone();
     // What the stream names: the entry written, as the client's route has it.
-    #[cfg_attr(not(feature = "video-editor"), allow(unused_variables))]
     let heard_as = full_key(key, copy.as_deref());
     let key = key.to_string();
     let existed = tonality_xmp::sidecar_path_for(&path).exists();
@@ -1202,9 +1263,8 @@ async fn write_sidecar<O: Into<Outcome>>(
             if !existed {
                 crate::hooks::sidecar_created(app, &rec.path);
             }
-            // Every write to the history is heard on the event stream (module `video-editor`), so another device
-            // showing this photo can read the edit again.
-            #[cfg(feature = "video-editor")]
+            // Every write to the history is heard on the event stream, so another device showing this photo can
+            // read the edit again.
             events::edit(app, &heard_as, &state.head, &state.etag);
             state.into_response()
         }
@@ -1663,6 +1723,15 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
             "/api/intake/folder/{key}",
             axum::routing::delete(intake::forget),
         );
+    // Where what is sent here is filed (Settings → Storage): read by anyone who can use the editor, set by the
+    // server's administrator; the example a scheme gives, as it is written.
+    #[cfg(any(feature = "intake", feature = "devices"))]
+    let api = api
+        .route("/api/settings/storage", get(storage::get).put(storage::put))
+        .route(
+            "/api/settings/storage/example",
+            axum::routing::post(storage::example),
+        );
     #[cfg(feature = "masks")]
     let api = api
         .route("/api/models", get(masks::models))
@@ -1716,6 +1785,8 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
         )
         .route(devices::PAIR, axum::routing::post(devices::pair))
         .route("/api/device/capabilities", get(devices::capabilities))
+        // Where each kind goes on this server, for the phone to show before it sends; read only.
+        .route("/api/device/storage", get(storage::device))
         .route("/api/device/credits", get(credits::list))
         .route(
             "/api/device/client-log",
@@ -1942,10 +2013,8 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
         "/api/device/video/timelines/export",
         axum::routing::post(video::device::export_timeline),
     );
-    // The event stream (module `video-editor`): the signed-in person's timelines changed elsewhere.
-    #[cfg(feature = "video-editor")]
-    let api = api.route("/api/events", get(events::web));
-    api
+    // The event stream: the signed-in person's photo edits (and timelines, module `video-editor`) changed elsewhere.
+    api.route("/api/events", get(events::web))
 }
 
 /// The api, with `web` — the web app, from `web_dir` or compiled into the binary — answering every other path.
@@ -2278,9 +2347,10 @@ fn device_library() -> Router<Arc<App>> {
         .route(
             &format!("{AT}/video/timelines/{{id}}/exports/{{job}}/file"),
             get(video::timelines::export_file),
-        )
-        // The event stream: the person's timelines changed elsewhere, as Server-Sent Events (docs/DEVICES.md).
-        .route(&format!("{AT}/events"), get(events::device));
+        );
+    // The event stream: the person's photo edits (and timelines) changed elsewhere, as Server-Sent Events
+    // (docs/DEVICES.md, "The event stream").
+    let r = r.route(&format!("{AT}/events"), get(events::device));
     r.route_layer(axum::middleware::from_fn(devices::library_gate))
 }
 

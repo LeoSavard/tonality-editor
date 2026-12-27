@@ -82,7 +82,6 @@ pub struct Ingest {
     xtrans_bin: Kernel,
     downsample: Kernel,
     resample: Kernel,
-    sampler: wgpu::Sampler,
 }
 
 /// The textures `Ingest::encode_demosaic`'s passes write, kept from one frame to the next. A frame's passes ask
@@ -261,13 +260,8 @@ impl Ingest {
             )?,
             resample: k(
                 "ingest/resample.wgsl",
-                &[B::Uniform, B::TexF, B::Samp, B::Store(F::Rgba16Float)],
+                &[B::Uniform, B::Tex, B::Store(F::Rgba16Float)],
             )?,
-            sampler: gpu.device.create_sampler(&wgpu::SamplerDescriptor {
-                mag_filter: wgpu::FilterMode::Linear,
-                min_filter: wgpu::FilterMode::Linear,
-                ..Default::default()
-            }),
         })
     }
 
@@ -422,7 +416,7 @@ impl Ingest {
             wb: [wb[0], wb[1], wb[2], wb[1]],
             white: m.white,
             clip,
-            desat: 0.3,
+            desat: tonality_color::ingest::DESATURATION as f32,
             _unused: 0.0,
             sensor,
             _p: [0; 3],
@@ -637,22 +631,43 @@ impl Ingest {
             cur = t;
         }
         if cur.width() != tw || cur.height() != th {
-            let t = texture(gpu, tw, th, F::Rgba16Float);
-            self.resample.run(
-                gpu,
-                &mut enc,
-                &with([cur.width(), cur.height()], [tw, th]),
-                [tw, th],
-                &[
-                    Res::View(&view(&cur)),
-                    Res::Sampler(&self.sampler),
-                    Res::View(&view(&t)),
-                ],
-            );
-            cur = t;
+            cur = self.resample_into(gpu, &mut enc, &cur, [tw, th]);
         }
         gpu.queue.submit([enc.finish()]);
         cur
+    }
+
+    /// The chain's last pass alone: `src` resampled bilinearly to `size` (`shaders/ingest/resample.wgsl`), as
+    /// `downsample_to` runs it after its halvings. `RgbaF32::resampled` is its twin on the CPU, held to it by
+    /// `the_resample_is_its_cpu_twin`.
+    pub fn resample_to(&self, gpu: &Gpu, src: &wgpu::Texture, size: [u32; 2]) -> wgpu::Texture {
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        let out = self.resample_into(gpu, &mut enc, src, size);
+        gpu.queue.submit([enc.finish()]);
+        out
+    }
+
+    fn resample_into(
+        &self,
+        gpu: &Gpu,
+        enc: &mut wgpu::CommandEncoder,
+        src: &wgpu::Texture,
+        size: [u32; 2],
+    ) -> wgpu::Texture {
+        let params = IngestParams {
+            in_size: [src.width(), src.height()],
+            out_size: size,
+            ..bytemuck::Zeroable::zeroed()
+        };
+        let t = texture(gpu, size[0], size[1], F::Rgba16Float);
+        self.resample.run(
+            gpu,
+            enc,
+            &params,
+            size,
+            &[Res::View(&view(src)), Res::View(&view(&t))],
+        );
+        t
     }
 }
 
@@ -709,6 +724,99 @@ mod tests {
             let derived = ing.downsample_and_read(gpu, full.clone(), edge).unwrap();
             assert_eq!((proxy.width, proxy.height), (derived.width, derived.height));
             assert!(proxy.data == derived.data, "at {edge}, the same pixels");
+        }
+    }
+
+    /// The resample on the GPU is `RgbaF32::resampled` on the CPU: the same values, as the half floats the GPU stores
+    /// (rounded toward zero, docs/PEER.md S-38), on whatever GPU runs this. The one thing left to a GPU is the last
+    /// bit of a single-precision multiply-add (fused or not): where the CPU's result sits within a few of its last
+    /// bits of a half's edge, that bit can take the GPU's store across it. Such a value may differ by one half step
+    /// and no more, must be that close to the edge, and must be rare. At the picture's own size the fractions are
+    /// all zero and the two agree to the bit.
+    #[test]
+    fn the_resample_is_its_cpu_twin() {
+        let Ok(gpu) = crate::test_gpu() else {
+            eprintln!("skipped: no GPU");
+            return;
+        };
+        let ing = Ingest::new(gpu).unwrap();
+        let (w, h) = (157u32, 103u32);
+        // Values a half holds exactly, as the texture does, laid out as a picture is: light that falls smoothly
+        // from 16× the clip to the dark over the frame, with a sensor's grain on it, a hard edge, and a strip
+        // just below zero as the demosaic leaves beside an edge. (Values drawn at random, with neighbours of
+        // opposite sign, would cancel in the blend and make a last bit of single precision look like hundreds.)
+        let data: Vec<f32> = (0..w * h * 4)
+            .map(|i| {
+                let (p, c) = (i / 4, i % 4);
+                let (x, y) = ((p % w) as f32 / w as f32, (p / w) as f32 / h as f32);
+                let hash = i.wrapping_mul(2654435761);
+                let grain = ((hash >> 8) % 1000) as f32 / 1000.0 - 0.5;
+                let light = 16.0
+                    * 2f32.powf(-17.0 * (0.6 * x + 0.4 * y))
+                    * [1.0, 0.8, 0.6, 0.5][c as usize];
+                let v = if y > 0.9 && x < 0.3 {
+                    -0.01 * x * (1.0 + 0.1 * grain)
+                } else if x > 0.7 && y < 0.5 {
+                    light * 0.1 * (1.0 + 0.05 * grain)
+                } else {
+                    light * (1.0 + 0.05 * grain)
+                };
+                half::f16::from_f32(v).to_f32()
+            })
+            .collect();
+        let src = RgbaF32 {
+            width: w,
+            height: h,
+            data,
+        };
+        let tex = crate::upload_rgba16(gpu, &src);
+        let toward_zero = |v: f32| -> f32 {
+            let n = half::f16::from_f32(v);
+            if n.to_f32().abs() > v.abs() {
+                half::f16::from_bits(n.to_bits() - 1).to_f32()
+            } else {
+                n.to_f32()
+            }
+        };
+        let ulp = |v: f32| f32::from_bits(v.abs().to_bits() + 1) - v.abs();
+        for size in [[150, 98], [97, 64], [156, 103], [157, 103], [1, 1]] {
+            let got = crate::read_rgba16(gpu, &ing.resample_to(gpu, &tex, size)).unwrap();
+            let want = src.resampled(size[0], size[1]);
+            assert_eq!((got.width, got.height), (size[0], size[1]));
+            let mut on_an_edge = 0;
+            for (i, (&g, &v)) in got.data.iter().zip(&want.data).enumerate() {
+                let t = toward_zero(v);
+                if g.to_bits() == t.to_bits() {
+                    continue;
+                }
+                let (gh, th) = (half::f16::from_f32(g), half::f16::from_f32(t));
+                let one_step = (gh.to_bits() as i32 - th.to_bits() as i32).abs() == 1
+                    && g.is_sign_negative() == t.is_sign_negative();
+                // The edge between them: `g` when the GPU went past it, `t` when it stopped short of it.
+                let edge = if g.abs() > t.abs() { g } else { t };
+                assert!(
+                    one_step && (v - edge).abs() <= 8.0 * ulp(v),
+                    "{size:?}, value {i}: the GPU stored {g} ({:#06x}), the CPU computed {v} (stored {t}, {:#06x})",
+                    gh.to_bits(),
+                    th.to_bits()
+                );
+                on_an_edge += 1;
+            }
+            eprintln!(
+                "{size:?}: {on_an_edge} of {} values on a half's edge",
+                got.data.len()
+            );
+            if size == [w, h] {
+                assert_eq!(
+                    on_an_edge, 0,
+                    "at the picture's own size, every fraction is zero"
+                );
+            }
+            assert!(
+                on_an_edge * 1000 <= got.data.len(),
+                "{size:?}: {on_an_edge} values of {} moved by a half step",
+                got.data.len()
+            );
         }
     }
 

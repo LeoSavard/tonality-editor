@@ -32,7 +32,8 @@ const LIGHT_RAMP_WIDTH: f64 = 1.0;
 pub fn light_stops(u: f64, light: [f32; 4]) -> f64 {
     let ramp = |t: f64| {
         let x = (t / LIGHT_RAMP_WIDTH).clamp(0.0, 1.0);
-        LIGHT_RAMP_WIDTH * x.powi(3) * (1.0 - 0.5 * x) + (t - LIGHT_RAMP_WIDTH).max(0.0)
+        // `x * x * x`, as `light_ramp` in `develop/light.wgsl` and the phone write it: one spelling of the cube.
+        LIGHT_RAMP_WIDTH * x * x * x * (1.0 - 0.5 * x) + (t - LIGHT_RAMP_WIDTH).max(0.0)
     };
     let [h, s, k, _] = light.map(f64::from);
     (1.0 + k) * (u + h * ramp(u - LIGHT_RAMP_FROM) + s * ramp(-u - LIGHT_RAMP_FROM))
@@ -527,6 +528,26 @@ fn profile_pass(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The ramp's cube is spelled `x * x * x`, as the shader and the phone spell it; it was `x.powi(3)`. The two
+    /// are the same number, bit for bit, in f64 and as the f32 the uniform carries, over the whole range the
+    /// ramp is asked at (its `x` is clamped to 0…1; the sweep goes well past both ends).
+    #[test]
+    fn the_ramps_cube_is_the_same_number_either_way() {
+        let ramp = |t: f64, cube: &dyn Fn(f64) -> f64| {
+            let x = (t / LIGHT_RAMP_WIDTH).clamp(0.0, 1.0);
+            LIGHT_RAMP_WIDTH * cube(x) * (1.0 - 0.5 * x) + (t - LIGHT_RAMP_WIDTH).max(0.0)
+        };
+        let mut n = 0;
+        for i in -4000..=4000 {
+            let t = i as f64 * 1e-3;
+            let (a, b) = (ramp(t, &|x| x.powi(3)), ramp(t, &|x| x * x * x));
+            assert_eq!(a.to_bits(), b.to_bits(), "f64 at t = {t}: {a} against {b}");
+            assert_eq!((a as f32).to_bits(), (b as f32).to_bits(), "f32 at t = {t}");
+            n += 1;
+        }
+        assert_eq!(n, 8001);
+    }
 
     /// At rest, grading is off and packs to zeros; a wheel pushes chroma along its hue with no lightness
     /// change, and Balance moves the crossover.

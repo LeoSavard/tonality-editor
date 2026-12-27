@@ -199,6 +199,17 @@
     "server": {
      "type": "string"
     },
+    "storage": {
+     "type": "object",
+     "fields": {
+      "path": {
+       "type": "string"
+      },
+      "revision": {
+       "type": "number"
+      }
+     }
+    },
     "version": {
      "type": "string"
     },
@@ -218,6 +229,9 @@
        "type": "boolean"
       },
       "formats": {
+       "type": "boolean"
+      },
+      "laneGrades": {
        "type": "boolean"
       },
       "laneSpeeds": {
@@ -299,6 +313,52 @@
     },
     "token": {
      "type": "string"
+    }
+   }
+  },
+  "device.storage": {
+   "type": "object",
+   "fields": {
+    "day": {
+     "type": "string"
+    },
+    "kinds": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "fields": {
+       "example": {
+        "type": "string"
+       },
+       "folder": {
+        "type": "string"
+       },
+       "immich": {
+        "type": "boolean"
+       },
+       "kind": {
+        "type": "string"
+       },
+       "label": {
+        "type": "string"
+       },
+       "monthLocale": {
+        "type": "string",
+        "nullable": true
+       },
+       "path": {
+        "type": "string",
+        "nullable": true
+       },
+       "template": {
+        "type": "string",
+        "nullable": true
+       }
+      }
+     }
+    },
+    "revision": {
+     "type": "number"
     }
    }
   },

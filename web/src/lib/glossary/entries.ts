@@ -396,7 +396,7 @@ export const ENTRIES: Entry[] = [
 		body: [
 			'A picture is three layers of light, red, green and blue, and a fourth, alpha, for how opaque it is. Here each column is a channel and its block says where its values come from: red and blue in each other’s place turn a blue sky orange, and a block turned off leaves its channel empty. A photo is opaque, so alpha’s own block is full everywhere: in a colour’s column it fills that colour, and a colour in alpha’s column makes the photo as opaque as that colour is bright.',
 			'On a RAW the swap can be made on the photosites: on what the camera’s own red, green and blue filters let through, white-balanced and exposed, before the light and colour tools. Those filters overlap, so the colours come out unlike a swap of the finished picture, and every later tool works on the result. A JPEG, HEIC or TIFF has only its finished picture left.',
-			'Where alpha lets the photo through, the background shows: a colour, or with no fill nothing. An exported TIFF keeps that transparency; a JPEG can’t hold any and is black there.'
+			'Where alpha lets the photo through, the background shows: a colour, or with no fill nothing. An exported PNG or TIFF keeps that transparency; a JPEG can’t hold any and is black there.'
 		],
 		formulas: [
 			{ tex: 'c_{\\text{out}} = S\\, c_{\\text{in}}', says: 'On the finished picture: S has one 1 in each row, at the channel feeding it, or none when that block is off; c is the pixel in linear sRGB.' },
@@ -834,6 +834,22 @@ export const ENTRIES: Entry[] = [
 		],
 		code: [{ file: 'crates/api/src/immich_footage.rs', symbol: 'pub async fn send(' }],
 		related: ['take', 'develop-take']
+	},
+	{
+		id: 'storage-scheme',
+		term: 'Where files go',
+		short: 'For each kind sent here, its folder on this server and the folders made in it from the day.',
+		body: [
+			'Photos, a camera’s clips, the phone’s takes and the phone’s films and pictures each have a folder, one of this server’s that takes that kind, and a scheme: the folders made under it from the day the file was taken, such as 2026/12.December/2026-12-26, then the file under its own name. A take keeps its own folder under the day’s.',
+			'A scheme is written as a storage template, as Immich writes its own: {{y}} the year, {{MM}} the month’s number, {{MMMM}} its name in the language chosen, {{dd}} the day, then {{filename}}. All in one folder is {{filename}} alone.',
+			'A change applies to what arrives next. Nothing already filed moves, and a take begun before goes on filling its folder. A folder Immich files itself, and what is sent to Immich, keep Immich’s own scheme.',
+			'The server’s administrator sets these; everyone else, and every paired phone, can see them. The phone shows where each kind will land before it sends.'
+		],
+		code: [
+			{ file: 'crates/api/src/storage.rs', symbol: 'pub(crate) fn scheme(' },
+			{ file: 'crates/template/src/lib.rs', symbol: 'pub fn render_dir(' }
+		],
+		related: ['take', 'footage-in-immich']
 	}
 ];
 

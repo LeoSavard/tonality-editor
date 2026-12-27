@@ -55,7 +55,7 @@ grant, behind the token as everything under the prefix.
 | GET | `/api/device/library/assets/{key}/mosaic`, `…/mosaic/data` | none: what LibRaw unpacked of the photo, described, and its samples, for the phone's own ingest (below); `422` with a sentence where there is none |
 | GET | `/api/device/library/luts`, `…/luts/{id}/file` | `/api/luts`, `/api/luts/{id}/file` (module `luts`): the install's LUTs; one's `.cube` exactly as it was uploaded |
 | GET | `/api/device/library/stocks`, `…/stocks/{id}`, `…/stocks/{id}/file`, `…/stocks/{id}/profile` | `/api/stocks`, `/api/stocks/{id}`, `…/file`, `…/profile` (module `film`): the install's stocks; one as the browser renders it (`model` for black and white, `slide` for colour); its file as it was imported; a colour stock's profile (binary, `SlideProfile::to_bytes`) |
-| GET | `/api/device/library/assets/{key}/proxy?long_edge=[&camera_tone_map=false]` | `/api/assets/{key}/proxy`: RGBA16F, compressed as `Accept-Encoding` asks (br, gzip; zstd only when asked). With the tone map a ProRAW carries; `camera_tone_map=false` without it, for an edit that has it off (`…/render`'s `cameraToneMap`) |
+| GET | `/api/device/library/assets/{key}/proxy?long_edge=[&camera_tone_map=false]` | `/api/assets/{key}/proxy`: RGBA16F, compressed as `Accept-Encoding` asks (br, gzip; zstd only when asked). With the tone map a ProRAW carries; `camera_tone_map=false` without it, for an edit that has it off (`…/render`'s `cameraToneMap`). Its `ETag` names the photo, the size and the generation that made it, with `Cache-Control: private, no-cache`: a client keeps its copy and asks again with `If-None-Match`, answered 304 at once while that holds, the new proxy as soon as a generation moves |
 | GET | `/api/device/library/assets/{key}/thumb` | `/api/assets/{key}/thumb` |
 | GET, PUT | `/api/device/library/assets/{key}/edit` | `/api/assets/{key}/edit` |
 | GET | `/api/device/library/assets/{key}/history` | `/api/assets/{key}/history` |
@@ -67,15 +67,15 @@ grant, behind the token as everything under the prefix.
 | GET | `/api/device/library/video/library` | `/api/video/library` (module `video`; the scan's choice stays the browser's) |
 | GET | `/api/device/library/video/folders/{root}/list?dir=` | `/api/video/folders/{root}/list` |
 | GET | `/api/device/library/video/clips?offset=&limit=&q=&<tag>=` | `/api/video/clips` |
-| GET | `/api/device/library/video/clips/{key}` | `/api/video/clips/{key}`: the clip, the edit, the grade |
-| PUT | `/api/device/library/video/clips/{key}/edit` | `/api/video/clips/{key}/edit` |
+| GET | `/api/device/library/video/clips/{key}` | `/api/video/clips/{key}`: the clip, the edit, and `grade`, the clip's grade in the library to read (`null` as it came; an edit from before grades were settings has `still` and its still's edit here: VIDEO.md, "A clip's grade") |
+| PUT | `/api/device/library/video/clips/{key}/edit` | `/api/video/clips/{key}/edit`: the whole edit, as read with `grade` changed (a field left out is as it came; leave `still` out, it is the server's); a grade saved clears an old edit's `still`, an identity grade is kept as none, and before the grade changes every piece of the person's timelines with no grade of its own is given the one it played with (VIDEO.md, "A clip's grade"; PEER.md S-73) |
 | GET | `/api/device/library/video/clips/{key}/poster` | `/api/video/clips/{key}/poster` |
 | POST, GET | `/api/device/library/video/clips/{key}/proxy`, `…/proxy.mp4` | the preview made, then played by ranges |
 | GET, POST | `/api/device/library/video/timelines` | `/api/video/timelines` (module `video-editor`): the person's timelines, one made |
-| GET, PUT, DELETE | `/api/device/library/video/timelines/{id}` | `/api/video/timelines/{id}`: its version as `head` and `ETag`; a save names the version it was made from (`If-Match`) and its session (`X-Tonality-Session`), and one from a version since moved past is merged, or kept apart with its clash (VIDEO.md, "A timeline's history") |
+| GET, PUT, DELETE | `/api/device/library/video/timelines/{id}` | `/api/video/timelines/{id}`: its version as `head` and `ETag`; a save names the version it was made from (`If-Match`) and its session (`X-Tonality-Session`), and one from a version since moved past is merged, or kept apart with its clash (VIDEO.md, "A timeline's history"). Each piece's own grade is its `grade`, an item's in `items[]` and a video's on a lane in `overlays[]`, its clip's where it has none (VIDEO.md, "A clip's grade") |
 | GET, POST, PUT, DELETE | `/api/device/library/video/timelines/{id}/history`, `…/history/checkout`, `…/history/{node}`, `…/history/{node}/label`, `…/history/{node}/after` | its versions (each with `session` and `summary`, what changed from its parent in the phone's words), one made current again, what one holds (read without opening it), one named, every version after one deleted |
 | POST | `/api/device/library/video/timelines/{id}/export` | `/api/video/timelines/{id}/export` (`{ codec, edits }`): the saved timeline exported without the device sending it again, with the device's own edits of its clips where it gives them (`edits`, by key, as the body export's); `202` with `{ jobId, file }`, polled at `/api/device/video/jobs/{id}` and fetched at `…/file`, as the device's other video jobs. A clip `GET` names as `pending` (the phone's own film of a take it sent, `from.take`) is developed here first, in the same job (stage `develop`; VIDEO.md, "Timelines") |
-| GET | `/api/device/library/events[?since=]` | `/api/events` (module `video-editor`): the event stream, below |
+| GET | `/api/device/library/events[?since=]` | `/api/events`: the event stream, below (every build; `timeline` events need module `video-editor`) |
 | GET | `/api/device/library/panoramas` | `/api/panoramas` (modules `devices` and `video`): the panoramas' packages sent here, below ("Panoramas") |
 | GET, PUT | `/api/device/library/panoramas/{id}` | `/api/panoramas/{id}`: one package; `{ merge }` changes when it is merged |
 | POST, DELETE | `/api/device/library/panoramas/{id}/merge` | `/api/panoramas/{id}/merge`: merge it now, or give the merge up |
@@ -230,11 +230,12 @@ developed picture (JPEG, HEIC, PNG, TIFF). The phone develops those from the pro
 
 ### The event stream
 
-`GET /api/device/library/events` (module `video-editor`; `crates/api/src/events.rs`) tells the phone, as it
-happens, that one of its person's timelines or photo edits changed: on this phone, on another, or in a browser.
-Without it a device learns of another's change only by fetching. The browser has the same stream at `GET
-/api/events`, for the signed-in person; the timeline page and the photo editor listen to it (`web/src/lib/events.ts`,
-one stream for the page).
+`GET /api/device/library/events` (`crates/api/src/events.rs`) tells the phone, as it happens, that one of its
+person's photo edits or timelines changed: on this phone, on another, or in a browser. Without it a device learns
+of another's change only by fetching. The stream is in every build; `edit` events always, `timeline` events only
+on a server with module `video-editor` (`capabilities.events.kinds` says which this one sends). The browser has
+the same stream at `GET /api/events`, for the signed-in person, named `events` in its `GET /api/capabilities`; the
+timeline page and the photo editor listen to it (`web/src/lib/events.ts`, one stream for the page).
 
 - **Auth.** As every library route: the device's token (`Authorization: Bearer`), over HTTPS, and the `library`
   grant (`403` without). It runs as the device's person and carries only that person's events, never another's. A
@@ -247,7 +248,7 @@ one stream for the page).
   | `event:` | `data:` | When |
   |---|---|---|
   | `ready` | `{}` | First, on a connection without `since`: its `id` is where the stream starts; keep it as the last id heard |
-  | `timeline` | `{ "id": "<timeline id>", "head": "<version id>", "updated": <ms>, "deleted": false, "at": <ms> }` | A timeline of the person's has a new head: made (`head` is `original`), saved (a merge and a fork too), a version made current again (`…/history/checkout`), the versions after one deleted (`…/history/{node}/after`); naming a version sends none |
+  | `timeline` | `{ "id": "<timeline id>", "head": "<version id>", "updated": <ms>, "deleted": false, "at": <ms> }` | (Module `video-editor`.) A timeline of the person's has a new head: made (`head` is `original`), saved (a merge and a fork too), a version made current again (`…/history/checkout`), the versions after one deleted (`…/history/{node}/after`); naming a version sends none |
   | `timeline` | the same, `"deleted": true` | It was deleted: `head` the last it was, `updated` when |
   | `edit` | `{ "key": "<key>", "head": "<version id>", "etag": "<edit etag>", "at": <ms> }` | A photo of the person's had its history written (`PUT …/assets/{key}/edit`, a merge and a fork too; `…/history/checkout`; `…/history/{node}/after`; `…/history/{node}/label`; a virtual copy made, renamed or removed): `key` is the full key the route named, `<photo key>` or `<photo key>~<copy id>` for a save to a virtual copy, `head` that entry's head after the write and `etag` its edit's, as `GET …/assets/{key}/edit` answers them. Example: `contract/server/event-edit.json` |
   | `reset` | `{ "reason": "restarted" \| "too-old" \| "unknown" }` | What came after `since` can't be told: fetch the list and any open timeline again, then go on with this stream |
@@ -260,7 +261,7 @@ one stream for the page).
   shows it; one with changes unsaved does nothing now and saves as it would have, since the save's three-way merge
   puts both sides together (DESIGN.md §4, "Edit history"), the answer saying `merged` or `conflict`. A device's own
   save comes back as the head its answer gave. `capabilities.events.kinds` lists the kinds this server sends
-  (`timeline`, `edit`); skip an `event:` you don't know.
+  (`["timeline", "edit"]`, or `["edit"]` without module `video-editor`); skip an `event:` you don't know.
 - **Ids.** `<epoch>-<n>`: `epoch` is random at each start of the server, `n` counts up from 1 across every person's
   events (so a person's own ids have gaps). Keep the last id heard, of any event; compare ids only for equality.
 - **Resuming.** Reconnect with `?since=<last id>` or the standard `Last-Event-ID: <last id>` header (an
@@ -342,8 +343,9 @@ in the editor are already there.
 | Method | Path | Purpose |
 |---|---|---|
 | POST | `/api/device/pair` | A pairing code for a token (above) |
-| GET | `/api/device/capabilities` | This server's modules, models and limits, so the app offers only what it can do; `panoramas` (`{ receive: true, finished, merge, ways }`, or `null` without module `video`) says a panorama's package is taken through `/api/device/push`, whether the phone's own merge of it is taken in place of its frames (`finished`, "Panoramas" below), whether this server merges it (`merge`: its worker's `panoramaMerge`) and the ways it can (`ways`: `["phone", "larger", "server", "cylinder"]`, "Panoramas" below; `[]` where it merges none; `contract/server/capabilities-panoramas.json`); `events` (`{ path, kinds, resume }`, or `null` without module `video-editor`) names the event stream and the kinds it sends (`kinds`: `timeline`, `edit`); `masks` (`{ assets: true }`, or `null` without module `masks`) says the routes below give a photo's masks; `limits` (`{ upload, device, keepDays }`, bytes and days) bound the uploads |
+| GET | `/api/device/capabilities` | This server's modules, models and limits, so the app offers only what it can do; `panoramas` (`{ receive: true, finished, merge, ways }`, or `null` without module `video`) says a panorama's package is taken through `/api/device/push`, whether the phone's own merge of it is taken in place of its frames (`finished`, "Panoramas" below), whether this server merges it (`merge`: its worker's `panoramaMerge`) and the ways it can (`ways`: `["phone", "larger", "server", "cylinder"]`, "Panoramas" below; `[]` where it merges none; `contract/server/capabilities-panoramas.json`); `events` (`{ path, kinds, resume }`) names the event stream and the kinds this build sends (`kinds`: `edit` always, `timeline` with module `video-editor`); `masks` (`{ assets: true }`, or `null` without module `masks`) says the routes below give a photo's masks; `limits` (`{ upload, device, keepDays }`, bytes and days) bound the uploads; `storage` (`{ path, revision }`) names where each kind goes ("Where files go", below) and its settings' revision |
 | DELETE | `/api/device/self` | Unpaired on the phone: the device is removed here too, and its token stops working |
+| GET | `/api/device/storage?day=yyyy-mm-dd` | Where each kind of footage goes on this server, to show before sending ("Where files go", below); `304` to `If-None-Match` with its `ETag` |
 | POST | `/api/device/assets/{key}/claim` | "I have this photo": `{ nonce, expiresIn, proved }`, a challenge, or `404` if the server doesn't have it (below) |
 | POST | `/api/device/assets/{key}/claim/answer` | `{ nonce, answer }`: the challenge answered. `200` with the photo as held, `{ key, uploaded, size, expiresIn }`; `403` for a wrong answer; `409` for a challenge not open |
 | PUT | `/api/device/assets/{key}?name=<file name>` | Upload the original, the body the whole file. The server checks that its SHA-1 is `key` (`422` if not, and nothing is kept); `201` with the photo as held |
@@ -440,13 +442,14 @@ rest of the owner's footage, where Tonalité NLE's server reads them. This modul
 the same token, the same prefix and its limits.
 
 - **Where they go:** `[devices] videos`, a folder of its own, never a photo root. A file is filed as
-  `<videos>/<the day's folders>/<take>/<name>`: the day the phone says it was recorded, written by
-  `videos_template` (a storage template, as a root's: `{{y}}/{{y}}-{{MM}}-{{dd}}` unless set, so
-  `2026/2026-12-12`; a library that keeps its videos as `{{y}}/{{MM}}.{{MMMM}}/{{y}}-{{MM}}-{{dd}}` gets
-  `2026/12.December/2026-12-12`, beside its own), then the take's own folder as the phone names it
-  (`run-20261212-114726-camera-60-mosaic-400/take-01`, up to four segments), then the file (`mosaic.mov`,
-  `mosaic.json`, `developed.mov`, …). A take's files stay together, as the phone wrote them. A template whose folders
-  would lead outside the videos folder files nothing.
+  `<videos>/<the day's folders>/<take>/<name>`: the day the phone says it was recorded, written by the takes' scheme
+  (Settings → Storage, "Where files go" below; until one is saved, `videos_template`, a storage template as a
+  root's: `{{y}}/{{y}}-{{MM}}-{{dd}}` unless set, so `2026/2026-12-12`; a library that keeps its videos as
+  `{{y}}/{{MM}}.{{MMMM}}/{{y}}-{{MM}}-{{dd}}` gets `2026/12.December/2026-12-12`, beside its own), then the take's own
+  folder as the phone names it (`run-20261212-114726-camera-60-mosaic-400/take-01`, up to four segments), then the
+  file (`mosaic.mov`, `mosaic.json`, `developed.mov`, …). A take's files stay together, as the phone wrote them: a
+  run already filed under an earlier scheme goes on filling where it is. A template whose folders would lead outside
+  the videos folder files nothing.
 - **Names:** letters, digits, `.`, `_` and `-`, none starting with a dot; anything else is refused, so nothing can
   be written outside the folder.
 - **Resumable:** a phone's connection comes and goes, and a take is tens of gigabytes. Each file is sent in pieces
@@ -569,6 +572,82 @@ chosen folders' files into `POST /api/device/push/plan` (its dry run), then send
 handlers (`crate::push`) already take the device where there is one: its uploads are its own, as a phone's footage is.
 They are mounted (above); which grant the tool needs is still the owner's word (sending photos into the editing
 folder is more than `helper`).
+
+### Where files go
+
+*Asked by the owner on 2026-12-26: "There should be a configuration page in the server settings where a user
+configures their destination folder and storage scheme. This gets stored as a config field for the phone to refer to.
+Different servers will have different storage configurations, and the clients must respect them." Their answers the
+same day: a folder and a scheme for each kind, each starting from what the server did before; a change applies to new
+arrivals only; the phone shows where each kind will land before it sends, and filing stays the server's ("tasks for
+the server to handle"); with sign-in only Immich's administrator changes them, everyone signed in and every paired
+device reads them. Built: `crates/api/src/storage.rs`, Settings → Storage (docs/UI.md, "Storage"), docs/VIDEO.md,
+"Storage settings".*
+
+Each kind of footage sent here has a **folder** (one of this server's that takes that kind, by the name the server
+gives it: a photo folder's `[[roots]] name`, *Videos* for `[devices] videos`; never a path on the server), a
+**scheme** (the folders made under it from the day, a storage template as Immich writes one), and the language its
+months' names are written in. The kinds:
+
+| `kind` | What | Where it may go | The configuration's, before anything is saved |
+|---|---|---|---|
+| `photos` | A photo sent from a computer or uploaded from the browser; a panorama's merged DNG | any photo folder (with Send footage; the editing folder alone without it) | `[push] photos`, else the editing folder, by that root's `template` |
+| `clips` | A camera's clip sent from a computer, under its own name | the videos folder | `[devices] videos_template` |
+| `takes` | One of the phone's takes: the day's folders, then the take's own (`run-…/take-NN/`) | the videos folder | `[devices] videos_template` |
+| `imports` | The phone's films and pictures (`imported`, its library's `Videos/` and `Pictures/`): the day's folders, then `imported/` | the videos folder, or the person's Immich ("Footage in Immich") | `[devices] videos_template` |
+
+`GET /api/device/storage`, by the device's token, read only, answers where each goes **on this server**, with an
+example for a day (`?day=yyyy-mm-dd`, today by the server's clock where absent):
+
+```json
+{
+  "revision": 3,
+  "day": "2026-12-26",
+  "kinds": [
+    { "kind": "photos", "label": "Photos", "folder": "Library",
+      "template": "{{y}}/{{MM}}.{{MMMM}}/{{y}}-{{MM}}-{{dd}}/{{filename}}", "monthLocale": "en",
+      "path": "2026/12.December/2026-12-26/IMG_0001.DNG",
+      "example": "Library › 2026/12.December/2026-12-26/IMG_0001.DNG", "immich": false },
+    { "kind": "clips", "label": "A camera's clips", "folder": "Videos", "template": "{{y}}/{{filename}}",
+      "monthLocale": "en", "path": "2026/C0001.MP4", "example": "Videos › 2026/C0001.MP4", "immich": false },
+    { "kind": "takes", "label": "The phone's takes", "folder": "Videos",
+      "template": "{{y}}/{{y}}-{{MM}}-{{dd}}/{{filename}}", "monthLocale": "en",
+      "path": "2026/2026-12-26/run-20261226-101500-camera/take-01/mosaic.mov",
+      "example": "Videos › 2026/2026-12-26/run-20261226-101500-camera/take-01/mosaic.mov", "immich": false },
+    { "kind": "imports", "label": "The phone's films and pictures", "folder": "Your Immich library",
+      "template": null, "monthLocale": null, "path": null,
+      "example": "Your Immich library, filed by Immich's storage template", "immich": true }
+  ]
+}
+```
+
+- **`kinds`**, in that order, only those this server takes now: a kind missing has nowhere to go here (no videos
+  folder, no photo folder), and the phone sends none of it. `label` is how both sides name the kind (docs/UI.md,
+  "Storage").
+- **`folder`**, **`path`** and **`example`** are what the phone shows, as they are: `path` inside the folder, ending
+  in a file such a kind sends (`IMG_0001.DNG`, `C0001.MP4`, a take's `mosaic.mov` under its run and take, an
+  import's `IMG_0002.MOV` under `imported/`), and `example` the two joined by ` › `. The phone never renders a
+  template: `template` and `monthLocale` are there to show the scheme by name, never to file by.
+- **`immich`**: Immich decides where it goes. Either the folder is one Immich files itself (its internal library,
+  `moves_files`: `template` is Immich's, as the configuration writes it, and can't be changed here), or the phone's
+  films and pictures go to the person's Immich ("Footage in Immich"): `folder` is *Your Immich library*, and
+  `template`, `monthLocale` and `path` are `null`. A take's developed film goes to Immich too where footage does; its
+  take's other files stay in the take's folder, as `takes` says.
+- **`revision`** counts the saves (0: nothing saved; the configuration's in force). `/api/device/capabilities` gives
+  it too (`storage: { path, revision }`), so a phone reading capabilities knows when to ask again. The answer's
+  `ETag` is its own content's: sent back in `If-None-Match`, an answer unchanged is `304` with no body (and
+  `Cache-Control: no-cache`, so each read asks). The examples are for a day, so the answer changes from one day to
+  the next.
+- **When to read it:** once paired, and before each send (the takes, the imports, a folder through
+  `/api/device/push`), then show where each kind of what is about to go will land.
+- **What it is not:** the phone files nothing by it. Every route that takes footage (`/api/device/footage`,
+  `/api/device/push`) decides the path itself, by the settings in force when the file arrives, and answers it
+  (`path`, a plan's `dest` and `folder`). A change applies to what arrives next: nothing filed moves, a take begun
+  before goes on filling its own folder (and is found there, by `{ day, take }`), and a file of the phone's imports
+  sent again is known where it was filed. Panoramas' packages stay in this server's own storage, never set here.
+
+Set on the web (Settings → Storage; `GET`/`PUT /api/settings/storage`, docs/VIDEO.md, "Storage settings"), by the
+server's administrator (an Immich administrator; anyone, without sign-in); a device never sets them.
 
 ### Panoramas
 

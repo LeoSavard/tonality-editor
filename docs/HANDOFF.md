@@ -3,7 +3,7 @@
 *Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
 Where the work stands, what waits on the owner, and what comes next. Read this first, then ARCHITECTURE.md (the
-code map) and DESIGN.md (the specification). The sections below are dated, newest first. Last updated 2026-12-22.
+code map) and DESIGN.md (the specification). The sections below are dated, newest first. Last updated 2026-12-26.
 
 ## What this repository is
 
@@ -34,7 +34,47 @@ machine without a GPU encoder catches the contract's machine-dependent values (b
 2026-12-22).
 
 **Landed since 2026-12-21** (newest first; PEER.md has the details the phone needs):
-- **Channels: each channel fed by another, or turned off** (branch `channel-swap`, from main, not merged; PEER S-63;
+- **A clip's grade is its settings, not a frame** (branch `clip-grades`, from main, not merged; PEER S-73, answering
+  P-85; the owner, 2026-12-26: "just save the settings that made the grade and apply them to the clip and any later
+  frame that's used for grading"; VIDEO.md, "A clip's grade"). Grade this frame opens the frame at the clip's grade
+  as it stands and its edit comes back as the clip's `grade`, the frame thrown away; an edit from before (a `still`)
+  renders as it did until its grade is first saved. A timeline's piece keeps its own grade (an item's, and now a lane
+  video's, rendered by the export and the viewer: `video.laneGrades`), graded with the timeline page's Grade tool; a
+  clip put on a timeline takes a copy of its library grade, and before a library grade changes the server gives every
+  piece with none of its own the grade it played with, so no timeline's look changes. An identity grade
+  (`tonality_video::edit::is_identity_grade`) is none: no graded preview, no develop. Smoke `video-grades`. To land
+  with the phone's branch of the same name.
+- **The proxy's resample is explicit arithmetic** (branch `resample-explicit`, a pull request for the owner to judge on
+  output and speed, not merged): `shaders/ingest/resample.wgsl` reads its four texels with `textureLoad` and writes
+  the blend out in place of a hardware bilinear sampler, whose fixed-point weights differed from one GPU to the next
+  (the phone's finding: mean ΔE2000 0.02 between its Mac-made vectors and this NVIDIA, the full-size pictures
+  agreeing). `INGEST_GENERATION` 9: every cached proxy is made again once; a photo's export reads the demosaic and is untouched
+  (a photo placed small in a video frame, and the frame-wide maps of a tiled export, go through the pass too).
+  `RgbaF32::resampled` is the pass on the CPU, held to the GPU by `the_resample_is_its_cpu_twin`; `tonality-dev
+  proxy-drift` measures two GPUs against each other (DESIGN.md, "Explicit bilinear in the proxy's resample"; PEER.md
+  S-71). The phone's `Picture.resampled` and its `kernels.json` follow (the sampler binding is gone).
+- **The browser's own decode reads a DNG's tags as the server does** (branch `fix/stale-home-smokes`, not merged): the
+  camera profile a DNG carries (forward matrices, hue/saturation maps, look table) and the gain a mosaic of the phone
+  states. The TIFF walk and both readers moved from `tonality_raw::linear_dng` into `tonality_color::dng`, which the
+  worker still runs and the colour wasm now does too (`sc_dng_color`); `develop.ts` merges what it returns into the
+  colour model LibRaw's matrices give. The page copies the file's first megabyte into the wasm and then only the
+  byte ranges the reader asks for: of the 47 MB `xtrans-blown.dng`, whose profile sits past a 20 MB embedded original,
+  1.2 MB. `raw-parity` passes on all four of its files. The editor already drew an imported RAW with the server's
+  colour model (`meta.info.color`), so nothing on screen changes: the browser's own model is what now agrees, the one
+  a page with no server would render with (SERVERLESS.md).
+- **A photo of the phone's own camera opens at the gain it states** (branch `as-seen`, on `panorama-own-exposure`, not
+  merged; PEER S-65, answering P-74; the owner's S18, 2026-12-25: "Yes, they should open at their stated exposure"). A
+  mosaic DNG whose IFD 0's `Software` begins `Tonalit` takes its `BaselineExposure`, finite and within ±8, in the place of
+  the stand-in 1.15 (`linear_dng::stated_by_tonalite`, read as LibRaw opens the file; `META_REVISION` 8, so cached
+  metadata is read again). Every other maker's mosaic keeps 1.15. The browser's own RAW decode of a dropped file
+  (`web/src/lib/local/develop.ts`) reads it too since 2026-12-25 (the entry above), so it no longer opens such a file at
+  1.15. To land with `panorama-own-exposure` and the phone's `as-seen`.
+- **The phone's method opens a panorama as bright as its frames, here too** (branch `panorama-own-exposure`, from main, not
+  merged; PEER S-64): `Tonalité stitch 7`, `stitch::opens`. The values are method 6's; only `BaselineExposure` differs. To
+  land with the phone's branch of the same name, and with P-74 (a photo of the phone's own camera opened at the gain it
+  states), which is not in it: without P-74 a package's frames open here at 1.15 beside a panorama that does not. The
+  server's own solve (`own`) writes its middle frame's colour, so it follows P-74 by itself.
+- **Channels: each channel fed by another, or turned off** (branch `channel-swap`; merged, PR #71, 2026-12-25; PEER S-63;
   "Channels", below, and DESIGN.md §7). To land with the phone's branch of the same name.
 - **The phone's method draws a wide panorama flat, and one all the way round whole, here too** (branch
   `panorama-wide-flat`, stacked on `panorama-stated-gain`, not merged; PEER S-61; "Flat with its far edges cut", below):
@@ -145,6 +185,25 @@ were blessed on 2026-12-22.
 (P-37) and plays the Level slider while it moves (P-38), on its branch `web-ui-port`. Answered in S-38: P-23,
 P-24, P-27, P-36, P-41. For the owner: P-25 (device routes to import and remove a colour stock) and P-42 (a panorama
 package, merged on the server and kept whole by Send footage).
+## Storage settings: where files go (2026-12-26), branch `storage-settings`
+
+The owner asked for a page in the server's settings where the destination folder and the storage scheme are set,
+kept for the phone to read once paired. Their answers: a folder and a scheme per kind (photos, a camera's clips, the
+phone's takes, the phone's films and pictures), each starting from what the server did; new arrivals only; the phone
+shows where files go and the server keeps filing; Immich's administrator alone changes them where there is sign-in.
+
+- **Built:** `crates/api/src/storage.rs` (the settings in `<state_dir>/settings/storage.json` over the configuration,
+  checked by `tonality_template::check`), read by every place that files an arrival (`push`, `footage`, `intake`, the
+  browser's imports, a panorama's merged DNG); Settings → Storage (`web/src/lib/storage/`); `GET /api/device/storage`
+  for the phone, named in capabilities, with an `ETag` and `304` (`contract/server/device-storage.json`). Docs:
+  VIDEO.md "Storage settings", DEVICES.md "Where files go", UI.md "Storage"; PEER.md S-72.
+- **Decided here, not by the owner:** the presets are By day (`{{y}}/{{MM}}.{{MMMM}}/{{y}}-{{MM}}-{{dd}}`), By month,
+  By year and All in one folder; a take keeps the folder its run began in when the takes' scheme changes; the phone's
+  imports always go under `imported/` in their day's folders; a plan's photo keeps its plan's folder; a folder Immich
+  files itself is offered for photos only where the configuration already sends photos there.
+- **Checked:** the api's tests (`storage::tests`, `tonality_template`'s `check`), `storage-smoke.mjs` in the `video`
+  profile, the push, devices, uploads and api-contract smokes.
+
 ## The everyday gate, `./dev/check` (2026-12-22, reworked 2026-12-23), branch `helper/everyday-check`
 
 The owner asked to "streamline the test suite, CI runner, crawler, regression testing, so that it takes less time for
@@ -254,7 +313,7 @@ two. The owner chose, of panoramas that came out as bowed spheres, a flat pictur
 is under a third of the view, ending 65° from its middle; and had a panorama all the way round keep the 16° opposite its
 middle that it lost.
 
-- **Built, in `stitch`** (`METHOD`, "Tonalité stitch 6"): `projections` (`own`, `plan`, `left_out`), the rule that was
+- **Built, in `stitch`** (`METHOD`, "Tonalité stitch 6" then): `projections` (`own`, `plan`, `left_out`), the rule that was
   `shape`, now decided before the frames are aligned; `Plan::bounds`, how far a frame reaches in a picture, for the plan,
   the render's rows and the seams' cells; the note `beyond its edges`. A `merge.json` has the same shape.
 - **`contract/phone/panorama-merge.json`** is the phone's new one (`SOURCE` says its commit): its three cases as they
@@ -775,6 +834,52 @@ cost of compute that not everyone can afford". The ways, the measurements and wh
   between frames, the server's own merge can still step at a seam between something near and something far: it
   has neither the phone's place for where the camera stood nor its warps.
 
+## The develop as a generated kernel (2026-12-23), branch `helper/develop-kernel`
+
+The owner's go-ahead (2026-12-23) on the phone's plan to compare its hand-written Metal develop with one generated
+from this repository's WGSL (tonalite-ios docs/SHADER-COMPARISON.md): its steps 1 and 2 are this side's, and they are
+here. Nothing about how a photo renders changed.
+
+- **Built:** `shaders/client/develop.wgsl` has a compute entry, `cs`, beside the web's `vs`/`fs`: the fragment's body
+  is now `develop(pixel: vec2i) -> vec4f`, which both entries call (the fragment passes `vec2i(pos.xy)`; what read
+  `pos.xy` reads `vec2f(pixel) + 0.5`, the same value to the bit). The kernel writes `developed_tex`, a
+  `texture_storage_2d<rgba16float, write>` in a group of its own (2), so groups 0 and 1 are the fragment pass's to the
+  binding. `crates/capture-shaders`: `DEVELOP` (`client/develop.wgsl` → `develop`), `kernels()` (the recorder's and
+  it), `outputs()` (every file the binary writes); the translator takes an entry file's compute entry alone, binds any
+  group (a binding entry carries `group` when it is not 0), names a texture's `dimension` when it is not plain 2D, and
+  lays out a uniform field that is a struct, or an array of them, as `struct` (and `count`), the inner struct in the
+  table too; its composer reads Tonalité's space-separated `//! requires:` as well as the phone's comma-separated.
+  `src/swift.rs` writes `DevelopUniforms.swift` — `DevelopParams`, `MaskParams`, `MaskLayer` as `Sendable` structs
+  with `byteSize`, `layout` and `encode(into:at:)` at naga's offsets — from the composed WGSL, the files
+  `#[derive(Uniform)]` generates from `crates/color/src/params.rs`. `tonality-capture-msl <dir>` now writes 61
+  `.metal` (the camera's sixty and the develop), `kernels.json` and `DevelopUniforms.swift`. The engine's `DevelopPass` takes the kernel too
+  (`render_kernel`: the same bind groups, now visible to the compute stage as well, and a third for the output;
+  SDR only). PEER.md S-68 has the binding table and what the phone does next.
+- **Checked:** `the_kernel_renders_the_fragment_passs_picture` (tonality-engine): five recipes on a 48 × 32 synthetic
+  frame — the defaults; exposure, a curve, the gamut map, the light controls, Texture, Clarity and Dehaze; black and
+  white on the acutance developer with grain; a mask layer with its own curve over a colour range; a developed file —
+  every component the same bits between `fs` and `cs` on lavapipe. `the_develop_is_a_kernel_with_the_fragment_passs_bindings`
+  and `the_develops_swift_mirror_is_the_rust_structs` (tonality-capture-shaders): the table's twenty bindings and
+  slots, the three uniform structs, each Swift struct's `byteSize` and every field's offset against
+  `#[derive(Uniform)]`'s. The generated Swift compiled and encoded right under swift:6.3 on Linux (a throwaway check
+  against the Rust offsets, not a test here). `committed_msl_is_current` against the phone's committed folder (no
+  `develop.metal` yet) passes, checking the camera's kernels alone and saying so: every camera kernel's MSL and table
+  entry is byte for byte what it was.
+- **The phone:** runs `dev/sync-kernels <this checkout>` to get `develop.metal` and `DevelopUniforms.swift`, fills
+  `DevelopParams` from its `DevelopParameters`, and compares against its hand-written `Develop.metal` per its plan
+  (S-68). Its script moves the Swift file into a target of its own, `Packages/TonaliteKit/Sources/DevelopUniforms/`
+  (P-78: `Develop` and `Render` import it; the kernels folder is a resource SwiftPM copies as it is), and
+  `committed_msl_is_current` looks for it there as well as beside the kernels (`committed_paths`); against the
+  phone's `develop-kernel` branch (synced at c2da8b9) all 58 kernels, `kernels.json` and the Swift file are byte for
+  byte what this checkout writes. Since the rebase onto main (2026-12-25) that copy is stale: main's Channels step
+  added `sites` to `DevelopParams` (688 bytes, 608 before) and three ingest kernels to the camera's table, so against
+  it `committed_msl_is_current` fails on the three missing kernels, then on `develop.metal`, `kernels.json` and
+  `DevelopUniforms.swift`, while its 57 camera kernels are byte for byte what this checkout writes; the phone
+  re-syncs at this head. No phone pixel moves until the owner decides (its step 5).
+- **Not done:** no HDR variant of the kernel (`HDR` is false; the web's HDR pipeline is a video's); the binary still
+  writes everything into one folder, as the phone's script expects; the phone's steps 3 to 5 (the harness, the hot
+  run, the A/B) are the phone's.
+
 ## A phone's panorama, carried on here (2026-12-22), branch `panorama-package`
 
 The owner's request to Tonalité for iPhone that day: a panorama taken as bursts of the sensor's frames with the
@@ -860,11 +965,21 @@ A photo's edit made on one device reached another only when it opened the photo 
   writing `event-edit.json` then holding it); `npm run check`; `npm test` (`web/scripts/edit-events.test.mjs`).
 - **The phone:** PEER.md S-43 (the event, the key's form, `capabilities.events.kinds`, and the ask: read again on a
   differing head with nothing unsaved, else let the save merge).
-- **Not done:** the stream itself is still module `video-editor`'s (`events` is `#[cfg(feature = "video-editor")]`),
-  so a build without it has no live photo events; making it the core's is a few `cfg` lines in `lib.rs` and a line
-  in DEVICES.md, the owner's call. An export recorded in the sidecar (`export.rs`, `record_export`) changes no head
-  and sends no event. The web shows nothing for `behind` yet, and gives no word when a reload replaced what was
-  shown (the timeline page's "Changed on another device" notice is the model).
+- **The phone answered (P-45, 2026-12-23; branch `helper/phone-contract`):** it reads the photo again on an `edit`
+  whose `head` is not the one it holds with nothing unsaved and no save of its own out, and lets its save merge
+  otherwise; its `ContractTests` read `event-edit.json` and `capabilities.json`'s `events.kinds`.
+- **Built (2026-12-23, branch `helper/events-core`, stacked on this one):** the stream is the core's, the owner's
+  decision of 2026-12-23 ("ungate in a follow-up PR"). `events`, `App.events`, `GET /api/events`,
+  `GET /api/device/library/events` and the `edit` push in `write_sidecar` lost their `video-editor` cfg; only
+  `events::timeline` (and its callers in `video/timelines.rs`) keep it. `events::capabilities(path)` names the
+  asker's path and the kinds the build sends (`["edit"]` in the core, `["timeline", "edit"]` with the module), under
+  `events` in `/api/device/capabilities` as before and now in `/api/capabilities` too; the web editor listens where
+  `capabilities.events` is there (`hasEvents`, `web/src/lib/modules.ts`) instead of where module `video-editor` is.
+  PEER.md S-67 tells the phone. The stream needed no dependency beyond the core's (`tokio`'s `Notify`, axum's SSE). `cargo test -p tonality-api`
+  without features runs the events tests now; the device test, which makes timelines, stays under `video-editor`.
+- **Not done:** an export recorded in the sidecar (`export.rs`, `record_export`) changes no head and sends no
+  event. The web shows nothing for `behind` yet, and gives no word when a reload replaced what was shown (the
+  timeline page's "Changed on another device" notice is the model).
 
 ## The pipeline as a contract with the phone (2026-12-22), branch `helper/pipeline-contract`
 
@@ -891,6 +1006,17 @@ consistent", a user getting "the exact same result on both platforms". The serve
   made-up phone file (both fail naming the keys); the colour crate's and `tonality-dev`'s tests; `npm test`.
 - **The phone:** PEER.md S-42 (the file's shape, and the ask: its `ContractTests` reading the server's copy in place
   of the hard-coded 14, and its own `contract/phone/pipeline.json`).
+- **Built (2026-12-23, branch `helper/phone-contract`, stacked on `helper/events-core`):** the phone's
+  `contract/phone/pipeline.json` is held here since 2026-12-23, copied by `dev/peer --contract` from tonalite-ios
+  `main` (bc3b6f2, its PR #21, then c95981d on 2026-12-25; PEER.md P-44 answers S-42).
+  `contract::the_phones_pipeline_is_the_servers` now compares: 44 keys, every one the server's value; the keys the
+  phone leaves out (`sky`, `grading`, `ingest`, `parity`, `mapLayers`, `baselineEv`, `cameraPoints`) are what it
+  doesn't implement, not checked. The same copy brought its `timeline-everything.json` with `gain_db`, `muted` and
+  `processVersion` 14, kept field for field by the api's `contract::the_phones_timeline_is_read_kept_named_and_exported`,
+  and two files of the phone's own tests the server doesn't read (`push-plan-panorama.json`,
+  `panorama-merge-way.json`). `panorama-merge.json` is kept at the phone's `panorama-wide-flat` 32ff545 ("Tonalité
+  stitch 6", which `crates/merge`'s `the_merge_is_the_phones` holds `METHOD` to): the phone's `main` has "Tonalité
+  stitch 7", to be written here first (docs/PEER.md); `SOURCE` says both.
 - **Not done:** constants outside `params.rs` that also shape pixels are not in the file yet (`jmh.rs`'s vibrance
   and gamut mapping, `depth.rs`'s blur and haze reach, `spline::LUT_SIZE`, `tone.rs`'s headroom); the shaders'
   own `const`s (`GUIDED_LUMA`, `GUIDED_LOG_FLOOR`) have no Rust twin to write from. Add them as the phone comes to
@@ -1171,7 +1297,7 @@ Cloudflare check that refuses automated fetches, so one GR III and one M10 DNG f
   pass exactly; `xtrans-blown.dng` (X-Trans, cropped) and a P10 portrait DNG (Bayer, cropped, orientation 6) give the
   server's proxy exactly (largest difference one half-float step) and fail only on the colour model, the gap waiting
   on the owner since the release check of 2026-11-18 ("A DNG's embedded camera profile isn't read by the browser's
-  decode"). A phone keeps developing the uncropped frame until the browser's LibRaw is rebuilt, which every image
+  decode"; closed 2026-12-25, `tonality_color::dng`). A phone keeps developing the uncropped frame until the browser's LibRaw is rebuilt, which every image
   build does. A 40 MP P30 DNG is over the phone's 26 MP limit, so the server develops it.
 - **Not done:** dpreview's own GR III and M10 files, which need downloading by hand.
 - **Waiting on the owner:**
@@ -1557,7 +1683,9 @@ test, since fixed (three runs out of three pass). Found and fixed on the way:
 2. **A DNG's embedded camera profile isn't read by the browser's decode.** `xtrans-blown.dng` develops on a phone
    without the "Adobe Standard" profile the server applies, so its colours differ from the server's. The original
    project's browser decode didn't read it either: a gap, not a regression. A change here is a change to
-   `crates/engine/src/ingest.rs`'s pair too.
+   `crates/engine/src/ingest.rs`'s pair too. **Closed 2026-12-25**: the colour wasm reads it with the server's own
+   parser (`tonality_color::dng`), and `raw-parity` passes on the file. The ingest was not involved: the profile is
+   part of the colour model, and the editor had drawn the file with the server's model all along.
 
 ## Usability round (2026-11-16)
 

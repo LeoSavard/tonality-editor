@@ -12,6 +12,14 @@ export interface ModuleCapabilities {
 	photos?: boolean;
 	/** Whether a folder can be sent here from a computer (Send footage, modules `devices` and `video`). */
 	push?: boolean;
+	/** The event stream (`$lib/events`; docs/DEVICES.md, "The event stream"): where it is and the kinds this server
+	 *  sends (`edit` always; `timeline` with module `video-editor`). Absent from a server without one. */
+	events?: { path: string; kinds: readonly string[]; resume: boolean } | null;
+}
+
+/** Whether the server has an event stream to listen to: unlike a module, nothing is assumed until it has answered. */
+export function hasEvents(capabilities: ModuleCapabilities | null | undefined): boolean {
+	return !!capabilities?.events;
 }
 
 /**

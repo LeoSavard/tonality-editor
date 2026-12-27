@@ -125,8 +125,7 @@ type Pass = { pipeline: GPUComputePipeline };
 export class IngestPass {
 	private constructor(
 		private device: GPUDevice,
-		private passes: Record<string, Pass>,
-		private sampler: GPUSampler
+		private passes: Record<string, Pass>
 	) {}
 
 	static async create(device: GPUDevice): Promise<IngestPass> {
@@ -142,13 +141,12 @@ export class IngestPass {
 			rcdFinal: [rcdFinalWgsl, ['uniform', 'texture', 'texture', 'texture', 'texture', F.rgba16]],
 			xtransBin: [xtransBinWgsl, ['uniform', 'texture', 'texture', F.rgba16]],
 			downsample: [downsampleWgsl, ['uniform', 'texture', F.rgba16]],
-			resample: [resampleWgsl, ['uniform', 'filtered', 'sampler', F.rgba16]]
+			resample: [resampleWgsl, ['uniform', 'texture', F.rgba16]]
 		};
 		const names = Object.keys(defs);
 		const pipelines = await Promise.all(names.map((n) => kernel(device, `ingest ${n}`, defs[n][0], defs[n][1])));
 		const passes = Object.fromEntries(names.map((n, i) => [n, { pipeline: pipelines[i] }]));
-		const sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
-		return new IngestPass(device, passes, sampler);
+		return new IngestPass(device, passes);
 	}
 
 	private texture(w: number, h: number, format: GPUTextureFormat): GPUTexture {
@@ -160,7 +158,7 @@ export class IngestPass {
 	}
 
 	/** One dispatch of `pass` over `size`, in 16 × 16 workgroups, as `Kernel::run` does. */
-	private run(enc: GPUCommandEncoder, pass: string, params: Params, size: [number, number], resources: (GPUTexture | GPUSampler)[]) {
+	private run(enc: GPUCommandEncoder, pass: string, params: Params, size: [number, number], resources: GPUTexture[]) {
 		const { pipeline } = this.passes[pass];
 		const ubo = this.device.createBuffer({ size: PARAMS_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
 		this.device.queue.writeBuffer(ubo, 0, packParams(params));
@@ -168,7 +166,7 @@ export class IngestPass {
 			layout: pipeline.getBindGroupLayout(0),
 			entries: [
 				{ binding: 0, resource: { buffer: ubo } },
-				...resources.map((r, i) => ({ binding: i + 1, resource: r instanceof GPUTexture ? r.createView() : r }))
+				...resources.map((r, i) => ({ binding: i + 1, resource: r.createView() }))
 			]
 		});
 		const c = enc.beginComputePass();
@@ -307,7 +305,7 @@ export class IngestPass {
 		}
 		if (cur.width !== tw || cur.height !== th) {
 			const next = t(tw, th, 'rgba16float');
-			this.run(enc, 'resample', sized([cur.width, cur.height], [tw, th]), [tw, th], [cur, this.sampler, next]);
+			this.run(enc, 'resample', sized([cur.width, cur.height], [tw, th]), [tw, th], [cur, next]);
 			cur = next;
 		}
 		this.device.queue.submit([enc.finish()]);

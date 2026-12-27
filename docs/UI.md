@@ -232,7 +232,7 @@ owner's call, and until then neither side changes to match the other.
     from takes; the phone's Import from Photos has none here. A waiting piece also goes on the timeline by a click (Put in the storyline, Put over it at the
     playhead), which the phone offers to VoiceOver. History is the web's version tree; on a computer each version's
     actions open under its row, on a phone they are its ⋯ menu, as the phone's. Settings has what the server reads (the frame, the rate, fit or fill) and the web's codec choice (AV1 or
-    HEVC) in place of the phone's colour, codec and sound settings. Edit clip opens the clip's own page (its grade, sound and angle).
+    HEVC) in place of the phone's colour, codec and sound settings. Edit clip opens the clip's own page (its grade in the library, sound and angle); Grade, beside Transform, grades the chosen piece itself ("A clip's grade, and a piece's", below).
 - **A timeline's exports, in its history** (the owner, 2026-12-17: "The server should keep a list of a timeline's
   exports in history"). The server keeps each export with the timeline's versions (VIDEO.md, "A timeline's exports"):
   the version it was made from, when, the codec, the frame and length, and its film. History shows each on its version,
@@ -314,6 +314,18 @@ owner's call, and until then neither side changes to match the other.
   `audio`, the lane clip silent), as a storyline item has; a clip keeps both when it moves between the storyline and
   a lane. Its length on the timeline is its cut at its speed. History's word: "Overlay at 2×". The server's export
   says `video.laneSpeeds` once it plays them.
+- **A clip's grade, and a piece's** (the owner, 2026-12-26, to the phone's session; its P-85, this side's S-73;
+  VIDEO.md, "A clip's grade"). A grade is the settings that made it, never the frame it was made on: grading opens the
+  frame under the playhead in the photo editor at the grade as it stands (an earlier grade is where its history
+  starts, not an empty editor), and the frame's edit comes back as the grade. A clip graded in the library is apart
+  from a clip on a timeline: a piece put on a timeline takes a copy of the library's grade, and keeps its own grade in
+  the timeline (a storyline clip's `grade`, a lane video's), several where it was cut and graded after. A change of the
+  library's grade never changes a timeline's look: the pieces that had none of their own are first given the one
+  they played with (the server does it too). The web: the clip page's Grade this frame (the library's), and the
+  timeline page's Grade tool for the chosen storyline clip or lane video (the piece's), a half-filled circle between
+  the spacer and Transform (the web's own place until the phone's page shows where its Grade sits); the editor's way
+  back is "Back to the clip" or "Back to the timeline". The server's export says `video.laneGrades` once it grades a
+  lane video by its own grade.
 - **A timeline's first version** is the timeline as it was made: settings chosen before its first clip (the name,
   the frame, the rate) go into it, so opening it never brings back a frame chosen against, and opening a version adds
   no step (the owner's report, 2026-12-16; the phone's tree and the server's history alike).
@@ -363,6 +375,31 @@ owner's call, and until then neither side changes to match the other.
   no new words. The web keeps the starting crop unsaved until a change or an export; the phone makes it the first
   version of a file it holds itself (PEER.md, S-52). Every merge does so, this server's own included, and a merge
   never opened is cropped the same in a library's tiles and in an export of it (S-54).
+
+### Storage: where files go (the web, 2026-12-26; the phone's to build, PEER.md S-72)
+
+*The owner, 2026-12-26: a folder and a scheme for each kind, set on the server; the phone shows where files go, and
+filing stays the server's.* DEVICES.md, "Where files go"; VIDEO.md, "Storage settings".
+
+- **The web's section** (Settings → *Storage*, `$lib/storage/Storage.svelte`), with an ⓘ (*Where files go*): "Where
+  files sent to this server are filed, for each kind." A row per kind, by the server's `label`: *Photos*, *A camera's
+  clips*, *The phone's takes*, *The phone's films and pictures*, each with where its next file would land, as one
+  line (`Library › 2026/12.December/2026-12-26/IMG_0001.DNG`). Opened (the administrator's alone): the folder as chips
+  (a line saying it is the only one, where there is one); the scheme as choices, each with its example under its
+  name: *By day*, *By month*, *By year*, *All in one folder*, *Custom* (a field for the template: "Folders from the
+  date, then the file's own name."); *Months in* where the scheme names months; the next file's place as it is
+  edited, or the server's refusal in its place; *Use the configuration's* where one was saved. *Save* sends what
+  changed; under it: "Only what arrives next follows a change; nothing already filed moves." Anyone else sees the
+  rows alone, with the server's `who` ("Only this server's administrator, an Immich administrator, changes where
+  files go."). A kind Immich decides says "Immich files these by its own scheme" (its template shown), or reads
+  *Your Immich library, filed by Immich's storage template*.
+- **The phone shows "where files go"** before it sends, from `GET /api/device/storage`: for each kind about to go, the
+  server's `label` and its `example` as it comes (`Videos › 2026/2026-12-26/run-…/take-01/mosaic.mov`), under a line
+  *Where files go on <server>*. It renders nothing itself and files nothing by it. It may link to the server's
+  Settings → Storage for its administrator; it never sets them.
+- **The same words on both:** *Storage*, *Where files go*, the four labels, the preset names, *Use the
+  configuration's*, *Your Immich library*. The web's Send footage page names each place by the same folder
+  (`Library · 2026/12.December/2026-12-17`) and says "Where each kind goes is set in Settings → Storage."
 
 ### Merging photos (the phone first, 2026-12-17; the web when it offers merges, ROADMAP item 9)
 

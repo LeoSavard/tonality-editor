@@ -459,8 +459,8 @@ async fn into_folder(app: &Arc<App>, root: &Root, file_name: &str, bytes: &[u8])
     crate::admit(app, placed?, file_name.to_string()).await
 }
 
-/// The staged file's home: the root's template rendered for the date in the file, and a name nothing else in
-/// that folder has. Returns where it now is.
+/// The staged file's home: the photos' scheme in this folder (`storage`: Settings → Storage's, else the root's
+/// template) rendered for the date in the file, and a name nothing else in that folder has. Returns where it now is.
 async fn place(
     app: &Arc<App>,
     root: &Root,
@@ -483,11 +483,16 @@ async fn place(
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs() as i64)
     });
-    let dir = root.mount.join(tonality_template::render_dir(
-        &root.template,
-        date,
-        &root.month_locale,
-    ));
+    // The photos' scheme where Settings → Storage sends photos to this folder, else the folder's own (`storage`).
+    let scheme = crate::storage::photos_in(app, Some(&root.name)).map(|(_, s)| s);
+    let (template, locale) = scheme
+        .as_ref()
+        .map_or((root.template.as_str(), root.month_locale.as_str()), |s| {
+            (s.template.as_str(), s.month_locale.as_str())
+        });
+    let dir = root
+        .mount
+        .join(tonality_template::render_dir(template, date, locale));
     tokio::fs::create_dir_all(&dir)
         .await
         .with_context(|| format!("making {}", dir.display()))?;

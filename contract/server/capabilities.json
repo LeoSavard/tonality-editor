@@ -52,12 +52,17 @@
     "ways": []
   },
   "server": "tonality",
+  "storage": {
+    "path": "/api/device/storage",
+    "revision": "<varies>"
+  },
   "version": "<varies>",
   "video": {
     "codecs": "<varies>",
     "develop": true,
     "fades": true,
     "formats": true,
+    "laneGrades": true,
     "laneSpeeds": true,
     "lanesBelow": true,
     "overlays": true,

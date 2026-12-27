@@ -17,6 +17,7 @@
     {
       "day": "2026-12-01",
       "dest": "2026/2026-12-01/DSC_0001.NEF",
+      "folder": "Editing",
       "imported": false,
       "kind": "photo",
       "modified": 1796000000000,
@@ -30,6 +31,7 @@
     {
       "day": "2026-12-01",
       "dest": "2026/2026-12-01/C0001.MP4",
+      "folder": "Videos",
       "imported": false,
       "kind": "video",
       "modified": 1796000000000,

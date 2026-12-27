@@ -2,9 +2,11 @@
   "audio" : [
     {
       "at_s" : 5,
+      "gain_db" : -6,
       "id" : "sound-1",
       "in_s" : 0,
       "key" : "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "muted" : true,
       "out_s" : 4,
       "owner" : "item-2"
     }
@@ -22,6 +24,7 @@
     {
       "fade_in" : 0.5,
       "fade_out" : 1,
+      "gain_db" : -3,
       "grade" : {
         "colorGrading" : {
           "balance" : 0,
@@ -92,7 +95,7 @@
             "saturation" : 0
           }
         },
-        "processVersion" : 12,
+        "processVersion" : 14,
         "saturation" : 0,
         "tone" : {
           "blackEv" : -8,
@@ -136,9 +139,11 @@
       }
     },
     {
+      "gain_db" : -6,
       "id" : "item-2",
       "in_s" : 0,
       "key" : "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "muted" : true,
       "out_s" : 4,
       "sound_apart" : true
     },
@@ -156,6 +161,7 @@
       "at_s" : 2,
       "fade_in" : 0.25,
       "fade_out" : 0.25,
+      "gain_db" : 3.5,
       "id" : "overlay-1",
       "in_s" : 1,
       "key" : "cccccccccccccccccccccccccccccccccccccccc",

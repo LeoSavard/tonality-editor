@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // Immich as a source of photos (module `immich`), against the Immich stand-in (`immich-stub.mjs`) with Alice's photo
-// in its library: opened from a pasted link on the home page, by a share's checksum and by its name, all to the same
+// in its library: opened from a pasted link on the Photos page, by a share's checksum and by its name, all to the same
 // photo under the same key; Bob can't open it; Immich's thumbnail relayed; an export into Immich uploaded and stacked
 // with the original, recorded in the sidecar; Immich asked to discover the new sidecar; and the photo followed when
 // Immich moves it.
@@ -29,7 +29,7 @@ try {
 	page.on('pageerror', (e) => console.error('[pageerror]', e.message));
 	check((await page.request.post(`${base}/api/session`, { data: { apiKey: 'stub-key-a' } })).ok(), 'Alice signs in');
 
-	await page.goto(base);
+	await page.goto(`${base}/photos`); // the Photos page: Home is the zones where the build has videos
 	await page.locator('#immich-link').fill(`https://immich.example/people/11111111-1111-4111-8111-111111111111/photos/${asset.id}`);
 	await page.getByRole('button', { name: 'Open', exact: true }).click();
 	await page.waitForURL(/\/edit\//, { timeout: 60000 });

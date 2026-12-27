@@ -60,6 +60,8 @@ export type CameraColor = {
 	calibrations: { temperatureK: number; xyzToCamera: number[][] }[];
 	/** The camera profile the file carries (`tonality_color::dcp::Profile`); only its name is read here. */
 	profile?: { name: string } | null;
+	/** `BaselineExposure` in stops, where the file states one the develop takes (`CameraColor::baseline_exposure`). */
+	baselineExposure?: number | null;
 };
 
 /** A crop a file asks for (`tonality_raw::UserCrop`): what an edit's `geometry.crop` holds. */

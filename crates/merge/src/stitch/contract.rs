@@ -15,7 +15,9 @@ use super::projections;
 use super::render::Projection;
 use super::rotation::{Intrinsics, Rotation};
 use super::steady;
-use super::{Decided, Limits, Merged, Options, Solution, drawn, drawn_larger, panorama};
+use super::{
+    Decided, EDITOR_EXPOSURE, Limits, Merged, Options, Solution, drawn, drawn_larger, panorama,
+};
 use serde::Deserialize;
 
 /// A number from 0 to 1 for a point of a lattice.
@@ -135,6 +137,8 @@ struct Shot {
     tint: [f64; 3],
     bump: f64,
     light: f64,
+    /// The stops its file states, at which the editor opens it (`Frame::opens`).
+    opens: f32,
 }
 
 struct Scene {
@@ -167,6 +171,7 @@ fn turned() -> Scene {
         },
         bump: 0.0,
         light: 1.0,
+        opens: EDITOR_EXPOSURE,
     };
     Scene {
         said: 520.0,
@@ -201,6 +206,7 @@ fn moved() -> Scene {
                     tint: [1.0; 3],
                     bump: if k == 1 { 3.0 } else { 0.0 },
                     light: 1.0,
+                    opens: EDITOR_EXPOSURE,
                 }
             })
             .collect(),
@@ -209,9 +215,9 @@ fn moved() -> Scene {
 }
 
 /// Four frames in a row, each given its own exposure and saying it, near enough: four times the first's light, twice
-/// and half. What is brightest in the second is lost there, and whole in the frames beside it where they see it.
+/// and half, and opened by itself as its own file states. What is brightest in the second is lost there, and whole in the frames beside it where they see it.
 fn exposed() -> Scene {
-    let shot = |yaw, pitch, off, gain, light| Shot {
+    let shot = |yaw, pitch, off, gain, light, opens| Shot {
         yaw,
         pitch,
         off,
@@ -220,16 +226,17 @@ fn exposed() -> Scene {
         tint: [1.0; 3],
         bump: 0.0,
         light,
+        opens,
     };
     Scene {
         said: 520.0,
         focal: 520.0,
         vignette: 0.2,
         shots: vec![
-            shot(0.3, 0.0, (0.001, -0.002), 0.4, 1.0),
-            shot(0.1, 0.01, (-0.002, 0.001), 1.65, 4.0),
-            shot(-0.1, -0.01, (0.002, 0.001), 0.78, 2.0),
-            shot(-0.3, 0.0, (-0.001, 0.002), 0.2, 0.5),
+            shot(0.3, 0.0, (0.001, -0.002), 0.4, 1.0, 1.9),
+            shot(0.1, 0.01, (-0.002, 0.001), 1.65, 4.0, 0.4),
+            shot(-0.1, -0.01, (0.002, 0.001), 0.78, 2.0, 1.1),
+            shot(-0.3, 0.0, (-0.001, 0.002), 0.2, 0.5, 2.7),
         ],
         clipped: true,
     }
@@ -267,6 +274,7 @@ fn frames(scene: &Scene) -> Vec<Frame> {
                 },
             );
             frame.exposure = steady::ln(s.light);
+            frame.opens = s.opens;
             frame
         })
         .collect()

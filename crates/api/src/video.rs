@@ -286,8 +286,14 @@ fn clip_body(app: &App, clip: &Clip, edit: &ClipEdit) -> serde_json::Value {
     json!({ "path": app.video.source_path(clip), "clip": clip, "edit": edit.of_stored(clip) })
 }
 
-/// The edit with its grade as it stands: a still's edit, read from its sidecar, when the grade is made on one.
-async fn resolved(app: &Arc<App>, mut edit: ClipEdit) -> ClipEdit {
+/// The edit with its grade as it stands, settled (an identity grade none: `ClipEdit::settled`): its `grade`, or for
+/// an edit from before grades were kept as settings, the edit of the still it names, read from its sidecar.
+async fn resolved(app: &Arc<App>, edit: ClipEdit) -> ClipEdit {
+    still_grade(app, edit).await.settled()
+}
+
+/// `resolved`'s read of an old edit's still: its sidecar's edit is the grade while `still` is set.
+async fn still_grade(app: &Arc<App>, mut edit: ClipEdit) -> ClipEdit {
     let Some(key) = edit.still.clone() else {
         return edit;
     };
@@ -352,10 +358,27 @@ pub async fn one(State(app): State<Arc<App>>, Path(key): Path<String>) -> Respon
 pub struct StillBody {
     /// Seconds into the file.
     at: f64,
+    /// The grade the editor starts from: a timeline piece's (`null`: none, as it came); left out, the clip's own.
+    #[serde(default, deserialize_with = "given")]
+    grade: Option<Option<tonality_color::EditParams>>,
+    /// The timeline piece being graded (its id): its frame is a picture of its own, beside the clip's.
+    #[serde(default)]
+    piece: Option<String>,
 }
 
-/// `POST /api/video/clips/{key}/still`: the frame at `at` kept as the grade's still, in the stills' root, and opened
-/// as a photo: answered with its asset key, for the photo editor. The clip's grade is that photo's edit from now on.
+/// A field that is there, `null` too, as `Some`: left out is `None` (`#[serde(default)]`).
+fn given<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+    d: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(d).map(Some)
+}
+
+/// `POST /api/video/clips/{key}/still`: the frame at `at`, turned as the clip is and not graded, kept in the stills'
+/// root as a picture to grade on and opened as a photo, its edit made to start at the grade being made: the clip's as
+/// it stands (`resolved`: an old edit's still's), or the one `grade` gives (a timeline piece's). Answered with its
+/// asset key, for the photo editor, and that grade (`null`: none). The clip's edit is left as it is: the frame is
+/// thrown away, and its edit comes back as the clip's `grade` when the page that opened it saves it (docs/VIDEO.md,
+/// "A clip's grade").
 pub async fn still(
     State(app): State<Arc<App>>,
     Path(key): Path<String>,
@@ -371,13 +394,28 @@ pub async fn still(
         return StatusCode::BAD_REQUEST.into_response();
     }
     let at = body.at.clamp(0.0, clip.duration.max(0.0));
-    let mut edit = edit_of(&app, &clip).await;
+    let edit = edit_of(&app, &clip).await;
+    let start = match body.grade {
+        Some(grade) => grade.filter(|g| !tonality_video::edit::is_identity_grade(g)),
+        None => resolved(&app, edit.clone()).await.grade,
+    };
     let stem = clip
         .name
         .rsplit_once('.')
         .map_or(clip.name.as_str(), |(s, _)| s);
+    let piece: String = body
+        .piece
+        .unwrap_or_default()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .take(36)
+        .collect();
     let dir = stills_root(&app.config).mount.join(&clip.key);
-    let name = format!("{stem}-{:.0}ms.png", at * 1000.0);
+    let name = if piece.is_empty() {
+        format!("{stem}-{:.0}ms.png", at * 1000.0)
+    } else {
+        format!("{stem}-{:.0}ms-{piece}.png", at * 1000.0)
+    };
     let out = dir.join(&name);
     if let Err(e) = tokio::fs::create_dir_all(&dir).await {
         return crate::internal(e.into());
@@ -399,15 +437,69 @@ pub async fn still(
         Ok(k) => k,
         Err(e) => return crate::internal(e),
     };
-    edit.still = Some(asset.clone());
-    edit.grade_from = Some(at);
-    if let Err(e) = app.store.put(EDITS, &edit_id(&clip.key), &edit).await {
-        return crate::internal(e);
+    if let Err(refused) = seed(&app, &asset, start.as_ref()).await {
+        return *refused;
     }
-    Json(json!({ "assetKey": asset, "edit": edit })).into_response()
+    Json(json!({ "assetKey": asset, "grade": start })).into_response()
 }
 
-/// `PUT /api/video/clips/{key}/edit`: the clip's edit, made sane and kept; answered with what was kept.
+/// A still's edit made to start at `grade` (the photo editor's defaults for none), so its history begins at the
+/// grade as it stood: a version of its own on top of what its sidecar holds (a frame graded before keeps its own
+/// history under it), none where the sidecar is already there.
+async fn seed(
+    app: &Arc<App>,
+    asset: &str,
+    grade: Option<&tonality_color::EditParams>,
+) -> Result<(), Box<Response>> {
+    let Some(rec) = crate::asset_for(app, asset).await else {
+        return Err(Box::new(StatusCode::NOT_FOUND.into_response()));
+    };
+    let want = grade.cloned().unwrap_or_default();
+    let path = rec.path.clone();
+    let now = match tokio::task::spawn_blocking(move || {
+        tonality_xmp::SidecarDoc::load(&path).map(|d| d.edit())
+    })
+    .await
+    {
+        Ok(Ok(e)) => e,
+        Ok(Err(e)) => return Err(Box::new(crate::internal(e))),
+        Err(e) => return Err(Box::new(crate::internal(anyhow::anyhow!("{e}")))),
+    };
+    if starts_at(&now, &want) {
+        return Ok(());
+    }
+    let key = asset.to_string();
+    let written = crate::write_sidecar(app, asset, None, &rec, move |doc| {
+        let base = doc.history().head;
+        let c = tonality_xmp::Commit {
+            edit: &want,
+            base: &base,
+            checkpoint: false,
+            session: None,
+            user: None,
+            by: Some("web"),
+            resolves: None,
+        };
+        doc.commit(&c, &key)
+    })
+    .await;
+    if written.status().is_success() {
+        Ok(())
+    } else {
+        Err(Box::new(written))
+    }
+}
+
+/// Whether a still whose edit is `now` already starts at `want`: the same, or both as it came.
+fn starts_at(now: &tonality_color::EditParams, want: &tonality_color::EditParams) -> bool {
+    use tonality_video::edit::is_identity_grade;
+    now == want || (is_identity_grade(now) && is_identity_grade(want))
+}
+
+/// `PUT /api/video/clips/{key}/edit` (and the device library's): the clip's edit, whole, made sane and kept (a field
+/// left out is as it came; `saved_edit`); answered with what was kept. Before the clip's grade changes, each piece
+/// of the person's timelines that played it with no grade of its own keeps the one it played with
+/// (`timelines::keep_looks`), so a grade made in the library never changes a timeline.
 pub async fn put_edit(
     State(app): State<Arc<App>>,
     Path(key): Path<String>,
@@ -416,7 +508,18 @@ pub async fn put_edit(
     let Some(clip) = clip_for(&app, &key).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let edit = edit.clamped(clip.duration);
+    let before = edit_of(&app, &clip).await;
+    let edit = saved_edit(&before, edit.clamped(clip.duration));
+    #[cfg(feature = "video-editor")]
+    {
+        let old = resolved(&app, before).await.grade;
+        let new = resolved(&app, edit.clone()).await.grade;
+        if old != new
+            && let Err(e) = timelines::keep_looks(&app, &clip.key, old.as_ref()).await
+        {
+            return crate::internal(e);
+        }
+    }
     let id = edit_id(&clip.key);
     let saved = if edit.is_identity() {
         app.store.delete(EDITS, &id).await;
@@ -430,6 +533,17 @@ pub async fn put_edit(
     }
 }
 
+/// What a save of `sent` keeps over the edit kept, `before`: an identity grade as none, and `still` (an old edit's,
+/// whose still's edit is its grade) only where `sent` names the same still and no grade, a change of something else
+/// made by a page that knows it. Any grade saved clears it, as does a save that leaves it out (a device's: the phone
+/// sends its grade, docs/PEER.md S-73); nothing sets one.
+fn saved_edit(before: &ClipEdit, mut sent: ClipEdit) -> ClipEdit {
+    if sent.grade.is_some() || sent.still != before.still {
+        sent.still = None;
+    }
+    sent.settled()
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PosterQuery {
@@ -438,6 +552,9 @@ pub struct PosterQuery {
     long_edge: Option<u32>,
     /// The edit's version, as the page names it: set, the poster is that edit's for good and may be kept.
     v: Option<String>,
+    /// A grade of a timeline piece's own (an `EditParams` as JSON; an identity one as it came), in place of the
+    /// clip's: the timeline's viewer and strip show the piece as it exports.
+    grade: Option<String>,
 }
 
 /// Immich's own copy of a clip (module `immich`, `crate::immich_copies`), where it has one.
@@ -469,7 +586,25 @@ pub async fn poster(
     let Some(clip) = clip_for(&app, &key).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let edit = resolved(&app, edit_of(&app, &clip).await).await;
+    let mut edit = resolved(&app, edit_of(&app, &clip).await).await;
+    if let Some(given) = &q.grade {
+        match serde_json::from_str::<tonality_color::EditParams>(given) {
+            Ok(g) => {
+                edit = ClipEdit {
+                    grade: Some(g),
+                    ..edit
+                }
+                .settled()
+            }
+            Err(e) => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    format!("The grade can't be read: {e}"),
+                )
+                    .into_response();
+            }
+        }
+    }
     #[cfg(feature = "immich")]
     if edit.is_identity()
         && q.at.is_none()
@@ -567,7 +702,8 @@ pub async fn proxy_file(
 }
 
 /// What a graded preview is asked through (`…/graded`): nothing, the clip's own edit; or `grade`, the grade a
-/// timeline gives the clip where it uses it with one of its own (an item's), on the clip's edit otherwise.
+/// timeline gives the clip where it uses it with one of its own (an item's or a video overlay's; an identity one is
+/// as it came), on the clip's edit otherwise.
 #[derive(Default, Deserialize)]
 pub struct GradedBody {
     #[serde(default)]
@@ -598,7 +734,9 @@ pub async fn graded(
     if let Some(grade) = asked.grade {
         edit.grade = Some(grade);
     }
-    if edit.grade.is_none() && edit.steady.is_none() {
+    // An identity grade is none: as it came, nothing to make (PEER S-73).
+    let edit = edit.settled();
+    if !edit.grades() && edit.steady.is_none() {
         return Json(json!({ "state": "none", "reason": "nothing to grade" })).into_response();
     }
     if !renderable(&clip) {
@@ -961,11 +1099,12 @@ pub mod device {
         }
         let edit: ClipEdit =
             serde_json::from_value(v).map_err(|e| format!("The clip's edit can't be read: {e}"))?;
-        // A still is this server's, not the phone's: the phone sends its grade.
+        // A still is this server's, not the phone's: the phone sends its grade. An identity grade is none.
         Ok(ClipEdit {
             still: None,
             ..edit
-        })
+        }
+        .settled())
     }
 
     pub(crate) async fn find(app: &Arc<App>, which: &Which) -> Option<Clip> {
@@ -1200,7 +1339,8 @@ pub mod device {
     /// it shows a picture in the storyline (an item's `"kind": "picture"`) for its stretch (docs/VIDEO.md, "Lanes
     /// under the storyline" and "Pictures in the storyline"); `laneSpeeds`: it plays a video overlay at its own
     /// `speed` and leaves its sound to the timeline's `audio` where it is `sound_apart` (docs/VIDEO.md, "Lane clips
-    /// at their speed").
+    /// at their speed"); `laneGrades`: it grades a video overlay by its own `grade` where it has one, as a storyline
+    /// item's, and by its clip's otherwise (docs/VIDEO.md, "A clip's grade"; PEER S-73).
     pub fn capabilities(app: &App) -> serde_json::Value {
         let _ = app;
         let codecs: Vec<Codec> = [Codec::Av1, Codec::Hevc]
@@ -1214,7 +1354,7 @@ pub mod device {
             "overlays": cfg!(feature = "video-editor"), "titles": cfg!(feature = "video-editor"),
             "speed": cfg!(feature = "video-editor"), "fades": cfg!(feature = "video-editor"),
             "lanesBelow": cfg!(feature = "video-editor"), "storylinePictures": cfg!(feature = "video-editor"),
-            "laneSpeeds": cfg!(feature = "video-editor"),
+            "laneSpeeds": cfg!(feature = "video-editor"), "laneGrades": cfg!(feature = "video-editor"),
         })
     }
 }
@@ -1263,6 +1403,122 @@ mod tests {
             assert!(steadied.unwrap_err().contains("video-steady"));
         }
         assert!(edit_from(json!({ "turns": "four" })).is_err());
+    }
+
+    /// Grade this frame on a clip graded already: the frame's edit starts at the clip's grade, a version of its own
+    /// that the editor's history begins with over the frame as it came, made again only where it isn't there; a
+    /// clip with none starts it as it came (PEER S-73).
+    #[tokio::test]
+    async fn a_frame_to_grade_starts_at_the_clips_grade() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut config = crate::config::Config::default();
+        config.server.state_dir = tmp.path().join("state");
+        let app = App::new(config).unwrap();
+        let dir = stills_root(&app.config).mount.join("k");
+        std::fs::create_dir_all(&dir).unwrap();
+        let png = dir.join("clip-1000ms.png");
+        std::fs::write(&png, b"a frame").unwrap();
+        let asset = "f".repeat(40);
+        let rec = crate::AssetRecord {
+            path: png.clone(),
+            file_name: "clip-1000ms.png".into(),
+        };
+        app.store.put("assets", &asset, &rec).await.unwrap();
+        let mut graded = tonality_color::EditParams::default();
+        graded.exposure.ev = 0.6;
+
+        assert!(seed(&app, &asset, Some(&graded)).await.is_ok());
+        let doc = tonality_xmp::SidecarDoc::load(&png).unwrap();
+        assert_eq!(doc.edit(), graded, "it opens at the clip's grade");
+        let h = doc.history();
+        assert_ne!(h.head, tonality_xmp::history::ORIGINAL);
+        assert_eq!(h.edit_of(&h.head).unwrap(), graded);
+        assert!(
+            tonality_video::edit::is_identity_grade(
+                &h.edit_of(tonality_xmp::history::ORIGINAL).unwrap()
+            ),
+            "under it, the frame as it came"
+        );
+        let head = h.head.clone();
+        assert!(seed(&app, &asset, Some(&graded)).await.is_ok());
+        assert_eq!(
+            tonality_xmp::SidecarDoc::load(&png).unwrap().history().head,
+            head,
+            "already there: nothing added"
+        );
+        assert!(seed(&app, &asset, None).await.is_ok());
+        let again = tonality_xmp::SidecarDoc::load(&png).unwrap();
+        assert!(
+            tonality_video::edit::is_identity_grade(&again.edit()),
+            "none: as it came"
+        );
+        assert_ne!(again.history().head, head);
+    }
+
+    /// Saving a grade writes `grade` and clears an old edit's still, whoever saves it; a page's other change of
+    /// such an edit keeps its still (its grade still read from it); nothing sets one; an identity grade is kept as
+    /// none (PEER S-73).
+    #[test]
+    fn a_grade_saved_is_the_clips_and_its_still_goes() {
+        let mut graded = tonality_color::EditParams::default();
+        graded.exposure.ev = 0.6;
+        let old = ClipEdit {
+            still: Some("old".into()),
+            ..ClipEdit::default()
+        };
+        let from_page = saved_edit(
+            &old,
+            ClipEdit {
+                grade: Some(graded.clone()),
+                still: Some("old".into()),
+                ..ClipEdit::default()
+            },
+        );
+        assert_eq!(
+            (from_page.grade, from_page.still),
+            (Some(graded.clone()), None)
+        );
+        let from_phone = saved_edit(
+            &old,
+            ClipEdit {
+                grade: Some(graded.clone()),
+                ..ClipEdit::default()
+            },
+        );
+        assert_eq!((from_phone.grade, from_phone.still), (Some(graded), None));
+        let muted = saved_edit(
+            &old,
+            ClipEdit {
+                muted: true,
+                still: Some("old".into()),
+                ..ClipEdit::default()
+            },
+        );
+        assert_eq!((muted.muted, muted.still.as_deref()), (true, Some("old")));
+        let left_out = saved_edit(
+            &old,
+            ClipEdit {
+                muted: true,
+                ..ClipEdit::default()
+            },
+        );
+        assert_eq!(left_out.still, None);
+        let made_up = saved_edit(
+            &ClipEdit::default(),
+            ClipEdit {
+                still: Some("new".into()),
+                ..ClipEdit::default()
+            },
+        );
+        assert_eq!(made_up.still, None, "a save never sets one");
+        let identity = saved_edit(
+            &old,
+            ClipEdit {
+                grade: Some(tonality_color::EditParams::default()),
+                ..ClipEdit::default()
+            },
+        );
+        assert!(identity.is_identity(), "as it came: {identity:?}");
     }
 
     /// A person's edits are their own: the record's id is theirs and the clip's.

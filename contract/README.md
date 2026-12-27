@@ -7,12 +7,18 @@ What the server and the phone send each other, as files both sides' tests read (
 - `phone/`: the phone's examples, copied from tonalite-ios by `dev/peer --contract`, with the commit they came from
   in `SOURCE`. The server's tests read them. Never edited here.
   - `timeline-everything.json`: a timeline with every field the phone writes, in the server's terms.
-  - `pipeline.json`, once the phone writes one: its own constants in `server/pipeline.json`'s shape, for what it
-    implements. The worker's test `contract::the_phones_pipeline_is_the_servers` holds every key of it to the
+  - `pipeline.json`: the phone's own constants in `server/pipeline.json`'s shape, for what it implements (held here
+    since 2026-12-23). The worker's test `contract::the_phones_pipeline_is_the_servers` holds every key of it to the
     server's value, and passes, saying so, while the file is absent.
   - `panorama.json`, `panorama-motion.csv`: a panorama's record with every field the phone writes (version 2) and
     the motion file that goes with it (docs/research/multi-frame-and-denoise.md, "A phone's panorama"). Read by
     `tonality-merge`'s tests (`package.rs`), which need no feature and no fixture.
+  - `panorama-merge.json`, `steady.json`: what the phone's merge decides of its test scenes, and its `Steady`'s
+    values to the bit, read by `tonality-merge`'s `stitch` tests. `panorama-merge.json` is held at the phone's
+    commit whose method is this crate's `stitch::METHOD` (`SOURCE` says which) until the phone's newer method is
+    written here.
+  - The other files (`push-plan-panorama.json`, `panorama-merge-way.json`) are the phone's own tests' examples,
+    copied with the folder; the server doesn't read them.
 - `server/`: the server's own examples, written by its tests from its code (`TONALITY_CONTRACT_WRITE=1` writes them
   again after a change that is meant). The phone copies them the same way and its `ContractTests` read them.
   - Written by `crates/api/src/contract.rs` (run with the api's features: `cargo test -p tonality-api --lib --features
@@ -48,10 +54,19 @@ What the server and the phone send each other, as files both sides' tests read (
   - `credits.json`: `GET /api/device/credits` (the same as `GET /api/credits`), the credits (docs/PEER.md, S-29), cut to
     a few entries of each list so a dependency's update doesn't change it. Written by `the_credits_are_their_example`.
   - `pipeline.json`: not a route's answer but the pipeline itself (docs/PEER.md, "The rule", 5): the process version
-    and the versions each change of rendering took (`process`), the worker's generations (`ingest`), every constant
-    that shapes a pixel in the develop (`develop`: the maps' layers and long edge, then `localContrast`, `tone`,
-    `light`, `grading`, `negative`, `defringe`, `mixer`, `film`, `masks`, `haze`, `sky`, each key a constant's own
-    name in camelCase) and the parity bounds (`parity`). Written from the constants by the worker's test
+    and the versions each change of rendering took (`process`), the worker's generations and the GPU ingest's
+    constants (`ingest`: highlight reconstruction's headroom, pyramid kernel, desaturation and soft white, RCD's
+    epsilons and clamps, the hot-pixel rule; `tonality_color::ingest`), every constant that shapes a pixel in the
+    develop (`develop`: the maps' layers and long edge, then `localContrast`, `tone`, `light`, `grading`, `negative`,
+    `defringe`, `mixer`, `film`, `masks`, `haze`, `sky`, each key a constant's own name in camelCase), where a frame
+    saturates and clips (`levels`), a camera's baseline, black and white points and the capture's scale (`camera`),
+    temperature and tint's locus and search (`whiteBalance`), every colour matrix row-major with CAM16's folded
+    viewing, OKLab's, the gamut compression's and the mixer's centres (`colour`; what the shaders hold as rounded
+    literals is carried as those literals, through the formatting their tests hold the WGSL to), the tone curve's constants and
+    the sRGB curve's (`tone`), and the parity bounds with the measure's names — Rec.2020 → D65 L*a*b* unclamped
+    in f64, CIEDE2000 as Sharma (2005) writes it, the 99th percentile at `ceil(0.99 n) − 1` (`parity`). The
+    server's numerics are canonical (docs/PEER.md, S-70): the phone writes each from its own constant and this
+    file holds them equal. Written from the constants by the worker's test
     `contract::the_pipeline_is_its_example` (`cargo test -p tonality-worker contract::`; `TONALITY_CONTRACT_WRITE=1`
     writes it), keys sorted, floats as the code holds them, so a change diffs line by line. The phone's tests hold
     its own constants to it; a process version bump or a new constant lands with the file, or the test fails.

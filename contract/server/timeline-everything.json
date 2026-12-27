@@ -144,6 +144,13 @@
         "at_s": 0.5,
         "fade_in": 0.25,
         "gain_db": 3.5,
+        "grade": {
+          "exposure": {
+            "ev": -0.3
+          },
+          "processVersion": 14,
+          "saturation": -40
+        },
         "id": "o1",
         "in_s": 1.0,
         "key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",

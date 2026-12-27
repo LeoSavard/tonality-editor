@@ -72,11 +72,37 @@ use std::path::Path;
 /// 6 (2026-12-24): a view too wide for a flat picture is drawn flat all the same, its far edges cut, where that
 /// leaves out under a third of it, chosen before the frames are aligned (`projections`); a picture all the way
 /// round, or up to a pole, is whole, where it ended 8° short of each end (`Plan::bounds`).
-pub const METHOD: &str = "Tonalité stitch 6";
+///
+/// 7 (2026-12-25): the picture opens as bright as the middle one of its frames, by the gain each states (`opens`),
+/// where it opened at the editor's stand-in. Its values are method 6's.
+pub const METHOD: &str = "Tonalité stitch 7";
 
-/// The exposure Tonalité's editor shows a camera's mosaic DNG at, whatever the file's own BaselineExposure: a
-/// merge of the camera's frames is written to open as bright as its middle frame does in the editor.
+/// The exposure Tonalité's editor shows a camera's mosaic DNG at when the file states no gain of the phone's own
+/// camera.
 pub const EDITOR_EXPOSURE: f32 = 1.15;
+
+/// The stops a panorama's picture opens at: as bright as the middle one of its frames opens by itself, each as the
+/// phone's preview was, by the gain its file states. The picture is of the first frame's exposure: another's opens
+/// as bright as its own light makes it beside that. Frames of one exposure all open alike.
+fn opens(frames: &[Frame]) -> f32 {
+    if frames.is_empty() {
+        return EDITOR_EXPOSURE;
+    }
+    let each: Vec<f64> = frames
+        .iter()
+        .map(|f| f.opens as f64 + f.exposure / std::f64::consts::LN_2)
+        .collect();
+    photometric::middle(&each) as f32
+}
+
+/// What a frame's file states, where the editor would take it at its word.
+fn stated(baseline_exposure: f32) -> f32 {
+    if baseline_exposure.is_finite() && baseline_exposure.abs() <= 8.0 {
+        baseline_exposure
+    } else {
+        EDITOR_EXPOSURE
+    }
+}
 
 /// How far from where the phone's motion said a panorama's frame is searched for, radians.
 const PANORAMA_RANGE: f64 = 0.5 * std::f64::consts::PI / 180.0;
@@ -549,6 +575,7 @@ fn drawn_as(
         None => None,
     };
     let lines = decided.notes[..decided.notes.len() - 1].to_vec();
+    let reference = opens(&frames);
     let mut merged = draw(
         frames,
         &plan,
@@ -556,7 +583,7 @@ fn drawn_as(
         seams.as_ref(),
         lines,
         s.root,
-        EDITOR_EXPOSURE,
+        reference,
         headroom,
         progress,
     )?;
@@ -606,6 +633,7 @@ pub fn develop(
     let said = asked.iter().all(|l| *l > 0.0 && l.is_finite());
     let mut first_light: Option<f64> = None;
     let mut reference: Option<f32> = None;
+    let mut first_opens: Option<f32> = None;
     let mut frames: Vec<Frame> = Vec::with_capacity(count);
     let (mut bursts, mut burst_frames, mut light) = (0usize, 0usize, 0.0f64);
     for (k, f) in pano.frames.iter().enumerate() {
@@ -639,12 +667,12 @@ pub fn develop(
             }
         };
         // Pictures developed elsewhere come without what their files state: it is read here, where there are files.
-        let stated = match &dng {
-            Some(dng) => dng.baseline_exposure,
-            None if said => read(&f.file).map_or(0.0, |dng| dng.baseline_exposure),
-            None => 0.0,
+        let states = match &dng {
+            Some(dng) => Some(dng.baseline_exposure),
+            None if said || k == 0 => read(&f.file).ok().map(|dng| dng.baseline_exposure),
+            None => None,
         };
-        let recorded = asked[k] / steady::exp2(stated as f64);
+        let recorded = asked[k] / steady::exp2(states.unwrap_or(0.0) as f64);
         let share = recorded / *first_light.get_or_insert(recorded);
         let picture = match (pictures, &dng) {
             (Pictures::Developed(develop), Some(dng)) => {
@@ -675,6 +703,13 @@ pub fn develop(
         if said {
             frame.exposure = steady::ln(share);
         }
+        // Brought to the first's exposure by what each states, or as its own made it.
+        let own = states.map_or(EDITOR_EXPOSURE, stated);
+        frame.opens = if said {
+            own
+        } else {
+            *first_opens.get_or_insert(own)
+        };
         frames.push(frame);
     }
     let mut notes = vec![format!(
@@ -868,9 +903,10 @@ pub fn panorama(
     let (max_pixels, max_edge) = (options.max_pixels, options.max_edge);
     // The search about where the motion said is half a degree wide, no more: what the motion leaves, the matches
     // find, which look much farther on their own and are weighed by how surely each is known.
+    let reference = opens(&frames);
     finish(
         frames,
-        EDITOR_EXPOSURE,
+        reference,
         &|frames| {
             projections::plan(
                 frames,
@@ -1202,27 +1238,39 @@ mod tests {
             (
                 d.frames.iter().map(|f| f.exposure).collect::<Vec<_>>(),
                 on_its_own,
+                d.frames.iter().map(|f| f.opens).collect::<Vec<_>>(),
             )
         };
         // Twice as long at twice the ISO: four times the light.
-        let (exposures, noted) = read(0.02.into());
+        let (exposures, noted, opened) = read(0.02.into());
         assert_eq!(exposures[0], 0.0);
         assert!(
             (exposures[1] - 4f64.ln()).abs() < 1e-12 && noted,
             "{exposures:?}"
         );
-        assert_eq!(read(serde_json::Value::Null), (vec![0.0, 0.0], false));
+        // No files to read what they state from: the stand-in.
+        assert_eq!(opened, [1.15, 1.15]);
+        assert_eq!(
+            read(serde_json::Value::Null),
+            (vec![0.0, 0.0], false, vec![1.15, 1.15])
+        );
         // Their files leave three stops of that to a gain, and one and two thirds: their sensors recorded as much less.
         let files: Vec<String> = ["001-main.dng", "002-main.dng"].map(String::from).into();
         for (file, thirds) in files.iter().zip([9, 5]) {
             std::fs::write(tmp.path().join(file), mosaic(thirds)).unwrap();
         }
-        let (exposures, _) = read(0.02.into());
+        let (exposures, _, opened) = read(0.02.into());
         let want = (2.0 + 3.0 - 5.0 / 3.0) * std::f64::consts::LN_2;
         assert!(
             exposures[0] == 0.0 && (exposures[1] - want).abs() < 1e-6,
             "{exposures:?}"
         );
+        // Each opens at what it states; brought to the first's exposure, at the first's.
+        assert!(
+            opened[0] == 3.0 && (opened[1] - 5.0 / 3.0).abs() < 1e-6,
+            "{opened:?}"
+        );
+        assert_eq!(read(serde_json::Value::Null).2, [3.0, 3.0]);
     }
 
     /// A mosaic of four sensels as the phone writes one, stating a BaselineExposure of so many thirds of a stop.

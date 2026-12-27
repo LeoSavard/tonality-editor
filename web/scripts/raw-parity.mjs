@@ -3,7 +3,7 @@
 // A RAW decoded in the browser against the same RAW decoded by the server (docs/SERVERLESS.md): the colour
 // model the browser's LibRaw reads must be the one the worker gives the file, and the proxy — LibRaw in wasm, the
 // ingest shaders in WebGPU — the server's proxy at the same size, sample for sample, within what two GPUs' float
-// arithmetic allows. The browser's way in is the real one: chosen on the home page, imported, and developed by the editor.
+// arithmetic allows. The browser's way in is the real one: chosen on the Photos page, imported, and developed by the editor.
 //
 // Usage: node scripts/raw-parity.mjs <sidecar url> <RAW file>… [--swiftshader] [--dump <dir>]   (CHROMIUM_PATH to pick a browser)
 // --dump writes both proxies as raw RGBA16F, <name>.phone.f16 and <name>.server.f16, for a closer look.
@@ -57,13 +57,13 @@ function close(a, b, path = '') {
 let failed = 0;
 for (const file of files) {
 	const name = basename(file);
-	// The phone's decode: chosen on the home page, imported, and developed on the phone by the editor.
+	// The phone's decode: chosen on the Photos page, imported, and developed on the phone by the editor.
 	const page = await context.newPage();
 	const errors = [];
 	const notHere = [];
 	page.on('pageerror', (e) => errors.push(String(e)));
 	page.on('console', (m) => /Not developed on this device/.test(m.text()) && notHere.push(m.text()));
-	await page.goto(`${url}/?inspect`);
+	await page.goto(`${url}/photos?inspect`); // the intake is on the Photos page (Home is the zones where the build has videos)
 	const started = Date.now();
 	await page.locator('input[type=file]').setInputFiles(file);
 	await page.waitForURL('**/edit/**', { timeout: 600_000 });

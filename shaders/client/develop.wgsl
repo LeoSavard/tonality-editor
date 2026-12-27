@@ -3,6 +3,12 @@
 // Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! requires: uniforms/develop_params.wgsl develop/negative.wgsl develop/wb.wgsl develop/exposure.wgsl develop/gamut.wgsl develop/tone.wgsl develop/light.wgsl develop/masks.wgsl develop/mixer.wgsl develop/look.wgsl develop/mono.wgsl develop/developer.wgsl develop/grain.wgsl develop/stock.wgsl develop/film.wgsl develop/slide.wgsl develop/process.wgsl develop/grading.wgsl develop/local.wgsl develop/haze.wgsl develop/channels.wgsl develop/output.wgsl
 // Develop pass: full-screen triangle into developedTex (rgba16float, proxy size). Output is display-linear.
+//
+// The same pass as a compute kernel, `cs`: one thread per pixel of `developed_tex`, a storage texture in a group of
+// its own (2), so that groups 0 and 1 are the fragment pass's to the binding. The phone runs it as Metal, translated
+// by naga (`crates/capture-shaders`, `tonality-capture-msl`, which writes `develop.metal` and the uniforms' Swift
+// mirror); the engine's `DevelopPass::render_kernel` runs it under wgpu, and a test holds its picture to `fs`'s.
+// Both call `develop`, so there is one set of maths.
 
 // An HDR render (a video's): the develop reads the screen's headroom from `P.pipeline` w. Off, as every photo is
 // rendered, the headroom is the constant 1, which the compiler folds away: SDR compiles to the same code, and renders
@@ -57,6 +63,8 @@ fn map_texel(layer: i32, at: vec2f, frame: vec2f) -> vec4f {
 @group(1) @binding(9) var mask7: texture_2d<f32>;
 // Each layer's own curve, a row of 4,096 entries per layer (r32float), the identity for a layer without one.
 @group(1) @binding(10) var layer_curves_tex: texture_2d<f32>;
+// The kernel's output (`cs` only; the fragment pass writes its colour attachment instead).
+@group(2) @binding(0) var developed_tex: texture_storage_2d<rgba16float, write>;
 
 fn mask_weights(pixel: vec2f) -> array<f32, 8> {
   var w = array<f32, 8>(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
@@ -80,15 +88,16 @@ fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
   return vec4f(uv * 2.0 - 1.0, 0.0, 1.0);
 }
 
-@fragment
-fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
-  let src = negative_invert(textureLoad(source_tex, vec2i(pos.xy), 0), P.negative);
+// The develop of one pixel, `pixel` of `source_tex`, as display-linear colour. The fragment pass's `pos.xy` is the
+// pixel's centre; what read it reads `vec2f(pixel) + 0.5`, the same value to the bit.
+fn develop(pixel: vec2i) -> vec4f {
+  let src = negative_invert(textureLoad(source_tex, pixel, 0), P.negative);
   let developed = P.display_referred > 0.5;
   // The screen's headroom over SDR white (`DevelopParams::pipeline` w), on the HDR pipeline only.
   var hdr = 1.0;
   if (HDR) { hdr = max(P.pipeline.w, 1.0); }
   var local = mask_start(P.tone, P.mixer, P.saturation);
-  let weights = mask_weights(pos.xy);
+  let weights = mask_weights(vec2f(pixel) + 0.5);
   for (var i = 0u; i < min(M.count, 8u); i++) { mask_add(&local, M.layers[i], i, weights[i], P.tone); }
   var c = white_balance(src.rgb, P.wb_mul * local.gain);      // 1
   c = exposure(c, P.exposure * exp2(local.ev));                // 2
@@ -96,7 +105,7 @@ fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   // Where this pixel is in the whole frame — `M.frame` says where a loupe's tile sits in it — so a tile's maps
   // and grain are the export's.
   let frame = select(vec2f(textureDimensions(source_tex)), M.frame.zw, M.frame.z > 0.0);
-  let at = vec2i(pos.xy) + vec2i(M.frame.xy);
+  let at = pixel + vec2i(M.frame.xy);
   // Texture and Clarity, on the scene's light: a gain from the source's own detail, so exposure, white balance and
   // the masks don't move the bands.
   var detail = 0.0;
@@ -230,4 +239,17 @@ fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   if (P.process.x > 0.5) { c = process_tones(c, P.process, P.process_dark, P.process_light); }
   c = output_transform(c, P.work_to_disp, developed, P.pipeline.x, hdr);
   return vec4f(c, alpha);
+}
+
+@fragment
+fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+  return develop(vec2i(pos.xy));
+}
+
+// The same, one thread per pixel of `developed_tex`, which is `source_tex`'s size.
+@compute @workgroup_size(16, 16)
+fn cs(@builtin(global_invocation_id) id: vec3u) {
+  let size = textureDimensions(developed_tex);
+  if (id.x >= size.x || id.y >= size.y) { return; }
+  textureStore(developed_tex, vec2i(id.xy), develop(vec2i(id.xy)));
 }

@@ -13,6 +13,7 @@ judge on screen is what the exported file holds. -->
 	import ModelsSettings from '$lib/modules/masks/ModelsSettings.svelte';
 	import Account from '$lib/modules/immich/Account.svelte';
 	import Devices from '$lib/modules/devices/Devices.svelte';
+	import Storage from '$lib/storage/Storage.svelte';
 
 	/** Which modules this server has: a module's settings show only with it. */
 	/** Whether this browser records the diagnostic log. */
@@ -126,6 +127,9 @@ judge on screen is what the exported file holds. -->
 	</p>
 	{#if capabilities && hasModule(capabilities, 'masks')}<ModelsSettings />{/if}
 	{#if capabilities && hasModule(capabilities, 'immich')}<Account />{/if}
+	<!-- Where what is sent here is filed (modules `intake` and `devices`): the server's, read by all, set by its
+	administrator. -->
+	{#if capabilities?.modules?.some((m) => m === 'devices' || m === 'intake')}<Storage />{/if}
 	{#if capabilities?.modules?.includes('devices')}<Devices />{/if}
 	<!-- For a fault that shows only on this device: what the page does is recorded and sent to this server, where
 	whoever runs it reads it (docs/ARCHITECTURE.md, "The diagnostic log"). -->

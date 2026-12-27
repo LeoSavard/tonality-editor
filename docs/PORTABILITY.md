@@ -17,6 +17,7 @@ covers what was measured, what the code does about it, and what is left.
 | Limits | The same | Asks for 16384-pixel textures, 8 storage textures per stage and a 4 GB buffer, each clamped to what the adapter offers. The browser asks for the adapter's own texture and buffer limits. |
 | Telling the user | `crates/worker/src/lib.rs`, `capabilities`; the editor | `/api/capabilities` reports `adapter: { name, backend, software }`. The server's log warns on a software adapter, and the editor shows a note the user can dismiss. |
 | Without any adapter | The worker's start-up | The worker decodes with LibRaw on the CPU, and the editor hides what needs the server's GPU (`gpu: false`). |
+| The same proxy on every GPU | `shaders/ingest/resample.wgsl`, `RgbaF32::resampled` | The proxy's final resample is explicit arithmetic (`textureLoad`, the blend written out), not a hardware sampler, whose fixed-point weights are the vendor's: before, an NVIDIA GPU and lavapipe disagreed on two proxy values in five (mean ΔE2000 0.012 to 0.018) while their full-size pictures agreed (`tonality-dev proxy-drift`; `INGEST_GENERATION` 9; DESIGN.md, "Explicit bilinear in the proxy's resample"). |
 
 ## Measured: a CPU without AVX2, against its NVIDIA GPU (2026-11-10)
 

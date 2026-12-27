@@ -225,17 +225,30 @@ pub(crate) async fn resolve(app: &App, who: Asking<'_>, q: &OpenQuery) -> Result
             .and_then(tonality_template::parse_capture_date),
     ) {
         let mut found = Vec::new();
-        for root in app.config.roots.iter().filter(|r| !r.template.is_empty()) {
-            let mount = mount_for(root, who);
-            let (template, locale) = (root.template.clone(), root.month_locale.clone());
-            let (name, size) = (name.to_string(), q.size_bytes());
-            let list = tokio::task::spawn_blocking(move || {
-                tonality_template::find_by_date_and_name(
-                    &mount, &template, &locale, date, &name, size,
-                )
-            })
-            .await?;
-            found.extend(list);
+        for root in app.config.roots.iter() {
+            // The root's own template, and the photos' scheme where Settings → Storage sends photos there: a photo
+            // sent since is filed by it (`storage`).
+            let mut schemes: Vec<(String, String)> = Vec::new();
+            if !root.template.is_empty() {
+                schemes.push((root.template.clone(), root.month_locale.clone()));
+            }
+            if let Some((_, s)) = crate::storage::photos_in(app, Some(&root.name))
+                && !schemes.contains(&(s.template.clone(), s.month_locale.clone()))
+                && s.template != "{{filename}}"
+            {
+                schemes.push((s.template, s.month_locale));
+            }
+            for (template, locale) in schemes {
+                let mount = mount_for(root, who);
+                let (name, size) = (name.to_string(), q.size_bytes());
+                let list = tokio::task::spawn_blocking(move || {
+                    tonality_template::find_by_date_and_name(
+                        &mount, &template, &locale, date, &name, size,
+                    )
+                })
+                .await?;
+                found.extend(list);
+            }
         }
         if let Some(r) = settle(app, who, q, found).await? {
             return Ok(r);

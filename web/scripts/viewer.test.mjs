@@ -6,7 +6,7 @@
 // own test runner: `npm test`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clipTime, covering, covers, cue, fadesWithin, follow, frameTime, itemFrames, layers, level, near, showing, shows, sounds, titleLook, totalFrames, totalSeconds, veils } from '../src/lib/modules/video/cut/compose.ts';
+import { clipTime, covering, covers, cue, fadesWithin, follow, frameTime, itemFrames, layers, leading, level, near, showing, shows, sounds, titleLook, totalFrames, totalSeconds, veils } from '../src/lib/modules/video/cut/compose.ts';
 import { boxCss, caught, fillsFrame, cornerScaled, corners, cropDragged, inverted, isIdentity, kept, keptRect, matrix, apply, moved, reading, scaled, turned, whole } from '../src/lib/modules/video/cut/transform.ts';
 
 const close = (a, b, eps = 1e-9) => Math.abs(a - b) < eps;
@@ -93,6 +93,18 @@ test('the layers are drawn bottom first: the lanes under, the storyline, the lan
 	assert.deepEqual([byId.title.start, byId.title.end, byId.title.speed], [0.5, 2.5, 1]);
 	assert.equal(byId.c.kind, 'picture');
 	assert.equal(byId.title.title.text, 'Hello');
+});
+
+// A video on a lane is graded by its own grade as a storyline clip is (PEER S-73): the layer carries it; a picture's
+// and a title's carry none.
+test('a lane video carries its own grade, as a storyline clip does', () => {
+	const own = { exposure: { ev: -0.5 } };
+	const graded = { ...film, items: [{ ...film.items[0], grade: { saturation: 20 } }, ...film.items.slice(1)], overlays: film.overlays.map((o) => (o.id === 'over-0' || o.id === 'under' ? { ...o, grade: own } : o)) };
+	const byId = Object.fromEntries(layers(graded).map((l) => [l.id, l]));
+	assert.deepEqual(byId['over-0'].grade, own);
+	assert.equal(byId['over-1'].grade, undefined, 'none of its own: its clip’s');
+	assert.equal(byId.under.grade, undefined, 'a picture is as it is');
+	assert.deepEqual(byId.a.grade, { saturation: 20 });
 });
 
 test('what shows at a time: each layer lying there, with its clip’s time and how much it covers', () => {
@@ -190,6 +202,25 @@ test('a player’s clock keeps to the picture of the clip on screen', () => {
 	// Far apart, either way: the playhead was moved, and the clip is sought instead.
 	assert.equal(follow(1, 1.016, 1.4, frame, true, far), null);
 	assert.equal(follow(5, 5.016, 4.7, frame, false, far), null);
+});
+
+test('the clock keeps to the clip on screen: never to one playing under another for its sound', () => {
+	// The owner's timeline (2026-12-25): a storyline clip, heard, under a clip on the lane above that covers the frame
+	// from 12.63 to 21.68; the storyline's next clip after it.
+	const under = { id: 'under', start: 0, sound: {}, veiled: [{ from: 12.63, to: 21.68 }] };
+	const over = { id: 'over', start: 12.63, sound: {}, veiled: [] };
+	const next = { id: 'next', start: 25.05, sound: {} };
+	// Where the clip over it covers the frame, that one leads, whichever is told first, heard or silent.
+	assert.equal(leading([under, over], 13)?.id, 'over');
+	assert.equal(leading([over, under], 19.14)?.id, 'over');
+	assert.equal(leading([under, { ...over, sound: null }], 13)?.id, 'over');
+	// Both seen (the one over fading in or out, before and after the veil): the one heard, then the earliest.
+	assert.equal(leading([under, { ...over, sound: null }], 21.7)?.id, 'under');
+	assert.equal(leading([over, under], 21.7)?.id, 'under');
+	assert.equal(leading([next, under], 25.05)?.id, 'under');
+	// The veiled one alone (the film over it has none to play yet) leads all the same; none of none.
+	assert.equal(leading([under], 13)?.id, 'under');
+	assert.equal(leading([], 13), null);
 });
 
 test('a title’s look is a share of the frame, as the export draws it', () => {

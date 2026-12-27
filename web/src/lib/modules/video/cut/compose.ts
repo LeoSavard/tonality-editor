@@ -94,7 +94,7 @@ export type Layer = {
 	fadeOut: number;
 	transform: Transform | undefined;
 	title?: Title;
-	/** An item's own grade, where it has one in place of its clip's. */
+	/** A storyline clip's or a lane video's own grade, where it has one in place of its clip's. */
 	grade?: Record<string, unknown> | null;
 	/** Its sound plays apart (from the timeline's `audio`), or it has none: its picture is silent. */
 	silent: boolean;
@@ -153,6 +153,7 @@ export function layers(t: Timeline): Layer[] {
 			fadeOut: number(o.fade_out, 0),
 			transform: o.transform,
 			title: kind === 'title' ? (o.title ?? {}) : undefined,
+			grade: kind === 'video' ? o.grade : undefined,
 			silent: kind !== 'video' || !!o.sound_apart,
 			level: pieceLevel(o)
 		};
@@ -197,6 +198,22 @@ export function veils(all: Layer[], index: number, fills: (over: Layer) => boole
 		else joined.push({ ...v });
 	}
 	return joined;
+}
+
+/** The clip a player's clock keeps to at `time`, of those lying there with a film to follow: one of which something
+ *  is seen before one of which nothing is (veiled there: `veils`), so the clock keeps to the picture on screen and
+ *  never to a film playing under another for its sound alone; then one with a sound before a silent one; then the
+ *  earliest. A veiled one where no other is (the film over it has no preview to play yet); none of none. */
+export function leading<T extends { start: number; sound: unknown; veiled?: { from: number; to: number }[] }>(among: T[], time: number): T | null {
+	const hidden = (c: T) => !!c.veiled?.some((v) => time >= v.from && time < v.to);
+	let best: T | null = null;
+	for (const c of among) {
+		if (!best) best = c;
+		else if (hidden(c) !== hidden(best)) best = hidden(c) ? best : c;
+		else if (!!c.sound !== !!best.sound) best = c.sound ? c : best;
+		else if (c.start < best.start) best = c;
+	}
+	return best;
 }
 
 /** The layers showing at `time`, bottom first, each with its clip's time and how much it covers. */

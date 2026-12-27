@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! WGSL → MSL for one compute kernel, with the binding table the Swift runner needs: each `@binding` gets the
-//! next Metal buffer, texture or sampler slot of its kind, in binding order. naga is set up as wgpu sets it up
-//! for Metal (explicit bindings, `Restrict` bounds checks), so a kernel behaves on the iPhone as it does under
-//! wgpu on a Mac.
+//! next Metal buffer, texture or sampler slot of its kind, in (group, binding) order. naga is set up as wgpu sets
+//! it up for Metal (explicit bindings, `Restrict` bounds checks), so a kernel behaves on the iPhone as it does under
+//! wgpu on a Mac. An entry file with other stages beside the compute one (`client/develop.wgsl`, the web's fragment
+//! pass and its kernel) gives its compute entry alone.
 
 use crate::Kernel;
 use anyhow::{Context, Result, anyhow, bail};
@@ -40,8 +41,12 @@ fn validate(module: &naga::Module, entry: &str) -> Result<naga::valid::ModuleInf
 
 pub fn translate(kernel: &Kernel) -> Result<Translated> {
     let (mut module, _) = crate::module(kernel.entry)?;
+    // The compute entry alone: the develop's file also holds the web's vertex and fragment entries.
+    module
+        .entry_points
+        .retain(|e| e.stage == naga::ShaderStage::Compute);
     if module.entry_points.len() != 1 {
-        bail!("{}: one entry point expected", kernel.entry);
+        bail!("{}: one compute entry point expected", kernel.entry);
     }
     module.entry_points[0].name = kernel.name.to_string();
     let info = validate(&module, kernel.entry)?;
@@ -83,9 +88,6 @@ pub fn translate(kernel: &Kernel) -> Result<Translated> {
         .collect();
     globals.sort_by_key(|(b, _)| (b.group, b.binding));
     for (binding, g) in globals {
-        if binding.group != 0 {
-            bail!("{}: only group 0 is bound", kernel.entry);
-        }
         let ty = &declared.types[g.ty];
         let mut target = msl::BindTarget::default();
         let entry = match (&g.space, &ty.inner) {
@@ -93,7 +95,7 @@ pub fn translate(kernel: &Kernel) -> Result<Translated> {
                 target.buffer = Some(buffers);
                 buffers += 1;
                 let name = ty.name.clone().context("an unnamed uniform struct")?;
-                uniforms.push((name.clone(), layout(&declared, ty)?));
+                layouts(&declared, g.ty, &mut uniforms)?;
                 json!({"kind": "uniform", "type": name, "size": ty.inner.size(declared.to_ctx())})
             }
             (naga::AddressSpace::Storage { access }, _) => {
@@ -102,10 +104,18 @@ pub fn translate(kernel: &Kernel) -> Result<Translated> {
                 buffers += 1;
                 json!({"kind": "storage", "writes": target.mutable})
             }
-            (naga::AddressSpace::Handle, naga::TypeInner::Image { class, .. }) => {
+            (
+                naga::AddressSpace::Handle,
+                naga::TypeInner::Image {
+                    class,
+                    dim,
+                    arrayed,
+                    ..
+                },
+            ) => {
                 target.texture = Some(textures);
                 textures += 1;
-                match class {
+                let mut entry = match class {
                     naga::ImageClass::Storage { format, access } => json!({
                         "kind": "storage_texture",
                         "format": format!("{format:?}"),
@@ -115,7 +125,12 @@ pub fn translate(kernel: &Kernel) -> Result<Translated> {
                         json!({"kind": "texture", "sample": format!("{kind:?}")})
                     }
                     other => bail!("{}: {other:?} is not bound by the runner", kernel.entry),
+                };
+                // A texture that is not a plain 2D one says so; absent, it is 2D (every ingest kernel's).
+                if let Some(d) = dimension(*dim, *arrayed) {
+                    entry["dimension"] = json!(d);
                 }
+                entry
             }
             (naga::AddressSpace::Handle, naga::TypeInner::Sampler { .. }) => {
                 target.sampler = Some(msl::BindSamplerTarget::Resource(samplers));
@@ -134,6 +149,10 @@ pub fn translate(kernel: &Kernel) -> Result<Translated> {
             .context("no slot")?;
         let mut entry = entry;
         entry["binding"] = json!(binding.binding);
+        // Absent, the group is 0 (every ingest kernel's); the develop binds three.
+        if binding.group != 0 {
+            entry["group"] = json!(binding.group);
+        }
         entry["name"] = json!(g.name);
         entry["slot"] = json!(slot);
         bindings.push(entry);
@@ -199,25 +218,77 @@ pub fn translate(kernel: &Kernel) -> Result<Translated> {
     })
 }
 
-/// A uniform struct's layout as naga reads it in the WGSL: its size, and each field's name, offset, size and scalar
-/// type, in order. The Swift runner fills a uniform by field name from it, so that no offset is copied by hand.
-fn layout(module: &naga::Module, ty: &naga::Type) -> Result<Value> {
-    let naga::TypeInner::Struct { members, span } = &ty.inner else {
-        bail!("{:?}: a uniform that is not a struct", ty.name)
+/// A texture's dimension as the table names it, for one that is not a plain 2D texture: `1d`, `3d`, `2d_array`,
+/// `cube`, `cube_array`.
+fn dimension(dim: naga::ImageDimension, arrayed: bool) -> Option<&'static str> {
+    use naga::ImageDimension as D;
+    match (dim, arrayed) {
+        (D::D2, false) => None,
+        (D::D1, false) => Some("1d"),
+        (D::D1, true) => Some("1d_array"),
+        (D::D2, true) => Some("2d_array"),
+        (D::D3, _) => Some("3d"),
+        (D::Cube, false) => Some("cube"),
+        (D::Cube, true) => Some("cube_array"),
+    }
+}
+
+/// The layout of the uniform struct `ty` and of every struct inside it (`MaskParams` holds eight `MaskLayer`s), each
+/// once, the inner ones first, added to `out`.
+fn layouts(
+    module: &naga::Module,
+    ty: naga::Handle<naga::Type>,
+    out: &mut Vec<(String, Value)>,
+) -> Result<()> {
+    let t = &module.types[ty];
+    let naga::TypeInner::Struct { members, span } = &t.inner else {
+        bail!("{:?}: a uniform that is not a struct", t.name)
     };
-    let fields = members
-        .iter()
-        .map(|m| {
-            let inner = &module.types[m.ty].inner;
-            Ok(json!({
-                "name": m.name.as_deref().context("an unnamed field")?,
-                "offset": m.offset,
-                "size": inner.size(module.to_ctx()),
-                "scalar": scalar(module, inner)?,
-            }))
-        })
-        .collect::<Result<Vec<_>>>()?;
-    Ok(json!({"size": span, "fields": fields}))
+    let name = t.name.clone().context("an unnamed uniform struct")?;
+    if out.iter().any(|(n, _)| *n == name) {
+        return Ok(());
+    }
+    let mut fields = Vec::new();
+    for m in members {
+        let inner = &module.types[m.ty].inner;
+        let mut field = json!({
+            "name": m.name.as_deref().context("an unnamed field")?,
+            "offset": m.offset,
+            "size": inner.size(module.to_ctx()),
+        });
+        match structure(module, m.ty) {
+            // A struct, or an array of them: named, and laid out in its own entry of the table.
+            Some((inner_ty, count)) => {
+                layouts(module, inner_ty, out)?;
+                field["struct"] = json!(module.types[inner_ty].name);
+                if let Some(n) = count {
+                    field["count"] = json!(n);
+                }
+            }
+            None => field["scalar"] = json!(scalar(module, inner)?),
+        }
+        fields.push(field);
+    }
+    out.push((name, json!({"size": span, "fields": fields})));
+    Ok(())
+}
+
+/// The struct a field holds, itself or as an array of them (with the array's length), if it is one.
+fn structure(
+    module: &naga::Module,
+    ty: naga::Handle<naga::Type>,
+) -> Option<(naga::Handle<naga::Type>, Option<u32>)> {
+    match module.types[ty].inner {
+        naga::TypeInner::Struct { .. } => Some((ty, None)),
+        naga::TypeInner::Array {
+            base,
+            size: naga::ArraySize::Constant(n),
+            ..
+        } if matches!(module.types[base].inner, naga::TypeInner::Struct { .. }) => {
+            Some((base, Some(n.get())))
+        }
+        _ => None,
+    }
 }
 
 /// The scalar a uniform field is made of: `f32`, `u32` or `i32`.
@@ -240,7 +311,8 @@ fn scalar(module: &naga::Module, inner: &naga::TypeInner) -> Result<&'static str
 
 /// Every file `tonality-capture-msl` writes for `kernels`, by name: each kernel's `<name>.metal`, and `kernels.json`, the table
 /// the Swift runner reads (each kernel's function, workgroup size, bindings and workgroup memory, and each uniform
-/// struct's layout).
+/// struct's layout). The develop's Swift mirror of its uniforms is `crate::swift`'s, written beside them by
+/// `crate::outputs`.
 pub fn outputs(kernels: &[Kernel]) -> Result<Vec<(String, String)>> {
     let mut files = Vec::new();
     let mut table = serde_json::Map::new();

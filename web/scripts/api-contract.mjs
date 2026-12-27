@@ -124,6 +124,8 @@ async function main() {
 	const paired = (await call('device.pair', '/api/device/pair', { method: 'POST', headers: json, body: JSON.stringify({ code, name: 'Contract phone' }) })).body;
 	token = paired.token;
 	await call('device.capabilities', '/api/device/capabilities');
+	// Where each kind goes on this server, which the phone shows before it sends (docs/DEVICES.md, "Where files go").
+	await call('device.storage', '/api/device/storage');
 	const listed = await (await fetch(`${base}/api/devices`)).json();
 	const me = (Array.isArray(listed) ? listed : (listed.devices ?? [])).findLast((d) => d.name === 'Contract phone');
 	if (!me) throw new Error('the phone paired is not listed');

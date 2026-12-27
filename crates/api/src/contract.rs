@@ -522,8 +522,8 @@ fn example(name: &str, answer: &Value, tmp: &Path, out: &mut Vec<String>) {
 }
 
 /// A timeline with every field this server writes and reads: storyline clips with a grade, a speed, fades, a
-/// transform, a sound apart, a level of its own (`gain_db`, `muted`) and a picture; a separated sound; a video, a
-/// picture and a title over the storyline;
+/// transform, a sound apart, a level of its own (`gain_db`, `muted`) and a picture; a separated sound; a video with a
+/// grade of its own, a picture and a title over the storyline;
 /// the phone's export settings.
 fn server_timeline() -> Value {
     let (a, b, p) = ("a".repeat(40), "b".repeat(40), "c".repeat(40));
@@ -542,6 +542,7 @@ fn server_timeline() -> Value {
         "overlays": [
             { "id": "o1", "kind": "video", "key": a, "in_s": 1.0, "out_s": 2.5, "at_s": 0.5, "lane": 1,
               "speed": 0.5, "opacity": 0.8, "fade_in": 0.25, "gain_db": 3.5,
+              "grade": { "processVersion": 14, "exposure": { "ev": -0.3 }, "saturation": -40 },
               "transform": { "x": 0.3, "y": 0.2, "scale": 0.4 } },
             { "id": "o2", "kind": "picture", "key": p, "in_s": 0.0, "out_s": 2.0, "at_s": 1.0, "lane": -1 },
             { "id": "o3", "kind": "title", "key": "title", "in_s": 0.0, "out_s": 2.0, "at_s": 0.0, "lane": 2,
@@ -552,7 +553,7 @@ fn server_timeline() -> Value {
 }
 
 /// The answers the phone reads, as `contract/server/` keeps them: a timeline with every field the server writes,
-/// its history and exports, the device's capabilities, a photo's save as the event stream tells it, Recent with each
+/// its history and exports, the device's capabilities, where each kind goes (the storage settings), a photo's save as the event stream tells it, Recent with each
 /// photo's last edit, the library's folders and a folder's list, a computer's folder planned, and a picture imported.
 #[tokio::test]
 async fn the_servers_answers_are_its_examples() {
@@ -574,6 +575,13 @@ async fn the_servers_answers_are_its_examples() {
     example("timeline-exports", &exports, &tmp, &mut out);
     let (_, caps) = s.call("GET", "/api/device/capabilities", None, true).await;
     example("capabilities", &caps, &tmp, &mut out);
+    // Where each kind goes on this server, as the phone shows it before it sends (docs/DEVICES.md, "Where files
+    // go"): the configuration's, for a day of its own so the example holds.
+    let (status, storage) = s
+        .call("GET", "/api/device/storage?day=2026-12-26", None, true)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{storage}");
+    example("device-storage", &storage, &tmp, &mut out);
     // A photo saved, as the stream tells the phone of it (docs/DEVICES.md, "The event stream"): the `edit` event.
     let key = s.photo("DSC_0001.NEF").await;
     let mut heard = s.stream().await;

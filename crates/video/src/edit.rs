@@ -10,6 +10,18 @@ use tonality_color::EditParams;
 /// The sound's level, in dB: as the phone's slider.
 pub const VOLUME_DB: (f64, f64) = (-40.0, 12.0);
 
+/// Whether a grade does nothing: the photo editor's defaults, `EditParams::default()`, whatever process version it
+/// names. Such a grade counts as none, the footage as it came (agreed with the phone, docs/PEER.md S-73): no graded
+/// preview is made for it and nothing is developed for it. `{}` reads as one. Every place a grade is decided asks
+/// this (`ClipEdit::settled`, `timeline::Item::edit`, `overlay::Overlay::edit`).
+pub fn is_identity_grade(grade: &EditParams) -> bool {
+    *grade
+        == EditParams {
+            process_version: grade.process_version,
+            ..EditParams::default()
+        }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ClipEdit {
@@ -24,12 +36,15 @@ pub struct ClipEdit {
     /// The sound's level, `VOLUME_DB`.
     pub volume_db: f64,
     pub muted: bool,
-    /// The grade: a photo's edit, every effect a photo has but the ML module's (docs/VIDEO.md). `None`: as it came.
+    /// The grade: a photo's edit, every effect a photo has but the ML module's (docs/VIDEO.md). `None`, or an
+    /// identity grade (`is_identity_grade`): as it came. It is the clip's grade and nothing else: the frame it was
+    /// made on is a picture to grade on, thrown away (docs/VIDEO.md, "A clip's grade").
     pub grade: Option<EditParams>,
-    /// Where in the file the still the grade was made on is, in seconds.
+    /// Where in the file the frame the grade was last made on is, in seconds.
     pub grade_from: Option<f64>,
-    /// The still the grade is made on (the server's `video` module): a photo's asset key there, opened in the photo
-    /// editor; while it is set, its edit is the grade.
+    /// An edit from before grades were kept as settings: the still the grade was made on, a photo's asset key in the
+    /// server's stills, whose edit is the grade while this is set (`grade` then unset). Never set again: the first
+    /// grade saved clears it (docs/VIDEO.md, "A clip's grade").
     pub still: Option<String>,
     /// The steadying measured on the clip (module `video-steady`); `None`: the clip as it was shot.
     pub steady: Option<Steadying>,
@@ -160,6 +175,17 @@ impl ClipEdit {
         *self == Self::default()
     }
 
+    /// The edit as it renders: an identity grade (`is_identity_grade`) taken as none, the footage as it came.
+    pub fn settled(mut self) -> Self {
+        self.grade = self.grade.filter(|g| !is_identity_grade(g));
+        self
+    }
+
+    /// Whether it grades the frames: a grade that does something.
+    pub fn grades(&self) -> bool {
+        self.grade.as_ref().is_some_and(|g| !is_identity_grade(g))
+    }
+
     /// The picture's size once turned.
     pub fn turned(&self, size: [u32; 2]) -> [u32; 2] {
         if self.turns % 2 == 1 {
@@ -247,6 +273,54 @@ mod tests {
             .turned([1920, 1080]),
             [1080, 1920]
         );
+    }
+
+    /// A grade at the photo editor's defaults is none, whatever process version it names and however little of it
+    /// is written; any setting moved is a grade (PEER S-73).
+    #[test]
+    fn an_identity_grade_is_none() {
+        let older = EditParams {
+            process_version: 11,
+            ..EditParams::default()
+        };
+        assert!(is_identity_grade(&EditParams::default()));
+        assert!(is_identity_grade(&older), "another process version");
+        let empty: EditParams = serde_json::from_str("{}").unwrap();
+        assert!(is_identity_grade(&empty), "`{{}}`");
+        let written: EditParams =
+            serde_json::from_value(serde_json::to_value(EditParams::default()).unwrap()).unwrap();
+        assert!(is_identity_grade(&written), "the defaults as written");
+
+        let mut lifted = EditParams::default();
+        lifted.exposure.ev = 0.3;
+        let mut desaturated = older.clone();
+        desaturated.saturation = -20.0;
+        let cropped = EditParams {
+            geometry: Some(Default::default()),
+            ..EditParams::default()
+        };
+        for (g, what) in [
+            (&lifted, "exposure"),
+            (&desaturated, "saturation"),
+            (&cropped, "a crop tool's defaults set"),
+        ] {
+            assert!(!is_identity_grade(g), "{what} is a grade");
+        }
+
+        let edit = ClipEdit {
+            grade: Some(older),
+            muted: true,
+            ..Default::default()
+        };
+        assert!(!edit.grades());
+        let settled = edit.settled();
+        assert_eq!((settled.grade, settled.muted), (None, true));
+        let graded = ClipEdit {
+            grade: Some(lifted.clone()),
+            ..Default::default()
+        };
+        assert!(graded.grades());
+        assert_eq!(graded.settled().grade, Some(lifted));
     }
 
     /// The edit's JSON is the server's own (camelCase), every field optional.

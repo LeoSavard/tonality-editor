@@ -21,6 +21,8 @@ const P3_ICC: &[u8] = include_bytes!("../../../assets/icc/DisplayP3-v4.icc");
 #[serde(rename_all = "lowercase")]
 pub enum Format {
     Jpeg,
+    /// 8 bits a channel, compressed without loss, in one flat picture that may be transparent.
+    Png,
     Tiff,
 }
 
@@ -28,6 +30,7 @@ impl Format {
     pub fn extension(self) -> &'static str {
         match self {
             Format::Jpeg => "jpg",
+            Format::Png => "png",
             Format::Tiff => "tif",
         }
     }
@@ -666,7 +669,7 @@ pub fn icc_for(space: DisplaySpace) -> &'static [u8] {
 /// Display-linear RGBA → 8-bit sRGB-encoded RGB, dithered so gradients don't band.
 fn to_rgb8(img: &RgbaF32) -> Vec<u8> {
     let mut rgb = vec![0u8; img.width as usize * img.height as usize * 3];
-    put_rgb8(&mut rgb, img.width, 0, 0, img, false);
+    put_rgb8(&mut rgb, 3, img.width, 0, 0, img, false);
     rgb
 }
 
@@ -675,31 +678,50 @@ pub fn transparent(edit: &EditParams) -> bool {
     edit.channels.as_ref().is_some_and(|c| c.transparent())
 }
 
-/// `img` written into `rgb`, a picture `width` pixels across in 8-bit sRGB-encoded RGB, with its corner at
-/// `(x, y)`. The dither is each pixel's own by its place in the whole picture, so a picture written in parts is the
-/// picture written whole. `transparent`: `img`'s alpha is an opacity, over black, as a JPEG holds none.
-fn put_rgb8(rgb: &mut [u8], width: u32, x: u32, y: u32, img: &RgbaF32, transparent: bool) {
+/// `img` written into `rgb`, a picture `width` pixels across in 8-bit sRGB-encoded samples, `n` of them a pixel, with
+/// its corner at `(x, y)`. The dither is each pixel's own by its place in the whole picture, so a picture written in
+/// parts is the picture written whole. `transparent`: `img`'s alpha is an opacity. Of three samples it is over black, as
+/// a JPEG holds none; a fourth holds it, and where that is nothing so is the colour, which no one sees and which would
+/// only be noise to compress.
+fn put_rgb8(
+    rgb: &mut [u8],
+    n: usize,
+    width: u32,
+    x: u32,
+    y: u32,
+    img: &RgbaF32,
+    transparent: bool,
+) {
     use rayon::prelude::*;
     let (width, iw) = (width as usize, img.width as usize);
     if iw == 0 {
         return;
     }
-    rgb[y as usize * width * 3..]
-        .par_chunks_mut(width * 3)
+    rgb[y as usize * width * n..]
+        .par_chunks_mut(width * n)
         .zip(img.data.par_chunks(iw * 4))
         .enumerate()
         .for_each(|(row, (out, line))| {
             let first = (y as usize + row) * width + x as usize;
             for (col, p) in line.as_chunks::<4>().0.iter().enumerate() {
-                let over = if transparent {
+                let at = (x as usize + col) * n;
+                let opacity = if transparent {
                     p[3].clamp(0.0, 1.0)
                 } else {
                     1.0
                 };
+                let mut over = opacity;
+                if n == 4 {
+                    out[at + 3] = (opacity * 255.0 + 0.5) as u8;
+                    if out[at + 3] == 0 {
+                        continue;
+                    }
+                    over = 1.0;
+                }
                 for (c, v) in p[..3].iter().enumerate() {
-                    let n = tri_noise((first + col) as u64 * 3 + c as u64);
-                    out[(x as usize + col) * 3 + c] =
-                        (srgb_encode(*v) * over * 255.0 + n + 0.5).clamp(0.0, 255.0) as u8;
+                    let noise = tri_noise((first + col) as u64 * 3 + c as u64);
+                    out[at + c] =
+                        (srgb_encode(*v) * over * 255.0 + noise + 0.5).clamp(0.0, 255.0) as u8;
                 }
             }
         });
@@ -742,7 +764,9 @@ fn jpeg_of(
     space: DisplaySpace,
 ) -> Result<Vec<u8>> {
     if width > u16::MAX as u32 || height > u16::MAX as u32 {
-        bail!("JPEG is limited to 65,535 pixels per side; export a TIFF or set a long edge");
+        bail!(
+            "JPEG is limited to 65,535 pixels per side; export a PNG or TIFF, or set a long edge"
+        );
     }
     let mut out = Vec::new();
     let mut enc = jpeg_encoder::Encoder::new(&mut out, quality.clamp(1, 100));
@@ -757,19 +781,47 @@ fn jpeg_of(
     Ok(out)
 }
 
+/// A PNG: `samples` 8 bits each, three a pixel or four with the opacity, its colour space said by its profile.
+fn write_png(
+    samples: &[u8],
+    width: u32,
+    height: u32,
+    clear: bool,
+    space: DisplaySpace,
+    out: &Path,
+) -> Result<()> {
+    let mut info = png::Info::with_size(width, height);
+    info.color_type = match clear {
+        true => png::ColorType::Rgba,
+        false => png::ColorType::Rgb,
+    };
+    info.bit_depth = png::BitDepth::Eight;
+    info.icc_profile = Some(std::borrow::Cow::Borrowed(icc_for(space)));
+    let file = std::io::BufWriter::new(std::fs::File::create(out)?);
+    let mut enc = png::Encoder::with_info(file, info)?;
+    enc.set_compression(png::Compression::Balanced);
+    let mut w = enc.write_header()?;
+    w.write_image_data(samples)?;
+    w.finish()?;
+    Ok(())
+}
+
 /// An export's picture in its file's own samples: what a whole render is turned into, and what a picture made in
 /// tiles is put together in, since a large one would not fit in memory as floats beside its file.
 struct Coded {
     width: u32,
     height: u32,
     samples: Samples,
-    /// The picture's alpha is its opacity (`transparent`): kept in a TIFF as a fourth sample, over black in a JPEG.
+    /// The picture's alpha is its opacity (`transparent`): kept in a PNG or a TIFF as a fourth sample, over black in a
+    /// JPEG.
     transparent: bool,
 }
 
 enum Samples {
     /// A JPEG's.
     Rgb8(Vec<u8>),
+    /// A PNG's, three a pixel, or four of a transparent picture.
+    Png(Vec<u8>),
     /// A TIFF's.
     Rgb16(Vec<u16>),
 }
@@ -783,17 +835,18 @@ impl Coded {
             Format::Jpeg => {
                 if width > u16::MAX as u32 || height > u16::MAX as u32 {
                     bail!(
-                        "JPEG is limited to 65,535 pixels per side; export a TIFF or set a long edge"
+                        "JPEG is limited to 65,535 pixels per side; export a PNG or TIFF, or set a long edge"
                     );
                 }
                 Samples::Rgb8(vec![0; pixels * 3])
             }
+            Format::Png => Samples::Png(vec![0; pixels * if transparent { 4 } else { 3 }]),
             Format::Tiff => {
                 // A classic TIFF's offsets are 32 bits: 4 GB with its directory, of 6 bytes a pixel, 8 with alpha.
                 let n = pixels * if transparent { 4 } else { 3 };
                 if n as u64 * 2 > u32::MAX as u64 - (1 << 20) {
                     bail!(
-                        "A 16-bit TIFF holds 4 GB, about {} million pixels: this picture has {} million; set a long edge or export a JPEG",
+                        "A 16-bit TIFF holds 4 GB, about {} million pixels: this picture has {} million; set a long edge or export a PNG or JPEG",
                         if transparent { 536 } else { 715 },
                         width as u64 * height as u64 / 1_000_000
                     );
@@ -817,16 +870,11 @@ impl Coded {
 
     /// `img` (display-linear) put with its corner at `(x, y)`.
     fn put(&mut self, x: u32, y: u32, img: &RgbaF32) {
+        let n = if self.transparent { 4 } else { 3 };
         match &mut self.samples {
-            Samples::Rgb8(rgb) => put_rgb8(rgb, self.width, x, y, img, self.transparent),
-            Samples::Rgb16(rgb) => put_rgb16(
-                rgb,
-                if self.transparent { 4 } else { 3 },
-                self.width,
-                x,
-                y,
-                img,
-            ),
+            Samples::Rgb8(rgb) => put_rgb8(rgb, 3, self.width, x, y, img, self.transparent),
+            Samples::Png(rgb) => put_rgb8(rgb, n, self.width, x, y, img, self.transparent),
+            Samples::Rgb16(rgb) => put_rgb16(rgb, n, self.width, x, y, img),
         }
     }
 
@@ -838,6 +886,9 @@ impl Coded {
         match &self.samples {
             Samples::Rgb8(rgb) => {
                 std::fs::write(out, jpeg_of(rgb, self.width, self.height, quality, space)?)?
+            }
+            Samples::Png(rgb) => {
+                write_png(rgb, self.width, self.height, self.transparent, space, out)?
             }
             Samples::Rgb16(rgb) => {
                 use tiff::encoder::{TiffEncoder, colortype};
@@ -1271,12 +1322,52 @@ mod tests {
         );
     }
 
+    /// A PNG keeps a transparent picture's opacity as a fourth sample, and no colour where there is nothing to see; an
+    /// opaque one has three. Read back, with its profile.
+    #[test]
+    fn a_png_is_flat_and_keeps_transparency() {
+        let img = RgbaF32 {
+            width: 3,
+            height: 1,
+            data: [
+                [1.0, 0.5, 0.0, 1.0],
+                [1.0, 1.0, 1.0, 0.5],
+                [1.0, 1.0, 1.0, 0.0],
+            ]
+            .concat(),
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let read = |clear: bool, space: DisplaySpace| {
+            let out = dir.path().join(format!("{clear}.png"));
+            let coded = Coded::of(Format::Png, &img, clear).unwrap();
+            coded.write_samples(90, space, &out).unwrap();
+            let file = std::io::BufReader::new(std::fs::File::open(&out).unwrap());
+            let mut r = png::Decoder::new(file).read_info().unwrap();
+            let mut px = vec![0; r.output_buffer_size().unwrap()];
+            let frame = r.next_frame(&mut px).unwrap();
+            assert_eq!(frame.bit_depth, png::BitDepth::Eight);
+            assert_eq!(r.info().icc_profile.as_deref(), Some(icc_for(space)));
+            (frame.color_type, px)
+        };
+        let (kind, px) = read(true, DisplaySpace::DisplayP3);
+        assert_eq!(kind, png::ColorType::Rgba);
+        assert_eq!((px[3], px[7], px[11]), (255, 128, 0));
+        assert!(
+            px[4] >= 254,
+            "the colour is whole under half an opacity: {px:?}"
+        );
+        assert_eq!(px[8..], [0; 4], "nothing to see, nothing kept");
+        let (kind, px) = read(false, DisplaySpace::Srgb);
+        assert_eq!((kind, px.len()), (png::ColorType::Rgb, 9));
+        assert!(px[6] >= 254, "an opaque edit's alpha says nothing");
+    }
+
     /// A picture put into its file's samples in parts is the picture put whole, sample for sample: the JPEG's
     /// dither is each pixel's by its place in the picture, not in the part.
     #[test]
     fn samples_put_in_parts_are_the_picture_put_whole() {
         let img = picture(53, 37, 7);
-        for format in [Format::Jpeg, Format::Tiff] {
+        for format in [Format::Jpeg, Format::Png, Format::Tiff] {
             let whole = Coded::of(format, &img, false).unwrap();
             let mut parts = Coded::new(format, 53, 37, false).unwrap();
             for (x, y, w, h) in [
@@ -1290,6 +1381,7 @@ mod tests {
             }
             match (&whole.samples, &parts.samples) {
                 (Samples::Rgb8(a), Samples::Rgb8(b)) => assert!(a == b, "8 bits"),
+                (Samples::Png(a), Samples::Png(b)) => assert!(a == b, "a PNG's 8 bits"),
                 (Samples::Rgb16(a), Samples::Rgb16(b)) => assert!(a == b, "16 bits"),
                 _ => panic!("two formats"),
             }
@@ -1298,7 +1390,7 @@ mod tests {
             to_rgb8(&img),
             match Coded::of(Format::Jpeg, &img, false).unwrap().samples {
                 Samples::Rgb8(rgb) => rgb,
-                Samples::Rgb16(_) => unreachable!(),
+                Samples::Png(_) | Samples::Rgb16(_) => unreachable!(),
             }
         );
         // What a format cannot hold is said before anything is made.

@@ -249,9 +249,10 @@ differs). Two methods give two pictures. So the phone's is now here too, and is 
 (`align`, `matches`, `adjust`, `lens`, `photometric`, `seams`, `maxflow`, `render`, `picture`, `mosaic` and the
 top-level `merge`), in the phone's order and at its precision: `f32` where it has `Float`, sums added in the same
 sequence, the first of equals where it takes the first; what runs on every core is what gives the same answer in any
-order. `stitch::METHOD` ("Tonalité stitch 6"; 1 until 2026-12-24, then 2, "A frame taken when the light had changed"
+order. `stitch::METHOD` ("Tonalité stitch 7"; 1 until 2026-12-24, then 2, "A frame taken when the light had changed"
 below, 3, "Frames made to meet along the seams", 4, "The fits read the dark", 5, "Frames each exposed on its own", and 6, a
-wide view drawn flat with its far edges cut, HANDOFF.md's "Flat with its far edges cut", all the same day)
+wide view drawn flat with its far edges cut, HANDOFF.md's "Flat with its far edges cut", all the same day; 7 the day
+after, the picture opened as bright as the middle one of its frames)
 is the phone's `Merge.method`: the last of a merge's notes before the picture's size, so in the merged file's
 description. The solve of the section above stays, for any camera's frames
 (`pano`) and for a package by `pano-package --own`, and says `method: Tonalité pano 3` in what it makes. The
@@ -669,7 +670,8 @@ nobody's, and the worker, which has the file, adds its crop.
 
 **The merged file** is written as the phone writes its own (`stitch::editor::write`): half floats (rounded to the
 nearest, as the phone's writer does) in linear Rec. 2020 (D65), `ColorMatrix1` Rec. 2020's and the neutral 1, 1, 1,
-`BaselineExposure` the editor's 1.15 stops and what the headroom takes, `UniqueCameraModel` "Tonalite merge", the
+`BaselineExposure` what the middle one of its frames opens at (`stitch::opens`: the gain each file states and its light
+beside the first's; the editor's 1.15 stops until method 7) and what the headroom takes, `UniqueCameraModel` "Tonalite merge", the
 notes as `ImageDescription`, and the date its first frame was taken by the phone's clock, in TIFF's `DateTime` and
 EXIF's `DateTimeOriginal` with `OffsetTimeOriginal` (`stitch::taken_local`: the record's `taken` is in UTC, and the
 folder's name, which the phone writes by its own clock, tells how far that clock was from it). `dng_write` gained

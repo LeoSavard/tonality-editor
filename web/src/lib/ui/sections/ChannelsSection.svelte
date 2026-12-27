@@ -133,6 +133,6 @@ Under them, what shows where alpha makes the photo transparent: a colour, or not
 		</div>
 		<Help>Shows where Alpha makes the photo transparent.</Help>
 	{:else}
-		<Help>Transparent where Alpha is: kept in a TIFF, black in a JPEG.</Help>
+		<Help>Transparent where Alpha is: kept in a PNG or TIFF, black in a JPEG.</Help>
 	{/if}
 </div>

@@ -20,5 +20,6 @@ pollster.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tonality-capture-shaders.workspace = true
+tonality-color.workspace = true
 tonality-engine.workspace = true
 wgpu.workspace = true

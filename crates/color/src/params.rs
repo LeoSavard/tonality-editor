@@ -674,7 +674,8 @@ pub struct Exposure {
 /// The baseline this rendering applies, in stops. A developed file gets none — its maker already placed its
 /// grey. The **file's own** `BaselineExposure` is preferred to `BASELINE_EV`, because one is data the maker
 /// wrote down and the other is a measured stand-in for files that did not: Apple's ProRAW says 4.13 where the
-/// stand-in says 1.15, and three stops is the whole picture.
+/// stand-in says 1.15, and three stops is the whole picture. A mosaic DNG states one where a linear DNG does, or
+/// Tonalité's phone made it (`tonality_raw::linear_dng::stated_by_tonalite`); other makers' mosaics take the stand-in.
 fn baseline_for(camera: &crate::camera::CameraColor, developed: bool) -> f64 {
     if developed {
         return 0.0;
@@ -694,6 +695,10 @@ fn baseline_for(camera: &crate::camera::CameraColor, developed: bool) -> f64 {
 /// behaviour. A table is what DNG's `BaselineExposure` is for, and is worth building when evidence from more
 /// than one library asks for it.
 pub const BASELINE_EV: f64 = 1.15;
+
+/// A take from the phone's camera developed to scene-linear BT.2020 at HLG's scale (`tonality_capture`, the
+/// phone's `Capture`): diffuse white, 1 after the camera's gain, lands at E = 0.2647, 75 % signal (ITU-R BT.2408).
+pub const CAPTURE_SCALE: f64 = 0.2647;
 
 impl Default for Exposure {
     fn default() -> Self {

@@ -1,0 +1,23 @@
+{
+  "files" : [
+    {
+      "day" : "2026-12-20",
+      "modified" : 1796000000000,
+      "path" : "Shots/pano-20261220-101010/001-main.dng",
+      "size" : 12
+    },
+    {
+      "day" : "2026-12-20",
+      "modified" : 1796000001000,
+      "path" : "Shots/pano-20261220-101010/merge.json",
+      "size" : 40
+    },
+    {
+      "day" : "2026-12-20",
+      "modified" : 1796000000500,
+      "path" : "Shots/pano-20261220-101010/panorama.json",
+      "size" : 3867
+    }
+  ],
+  "panoramaMerge" : "arrival"
+}

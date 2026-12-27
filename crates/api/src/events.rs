@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! The event stream (docs/DEVICES.md, "The event stream"): what changed of a person's things, as Server-Sent
-//! Events, so a phone or a browser tab hears another device's change instead of fetching to find it. A timeline's
-//! new head (`timeline`) and a photo's (`edit`: every write to its sidecar's history). The server keeps the last
+//! Events, so a phone or a browser tab hears another device's change instead of fetching to find it. A photo's new
+//! head (`edit`: every write to its sidecar's history), in every build, and a timeline's (`timeline`, module
+//! `video-editor`, pushed from `video/timelines.rs`). The server keeps the last
 //! events in memory, each with its person and time, so a stream that dropped picks up where it was (`?since=` or
 //! `Last-Event-ID`). An id is the server's start (`epoch`, random each start) and a number counting up from it: an
 //! id from before a restart, or one whose events are no longer held, gets `reset`, and the client fetches
@@ -194,6 +195,7 @@ fn now_ms() -> u64 {
 /// 1970): made, saved (a merge and a fork too), a version made current again, or deleted (`deleted`, `head` the last
 /// it was, `updated` when). A tab's saves within minutes amend one version, its id unchanged: `updated` tells them
 /// apart.
+#[cfg(feature = "video-editor")]
 pub fn timeline(app: &App, id: &str, head: &str, updated: u64, deleted: bool) {
     app.events.push(
         person::id(),
@@ -359,9 +361,20 @@ async fn still_listening(_app: &App, _device: &str) -> bool {
     true
 }
 
-/// What `/api/device/capabilities` says of the stream: where it is and the events it sends.
-pub fn capabilities() -> Value {
-    json!({ "path": "/api/device/library/events", "kinds": ["timeline", "edit"], "resume": true })
+/// The browser's stream (`/api/capabilities` names it).
+pub const WEB_PATH: &str = "/api/events";
+/// The phone's (`/api/device/capabilities`).
+pub const DEVICE_PATH: &str = "/api/device/library/events";
+
+/// What a capabilities answer says of the stream: where it is (`path`, the asker's) and the events it sends. `kinds`
+/// names what this build sends: `timeline` only with module `video-editor`.
+pub fn capabilities(path: &str) -> Value {
+    let kinds: &[&str] = if cfg!(feature = "video-editor") {
+        &["timeline", "edit"]
+    } else {
+        &["edit"]
+    };
+    json!({ "path": path, "kinds": kinds, "resume": true })
 }
 
 /// Reading a stream in tests, here and in `contract`.
@@ -456,7 +469,8 @@ mod tests {
 
     /// A phone in library mode hears its person's timelines change, and only theirs; dropped, it picks up where it
     /// was, by `?since=` or `Last-Event-ID`; an id it can't follow on from is a `reset`. A browser hears its person's.
-    #[cfg(all(feature = "devices", feature = "immich"))]
+    /// Timelines are module `video-editor`'s; the photo test below covers the stream in the core build.
+    #[cfg(all(feature = "devices", feature = "immich", feature = "video-editor"))]
     #[tokio::test]
     async fn a_device_hears_its_person_s_timelines_change_and_picks_up_where_it_was() {
         use crate::devices::{PAIR, layer, make_pairing, pair, set_grants};
@@ -873,7 +887,7 @@ mod tests {
         assert!(heard.next(quiet).await.is_none());
     }
 
-    #[cfg(all(feature = "devices", feature = "immich"))]
+    #[cfg(all(feature = "devices", feature = "immich", feature = "video-editor"))]
     #[derive(Clone, Copy)]
     enum Who<'a> {
         Session(&'a str),

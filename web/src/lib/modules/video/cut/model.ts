@@ -93,6 +93,33 @@ export function find(t: Timeline, kind: Sel['kind'], id: string | undefined): Se
 	return index < 0 ? null : { kind, index };
 }
 
+// ---------- a piece's own grade (docs/VIDEO.md, "A clip's grade"; the owner, 2026-12-26)
+
+/** The clip `s` names that can be graded (a storyline clip, not a picture; a video on a lane): its id, its clip, its
+ *  own grade (`undefined` where it has none, and its clip's is its grade), and where it lies, for the time under the
+ *  playhead. */
+export function gradable(t: Timeline, s: Sel): { id: string; key: string; grade: Record<string, unknown> | null | undefined; start: number; inS: number; outS: number; speed: number } | null {
+	const p = s.kind === 'item' ? t.items[s.index] : s.kind === 'overlay' ? overlaysOf(t)[s.index] : undefined;
+	if (!p?.id || (s.kind === 'item' ? p.kind === 'picture' : !isVideo(p as Overlay))) return null;
+	const at = span(t, s);
+	if (!at) return null;
+	return { id: p.id, key: p.key, grade: p.grade ?? undefined, start: at.start, inS: p.in_s ?? 0, outS: p.out_s, speed: speedOf(p) };
+}
+
+/** The piece of id `id` (a storyline clip or a lane's video) given `grade` as its own; null where there is none. */
+export function setGrade(t: Timeline, id: string, grade: Record<string, unknown>): Timeline | null {
+	const i = t.items.findIndex((x) => x.id === id && x.kind !== 'picture');
+	if (i >= 0) {
+		const items = [...t.items];
+		items[i] = { ...items[i], grade };
+		return { ...t, items };
+	}
+	const os = overlaysOf(t);
+	const k = os.findIndex((o) => o.id === id && isVideo(o));
+	if (k < 0) return null;
+	return withList(t, 'overlays', os.map((o, n) => (n === k ? { ...o, grade } : o)));
+}
+
 // ---------- a clip's sound apart (the owner, 2026-12-16)
 
 /** Item `i`'s sound separated: it goes under the storyline where the picture is, with the clip's speed, fades and
@@ -285,10 +312,11 @@ export function addPicture(t: Timeline, key: string, seconds = PICTURE_SECONDS, 
 }
 
 /** What an item and an overlay share, carried from one to the other: its place in the frame, where it came from, its
- *  speed, its sound apart, its fades and its own level. */
+ *  speed, its sound apart, its fades, its own level and a clip's own grade. */
 function carried(from: Item | Overlay): Partial<Item & Overlay> {
 	const out: Partial<Item & Overlay> = {};
 	if (from.transform) out.transform = from.transform;
+	if (from.kind !== 'picture' && from.grade) out.grade = from.grade;
 	if (from.from) out.from = from.from;
 	if (from.kind !== 'picture' && speedOf(from) !== 1) out.speed = speedOf(from);
 	if (from.sound_apart) out.sound_apart = true;
