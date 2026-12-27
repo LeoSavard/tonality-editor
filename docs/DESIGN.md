@@ -434,7 +434,13 @@ worker keeps a photo's proxy, focus mask and loupe source once with it and once 
 names), and the edit's switch picks which. The browser fetches the other proxy when the switch, Undo or a version
 from History turns it over (`camera_tone_map=false` on `/proxy` and `/focus`); the first time costs a decode, about
 4 s for a 36-megapixel ProRAW in the dev container. A colour-range mask is selected from the proxy the edit has, as
-the browser selects it; the masks the models make are made once per photo, from the proxy with the map.
+the browser selects it; the masks the models make are made once per photo, from the proxy with the map. Before and
+after, and the split, develop the compared version from the decode the edit has: with WebGPU from the proxy the page
+holds, and without it the server is asked with the edit's switch, so both sides are one session there and a flip
+decodes nothing. The server had decoded the other side, then opened its session in place of the edit's, and the edit's
+again at the next zoom: on a 48-megapixel ProRAW with the map off, a first flip took 4.6 s and the zoom after it 8.5 s,
+the worker's GPU memory rising from 578 to 956 MiB at each swap; now 0.22 s and 2.0 s, at 578 MiB throughout. A
+compared version saved with the other setting shows its other settings over this decode.
 `…/render` tells a paired phone which proxy an edit develops from (`cameraToneMap`, DEVICES.md, "What an edit needs to
 render"). The release check's `camera-tone-map` smoke (`web/scripts/camera-tone-map-smoke.mjs`) checks it on an iPhone
 17 Pro's ProRAW among the fixtures.
@@ -1385,6 +1391,7 @@ whose originals it moves).
 | POST | `/api/assets/{key}/loupe` | A 1:1 tile, developed on the server |
 | POST | `/api/assets/{key}/spot-source` | Where a new heal or clone takes its patch from, for an editor without WebGPU: `{ edit, longEdge, at: [x, y], radius }` → `{ from: [x, y] }`, chosen as the browser chooses it (`retouch::choose_source`) in the proxy at `longEdge` with the edit's spots applied |
 | POST | `/api/assets/{key}/upright` | Upright for an editor without WebGPU: `{ edit, colorSpace, longEdge, mode, focal, proof? }` → `{ geometry }`, null when the photo hasn't the lines `mode` (`level`, `vertical`, `full`) needs; the proxy at `longEdge` developed with the edit, its luminance taken as the browser takes it and solved by the same code (§15, "Upright") |
+| GET | `/api/assets/{key}/sessions` | What the worker holds of a photo and how often it decoded it whole since it started: `{ held: [{ toneMap, megabytes }], opening, decodes: { sessions, proxies } }` — a test's count, or a look into the server's memory |
 | POST | `/api/assets/{key}/sample` | What lies under a point, for an editor without WebGPU (`tonality_worker::sample`): `{ edit, colorSpace, longEdge, at: [x, y], radius, from }` over the proxy at `longEdge` (the one WebGPU would have on this screen), `proof?` as for the preview. `from: source` — the proxy as decoded, `at` before lens correction, the square `radius` pixels out with its clipped pixels left out (the eyedroppers) — and `developed` — the edit developed, `at` in the picture before the geometry (Measure's probe) — answer `{ rgb: [r, g, b] \| null, max, count }`, `developed` with `clipping: { atWhite, atBlack, counted }` over the output; `blocks` answers `{ blocks: [[r, g, b], …] }`, the proxy box-averaged to at most `radius` a side (a negative's start) |
 | POST | `/api/assets/{key}/preview` | The whole photo developed on the server, JPEG, with its histogram in `x-histogram` — for browsers without WebGPU: `{ edit, colorSpace, longEdge, overlays, region?, mask?, proof? }`, `proof` the soft proof's options (`{ id, intent, bpc, paper, warn }`, module `proof`), applied after develop as WebGPU applies it. `overlays` is the view's flags, painted in as `view.wgsl` draws them (1 highlight clipping, 2 shadow clipping, 4 focus peaking, 8 the mask of layer `mask` shown, greying what it leaves out, 32 with 4 peaking on the subject alone, the focus mask weighed by the subject mask as `weighByMask` does); with `region` (left, top, right, bottom, fractions of the output), only that part, and no histogram: what a zoomed-in editor shows |
 | POST, GET | `/api/exports`, `/api/exports/{id}/events` | Start an export; its progress as `text/event-stream` |

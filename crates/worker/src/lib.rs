@@ -188,6 +188,8 @@ pub struct Worker {
     sessions: Mutex<Vec<Session>>,
     /// Photos whose session is being opened in the background (`warm_session`).
     warming: Mutex<std::collections::HashSet<String>>,
+    /// How often each photo was decoded whole since the worker started (`GET /v1/assets/{key}/sessions`).
+    decodes: Mutex<HashMap<String, Decodes>>,
     lensfun: Arc<lensfun::Lensfun>,
     /// `tonality-ml` (module `masks`), where the program and its weights are installed; masks are unavailable
     /// without it.
@@ -367,6 +369,7 @@ impl Worker {
             export_slot: Semaphore::new(1),
             sessions: Mutex::new(Vec::new()),
             warming: Default::default(),
+            decodes: Default::default(),
             lensfun,
             #[cfg(feature = "masks")]
             // Warmed in the background when the models changed since the last start (`Ml::warm_in_background`).
@@ -690,18 +693,15 @@ impl Worker {
             .as_ref()
             .and_then(|_| self.session(key, tone_map))
             .filter(|h| h.decode == export::SourceDecode::Mosaic);
-        tokio::task::spawn_blocking(move || -> Result<()> {
+        let from_file = tokio::task::spawn_blocking(move || -> Result<bool> {
             let started = std::time::Instant::now();
             let largest = edges.iter().map(|(e, _, _)| *e).max().unwrap_or(edge);
             let derived = match (&held, gpu.as_deref()) {
                 (Some(held), Some(kit)) => derive_full(kit, held, largest)?.map(|(full, _)| full),
                 _ => None,
             };
-            let from = if derived.is_some() {
-                "its session"
-            } else {
-                "the file"
-            };
+            let from_file = derived.is_none();
+            let from = if from_file { "the file" } else { "its session" };
             let full = match derived {
                 Some(full) => full,
                 None => decode_full(&path, info.as_ref(), gpu.as_deref(), largest, tone_map)?,
@@ -713,9 +713,12 @@ impl Worker {
                 path.display(),
                 started.elapsed().as_secs_f64() * 1e3
             );
-            Ok(())
+            Ok(from_file)
         })
         .await??;
+        if from_file {
+            self.count(key, |d| d.proxies += 1);
+        }
         read_proxy(&self.proxy_path(key, edge, tone_map))
             .await
             .context("proxy was not written")
@@ -924,12 +927,60 @@ impl Held {
     }
 }
 
+/// How often a photo was decoded whole since the worker started: a session opened for it (`open_session`, its
+/// full resolution on the GPU), and a proxy decoded from its file rather than made from a session (`Worker::proxy`).
+/// What `GET /v1/assets/{key}/sessions` says, beside the sessions held, for a test or a person looking into the
+/// server's memory to count by.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Decodes {
+    pub sessions: u32,
+    pub proxies: u32,
+}
+
+/// The photos whose decodes are counted: past this many, the counts start again (they are a diagnostic, not a record).
+const DECODES_KEPT: usize = 1024;
+
 const SESSION_LIMIT: usize = 2;
 /// The most the sessions' sources may take of the GPU's memory together: two photos of 60 megapixels. The most
 /// recently used is kept even alone above it.
 const SESSION_BYTES: u64 = 1 << 30;
 
 impl Worker {
+    /// Count a decode of `key` (`Decodes`).
+    fn count(&self, key: &str, add: impl FnOnce(&mut Decodes)) {
+        let mut all = self.decodes.lock().unwrap();
+        if all.len() >= DECODES_KEPT && !all.contains_key(key) {
+            all.clear();
+        }
+        add(all.entry(key.to_string()).or_default());
+    }
+
+    /// What the worker holds of `key` and how often it decoded it (`GET /v1/assets/{key}/sessions`): each session
+    /// held, with or without the file's tone map and its size on the GPU in MB; whether one is being opened in the
+    /// background (`warm_session`); and the `Decodes` counted.
+    fn sessions_of(&self, key: &str) -> serde_json::Value {
+        let held: Vec<serde_json::Value> = self
+            .sessions
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|s| s.key == key)
+            .map(
+                |s| serde_json::json!({ "toneMap": s.tone_map, "megabytes": s.held.bytes() >> 20 }),
+            )
+            .collect();
+        let decodes = self
+            .decodes
+            .lock()
+            .unwrap()
+            .get(key)
+            .copied()
+            .unwrap_or_default();
+        let opening = self.warming.lock().unwrap().contains(key);
+        serde_json::json!({ "held": held, "opening": opening, "decodes": decodes })
+    }
+
     /// The session of `key` decoded with or without its tone map, made the most recently used.
     fn session(&self, key: &str, tone_map: bool) -> Option<Held> {
         let mut sessions = self.sessions.lock().unwrap();
@@ -957,6 +1008,7 @@ impl Worker {
         let started = std::time::Instant::now();
         let edge = kit.gpu.device.limits().max_texture_dimension_2d;
         let held = Held::open(kit, path, tone_map, edge)?;
+        self.count(key, |d| d.sessions += 1);
         tracing::info!(
             "session for {}{}{} in {:.0} ms ({} MB on the GPU)",
             path.display(),
@@ -1705,6 +1757,11 @@ fn upright_of(
     )
 }
 
+/// `GET /v1/assets/{key}/sessions`: what the worker holds of a photo and how often it decoded it (`sessions_of`).
+async fn sessions_handler(State(w): State<Arc<Worker>>, Path(key): Path<String>) -> Response {
+    Json(w.sessions_of(&key)).into_response()
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LoupeRequest {
@@ -1947,6 +2004,7 @@ pub fn router(worker: Arc<Worker>) -> Router {
         .route("/v1/assets/{key}/proxy", get(proxy_handler))
         .route("/v1/assets/{key}/focus", get(focus_handler))
         .route("/v1/assets/{key}/camera", get(camera_handler))
+        .route("/v1/assets/{key}/sessions", get(sessions_handler))
         .route("/v1/lensfun", get(lensfun_status))
         .route("/v1/lensfun/done", post(lensfun_done))
         .route("/v1/lensfun/{name}", axum::routing::put(lensfun_put))
@@ -6160,6 +6218,13 @@ mod tests {
                 .fold(0f32, f32::max);
             assert!(worst < 0.01, "at {edge}, {worst} apart at most");
         }
+        // What the worker says it holds and did: the one session, and the decode's own proxies from the file (a linear
+        // DNG's are the decode's, not the session's).
+        let said = w.sessions_of(&key);
+        assert_eq!(said["held"].as_array().unwrap().len(), 1, "{said}");
+        assert_eq!(said["held"][0]["toneMap"], true, "{said}");
+        assert_eq!(said["decodes"]["sessions"], 1, "{said}");
+        assert_eq!(said["decodes"]["proxies"], 2, "{said}");
         // Another two photos' sessions: the first is given up.
         for name in ["b", "c"] {
             let other = tmp.path().join(format!("{name}.dng"));
@@ -6176,6 +6241,7 @@ mod tests {
             w.session(&key, true).is_none(),
             "the least recently used goes"
         );
+        assert!(w.sessions_of(&key)["held"].as_array().unwrap().is_empty());
         assert_eq!(w.sessions.lock().unwrap().len(), SESSION_LIMIT);
     }
 

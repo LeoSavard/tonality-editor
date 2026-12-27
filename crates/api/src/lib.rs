@@ -1667,6 +1667,22 @@ async fn upright(
     .await
 }
 
+/// `GET /api/assets/{key}/sessions` — what the worker holds of a photo and how often it decoded it whole since it
+/// started: `{ held: [{ toneMap, megabytes }], opening, decodes: { sessions, proxies } }` (`tonality_worker::Decodes`).
+/// For a test, or a person looking into the server's memory.
+async fn sessions(State(app): State<Arc<App>>, Path(key): Path<String>) -> Response {
+    if asset_for(&app, &key).await.is_none() {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    relay(
+        app.http
+            .get(app.worker(&format!("/v1/assets/{key}/sessions")))
+            .send()
+            .await,
+    )
+    .await
+}
+
 /// `POST /api/assets/{key}/spot-source` — where a new heal or clone takes its patch from, chosen on the server for an
 /// editor without WebGPU as the browser chooses it (`tonality_worker::SpotSourceRequest`, without the key and path).
 async fn spot_source(
@@ -2103,6 +2119,7 @@ pub fn router(app: Arc<App>, web: Router<()>) -> Router {
             axum::routing::post(spot_source),
         )
         .route("/api/assets/{key}/upright", axum::routing::post(upright))
+        .route("/api/assets/{key}/sessions", get(sessions))
         .route("/api/exports", axum::routing::post(export::create))
         .route("/api/exports/{id}", get(export::status))
         .route("/api/exports/{id}/events", get(export::events))

@@ -274,6 +274,17 @@ export function createEditor(editKey: string, url: () => URL) {
 	/** The crop tool is in use: the canvas shows the whole straightened picture, with the crop's frame over it. */
 	const cropping = $derived(!readOnly && !toolsHidden && (wide ? cropOpen : section === 'crop'));
 	const compareEdit = () => compare?.edit ?? defaults;
+	/**
+	 * The compared version as the server is asked to develop it for an editor without WebGPU: from the decode the edit
+	 * has. The tone map a ProRAW carries is part of its decode (DESIGN.md §5), and WebGPU develops the compared
+	 * version from the proxy it holds, which follows the edit's switch; asked the same way, the server develops
+	 * both sides from one decode, one session, rather than decoding the photo again for each side of the flip.
+	 */
+	function comparedOnServer(): EditParams {
+		const c = $state.snapshot(compareEdit());
+		if (meta?.info.cameraToneMap && edit && packerReady) c.cameraToneMap = packer.cameraToneMap($state.snapshot(edit));
+		return c;
+	}
 
 	let develop: DevelopPass;
 	let view: ViewPass;
@@ -1438,7 +1449,7 @@ export function createEditor(editKey: string, url: () => URL) {
 		const r = await api(`/api/assets/${key}/sample`, {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ edit: $state.snapshot(before ? compareEdit() : edit!), colorSpace: display, longEdge: editingEdge(), at, radius, from: 'source' })
+			body: JSON.stringify({ edit: before ? comparedOnServer() : $state.snapshot(edit!), colorSpace: display, longEdge: editingEdge(), at, radius, from: 'source' })
 		});
 		return ((await r.json()) as { rgb: [number, number, number] | null }).rgb;
 	}
@@ -1473,7 +1484,7 @@ export function createEditor(editKey: string, url: () => URL) {
 		const r = await api(`/api/assets/${key}/sample`, {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ edit: $state.snapshot(side === 'before' ? compareEdit() : edit!), colorSpace: display, longEdge: editingEdge(), at: probePoint ?? [-1, -1], radius: PROBE_RADIUS, from: 'developed', ...proofAsked() })
+			body: JSON.stringify({ edit: side === 'before' ? comparedOnServer() : $state.snapshot(edit!), colorSpace: display, longEdge: editingEdge(), at: probePoint ?? [-1, -1], radius: PROBE_RADIUS, from: 'developed', ...proofAsked() })
 		}).catch(() => null);
 		const found = r?.ok ? ((await r.json()) as { rgb: [number, number, number] | null; max: number; clipping?: Clipping }) : null;
 		if (mine !== probeSeq[side] || !found) return;
@@ -1789,7 +1800,7 @@ export function createEditor(editKey: string, url: () => URL) {
 	 * `compared` is the split's other side: the compared version framed as the edit is, as the view pass frames it.
 	 */
 	function previewRequest(compared = false) {
-		const shownEdit: EditParams = compared ? { ...$state.snapshot(compareEdit()), geometry: $state.snapshot(edit!.geometry) } : before ? $state.snapshot(compareEdit()) : $state.snapshot(edit!);
+		const shownEdit: EditParams = compared ? { ...comparedOnServer(), geometry: $state.snapshot(edit!.geometry) } : before ? comparedOnServer() : $state.snapshot(edit!);
 		if (!shownEdit.geometry) delete shownEdit.geometry;
 		// The crop tool shows the whole straightened picture, the crop drawn over it here.
 		const size = pictureSize();
