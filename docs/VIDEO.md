@@ -926,7 +926,11 @@ but jittering is held still, its jitter gone from the first frame to the last; a
 followed only as far as it must be, eased in and out; a walk or a pan keeps its course. What was measured is kept
 in the steadying (`moved`), so letting go of the slider fits it again in a moment, without reading the film. By the
 motion, the budget caps the enlargement (the phone's own reaches 20 %). The steadying keeps its `budget`; the phone
-ignores both fields.
+ignores both fields. The slider itself is kept in the clip's edit, `steadyBudget` (`ClipEdit::steady_budget`, within
+2…20 %), with the clip's other settings and whether or not the clip is steadied yet, so it opens where it was left
+(it was kept only in a steadying, and went back to 10 % on reload when there was none). Left out, the slider stands
+where the steadying was fitted, else at 10 %; a save that leaves it out (the phone's, which has none) keeps it, and a
+steadying asked without a budget is fitted to it.
 
 Applying it is a pass of the worker's warp (`server/warp.wgsl`, Catmull-Rom) on each frame in linear light, before
 the develop, as the phone applies it before the grade: the steadying is the stored picture's, carried through the
@@ -935,7 +939,7 @@ render, a poster and a timeline's export are steadied; a grade's still is not (i
 the module, an edit with a `steady` is refused where it would be rendered (`409` from the worker, `422` from the
 phone's routes), never rendered unsteadied.
 
-On the clip page, **Steadying**: Most enlargement (the budget, fitted again when let go), Steady (or Measure again),
+On the clip page, **Steadying**: Most enlargement (the budget, kept with the clip's edit and fitted again when let go), Steady (or Measure again),
 its progress, and what was done ("Steadied by the phone's motion" or "by the picture", and the enlargement); As it
 was shot takes it off. `POST /api/video/clips/{key}/steady` takes `{ budget, refit }`; the phone's route takes
 `budget`, and `steady`, a steadying this server made, to fit again. The worker's

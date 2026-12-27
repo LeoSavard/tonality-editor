@@ -115,7 +115,8 @@ pub struct SteadyBody {
     refit: bool,
 }
 
-/// `POST /api/video/clips/{key}/steady`, with `{ budget, refit }` or nothing: the clip's shaking measured (or, with
+/// `POST /api/video/clips/{key}/steady`, with `{ budget, refit }` or nothing (the budget then the clip page's Most
+/// enlargement, `ClipEdit::budget`): the clip's shaking measured (or, with
 /// `refit`, fitted again) and its steadying kept in the person's edit. Answered with the job at once; its progress is
 /// an export's (`/api/exports/{id}/events`), and once done the clip's edit has its `steady`.
 pub async fn steady(
@@ -134,15 +135,12 @@ pub async fn steady(
     let Some(clip) = clip_for(&app, &key).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let previous = if body.refit {
-        edit_of(&app, &clip).await.steady
-    } else {
-        None
-    };
+    let edit = edit_of(&app, &clip).await;
     let ask = Ask {
         path: app.video.source_path(&clip),
-        budget: body.budget,
-        previous,
+        // Asked without one: the clip page's Most enlargement, as it was left.
+        budget: body.budget.or(Some(edit.budget())),
+        previous: if body.refit { edit.steady } else { None },
         motion: motion_of(&app, &clip).await,
     };
     respond(start(&app, &clip, ask, true))

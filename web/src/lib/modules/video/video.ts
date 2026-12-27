@@ -79,6 +79,9 @@ export type ClipEdit = {
   still: string | null;
   /** The steadying measured on the clip (module `video-steady`); `null`: as it was shot. */
   steady: Steadying | null;
+  /** Most enlargement, the clip page's slider (module `video-steady`), kept whether or not the clip is steadied yet;
+   *  left out: where the steadying was fitted, else `STEADY_BUDGET.start` (`budgetOf`). The phone keeps none. */
+  steadyBudget?: number;
 };
 
 /** Mirrors `tonality_video::edit::Steadying`, as the phone keeps it: each analysed frame's shift (shares of the
@@ -97,8 +100,14 @@ export type Steadying = {
 };
 
 /** The most a steadying may enlarge the picture, a share of its size: the slider's range and where it starts
- *  (`tonality_video::steady::{BUDGETS, BUDGET}`). */
+ *  (`tonality_video::edit::{BUDGETS, BUDGET}`). */
 export const STEADY_BUDGET = { min: 0.02, max: 0.2, start: 0.1 };
+
+/** Where the Most enlargement slider stands for `edit` (`ClipEdit::budget`): its own, else what the steadying was
+ *  fitted to, else where a clip starts. */
+export function budgetOf(edit: Pick<ClipEdit, "steady" | "steadyBudget">): number {
+  return edit.steadyBudget ?? edit.steady?.budget ?? STEADY_BUDGET.start;
+}
 
 /** The sound's level, in dB, as the phone's slider (`VOLUME_DB`). */
 export const VOLUME_DB = { min: -40, max: 12 };

@@ -56,6 +56,22 @@ try {
 	await page.getByRole('heading', { name: 'Steadying' }).waitFor({ timeout: 30000 });
 	check(await page.getByText('As it was shot.').isVisible(), 'its page has Steadying, as it was shot');
 	check(await page.getByText('Most enlargement').isVisible(), 'and its slider, the most the picture may be enlarged');
+	// Moved before anything is steadied, it is kept with the clip's settings and survives a reload (it reset to 10 %:
+	// it was kept only in a steadying, and there was none yet).
+	const slider = page.getByRole('slider', { name: 'Most enlargement' });
+	const step = async (key, times) => {
+		await slider.focus();
+		for (let i = 0; i < times; i++) await slider.press(key);
+	};
+	await step('ArrowLeft', 3);
+	const savedBudget = await until(clipNow, (e) => Math.abs((e.steadyBudget ?? 0) - 0.07) < 1e-6, 40);
+	check(Math.abs((savedBudget.steadyBudget ?? 0) - 0.07) < 1e-6, `Most enlargement at 7 % is kept in the clip's edit, not steadied yet (${savedBudget.steadyBudget})`);
+	await page.reload({ waitUntil: 'networkidle' });
+	await page.getByRole('heading', { name: 'Steadying' }).waitFor({ timeout: 30000 });
+	check((await slider.getAttribute('aria-valuenow')) === '7', `and the page opens with it at 7 % (${await slider.getAttribute('aria-valuenow')})`);
+	await step('ArrowRight', 3);
+	await until(clipNow, (e) => Math.abs((e.steadyBudget ?? 0) - 0.1) < 1e-6, 40);
+	check((await slider.getAttribute('aria-valuenow')) === '10', 'back at 10 %');
 	await page.getByRole('button', { name: 'Steady', exact: true }).click();
 	await page.getByText('Steadied by the picture').waitFor({ timeout: 300000 });
 	check(true, 'Steady measures the shake, and the page says it is steadied by the picture');

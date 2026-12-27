@@ -536,12 +536,13 @@ pub async fn put_edit(
 /// What a save of `sent` keeps over the edit kept, `before`: an identity grade as none, and `still` (an old edit's,
 /// whose still's edit is its grade) only where `sent` names the same still and no grade, a change of something else
 /// made by a page that knows it. Any grade saved clears it, as does a save that leaves it out (a device's: the phone
-/// sends its grade, docs/PEER.md S-73); nothing sets one.
+/// sends its grade, docs/PEER.md S-73); nothing sets one. The clip page's Most enlargement stays where a save leaves it
+/// out (`ClipEdit::keeping_budget`).
 fn saved_edit(before: &ClipEdit, mut sent: ClipEdit) -> ClipEdit {
     if sent.grade.is_some() || sent.still != before.still {
         sent.still = None;
     }
-    sent.settled()
+    sent.keeping_budget(before).settled()
 }
 
 #[derive(Deserialize)]

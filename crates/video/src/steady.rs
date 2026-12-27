@@ -28,18 +28,10 @@ pub const MEASURE_WIDTH: u32 = 1024;
 /// How long the steady path is smoothed over: a Gaussian's sigma, in seconds, as the phone's.
 pub const SECONDS: f64 = 0.6;
 
-/// The most the picture may be enlarged, a share of its size, unless asked otherwise: the clip page's slider starts
-/// here and runs over `BUDGETS`. The phone's own steadying reaches `PHONE_BUDGET`.
-pub const BUDGET: f32 = 0.1;
-pub const BUDGETS: (f32, f32) = (0.02, 0.2);
+/// The most the picture may be enlarged (`BUDGET`, `BUDGETS`, `budget`): kept beside the clip's edit, which holds the
+/// clip page's slider in every build. The phone's own steadying reaches `PHONE_BUDGET`.
+pub use crate::edit::{BUDGET, BUDGETS, budget};
 pub const PHONE_BUDGET: f32 = 2.0 * Steadying::MARGIN;
-
-/// A budget made sane: within `BUDGETS`, `BUDGET` where none or not a number.
-pub fn budget(asked: Option<f32>) -> f32 {
-    asked
-        .filter(|b| b.is_finite())
-        .map_or(BUDGET, |b| b.clamp(BUDGETS.0, BUDGETS.1))
-}
 
 /// How long `fit` smooths over, in seconds: longer than the phone's, as its corridor keeps the path within the budget
 /// rather than a cap cutting it short.
