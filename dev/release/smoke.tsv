@@ -82,6 +82,7 @@ video-steady	video	video-steady	video-steady-smoke.mjs	$BASE shaken.mp4 2026-12-
 video-formats	video	video-formats	video-formats-smoke.mjs	$BASE take-hlg 2026-12-14 take-02
 push	video	devices	push-smoke.mjs	$BASE $DATA $LIB/2026/10.October/2026-10-27/cm_5639.NEF $LIB/2019/03.March/2019-03-12/IMG_1768.CR2 $OUT
 storage	video	devices	storage-smoke.mjs	$BASE $DATA $OUT
+send-cli	video	devices	send-cli-smoke.mjs	$BASE $DATA $LIB/2026/10.October/2026-10-27/cm_5639.NEF $LIB/2019/03.March/2019-03-12/IMG_1768.CR2 $OUT
 # Regressions (docs/REGRESSIONS.md; also the `regressions` stage, nightly): the golden renders against the owner's
 # blessed baselines (testdata/cache/golden, never committed), on the GPU and on the software renderer; the JSON the
 # phone reads against web/scripts/api-contract.json; the pages' fixed bugs.
