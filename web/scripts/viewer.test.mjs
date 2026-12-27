@@ -95,6 +95,18 @@ test('the layers are drawn bottom first: the lanes under, the storyline, the lan
 	assert.equal(byId.title.title.text, 'Hello');
 });
 
+// A video on a lane is graded by its own grade as a storyline clip is (PEER S-73): the layer carries it; a picture's
+// and a title's carry none.
+test('a lane video carries its own grade, as a storyline clip does', () => {
+	const own = { exposure: { ev: -0.5 } };
+	const graded = { ...film, items: [{ ...film.items[0], grade: { saturation: 20 } }, ...film.items.slice(1)], overlays: film.overlays.map((o) => (o.id === 'over-0' || o.id === 'under' ? { ...o, grade: own } : o)) };
+	const byId = Object.fromEntries(layers(graded).map((l) => [l.id, l]));
+	assert.deepEqual(byId['over-0'].grade, own);
+	assert.equal(byId['over-1'].grade, undefined, 'none of its own: its clip’s');
+	assert.equal(byId.under.grade, undefined, 'a picture is as it is');
+	assert.deepEqual(byId.a.grade, { saturation: 20 });
+});
+
 test('what shows at a time: each layer lying there, with its clip’s time and how much it covers', () => {
 	const all = layers(film);
 	const at = (t) => showing(all, t, 25).map((s) => s.layer.id);

@@ -46,8 +46,8 @@ timeline has the focus: Space, ← → (a frame; ⇧ a second), Delete, Escape; 
 		/** How much of each clip's preview is on the device, 0 to 1, by key (the page's clip store): drawn as a thin
 		 *  line along the foot of its blocks. */
 		stored?: Record<string, number>;
-		/** An image for a clip at `t` seconds of it, or a picture. */
-		thumb: (key: string, t: number, width: number) => string;
+		/** An image for a clip at `t` seconds of it, or a picture; `grade`, the piece's own where it has one. */
+		thumb: (key: string, t: number, width: number, grade?: Record<string, unknown> | null) => string;
 		/** A waiting piece under the pointer (the window's coordinates). Set back to `null`, it is let go where it was:
 		 *  on the timeline, `ondrop` says where (in the pointerup that lets it go, or when this is set back to `null`,
 		 *  whichever is first); off it, nothing. Escape while it is carried lets it go nowhere. */
@@ -152,7 +152,7 @@ timeline has the focus: Space, ← → (a frame; ⇧ a second), Delete, Escape; 
 
 	// ---------- what a block shows
 
-	type Shown = { icon: GlyphName; name: string; spoken: string; edited: boolean; silent: boolean; key: string | null; picture: boolean; dark: boolean; in_s: number; out_s: number; speed: number; /** Its sound: under its picture (a storyline clip's, where the rows leave room), along its foot (a lane clip's, or a storyline clip's with two rows of sounds apart, where it has sound: `L.laneWave`), or the whole block (a sound apart). */ wave: 'under' | 'foot' | 'whole' | null };
+	type Shown = { icon: GlyphName; name: string; spoken: string; edited: boolean; silent: boolean; key: string | null; picture: boolean; dark: boolean; in_s: number; out_s: number; speed: number; /** The piece's own grade, which its thumbnails are drawn with. */ grade?: Record<string, unknown> | null; /** Its sound: under its picture (a storyline clip's, where the rows leave room), along its foot (a lane clip's, or a storyline clip's with two rows of sounds apart, where it has sound: `L.laneWave`), or the whole block (a sound apart). */ wave: 'under' | 'foot' | 'whole' | null };
 	function shownOf(s: Sel): Shown {
 		const none: Shown = { icon: 'film', name: '', spoken: '', edited: false, silent: false, key: null, picture: false, dark: false, in_s: 0, out_s: 0, speed: 1, wave: null };
 		if (s.kind === 'item') {
@@ -168,7 +168,7 @@ timeline has the focus: Space, ← → (a frame; ⇧ a second), Delete, Escape; 
 			if ((it.fade_in ?? 0) > 0 || (it.fade_out ?? 0) > 0) said.push('faded');
 			if (edited) said.push('its own settings changed');
 			if (it.sound_apart) said.push('its sound separated');
-			return { ...none, icon: picture ? 'picture' : 'film', name: name + (speed !== 1 ? ` · ${L.speedLabel(speed)}` : ''), spoken: said.join(', '), edited, silent: !!it.sound_apart, key: it.key, picture, in_s: it.in_s, out_s: it.out_s, speed, wave: L.storylineWave(it, rows.stripped, picture ? null : (sound(it.key)?.peaks.length ?? null)) };
+			return { ...none, icon: picture ? 'picture' : 'film', name: name + (speed !== 1 ? ` · ${L.speedLabel(speed)}` : ''), spoken: said.join(', '), edited, silent: !!it.sound_apart, key: it.key, picture, in_s: it.in_s, out_s: it.out_s, speed, grade: picture ? undefined : it.grade, wave: L.storylineWave(it, rows.stripped, picture ? null : (sound(it.key)?.peaks.length ?? null)) };
 		}
 		if (s.kind === 'sound') {
 			const a = timeline.audio?.[s.index];
@@ -189,7 +189,7 @@ timeline has the focus: Space, ← → (a frame; ⇧ a second), Delete, Escape; 
 			((o.opacity ?? 1) < 1 ? `, ${Math.round((o.opacity ?? 1) * 100)} % opaque` : '') +
 			(speed !== 1 ? `, at ${L.speedLabel(speed)}` : '') +
 			(o.sound_apart ? ', its sound separated' : '');
-		return { ...none, icon: kind === 'video' ? 'over' : kind === 'title' ? 'title' : 'picture', name: name + (speed !== 1 ? ` · ${L.speedLabel(speed)}` : ''), spoken, edited: kind === 'video' && !!clip?.edited, silent: !!o.sound_apart, key: kind === 'title' ? null : o.key, picture: kind === 'picture', dark: kind === 'title', in_s: o.in_s ?? 0, out_s: o.out_s, speed, wave: kind === 'video' && !o.sound_apart && L.laneWave(o, sound(o.key)?.peaks.length ?? null) ? 'foot' : null };
+		return { ...none, icon: kind === 'video' ? 'over' : kind === 'title' ? 'title' : 'picture', name: name + (speed !== 1 ? ` · ${L.speedLabel(speed)}` : ''), spoken, edited: kind === 'video' && !!clip?.edited, silent: !!o.sound_apart, key: kind === 'title' ? null : o.key, picture: kind === 'picture', dark: kind === 'title', in_s: o.in_s ?? 0, out_s: o.out_s, speed, grade: kind === 'video' ? o.grade : undefined, wave: kind === 'video' && !o.sound_apart && L.laneWave(o, sound(o.key)?.peaks.length ?? null) ? 'foot' : null };
 	}
 
 	/** A block as it is drawn: where it is in the rows' pixels, what it shows, and the part of it in view. */
@@ -206,7 +206,7 @@ timeline has the focus: Space, ← → (a frame; ⇧ a second), Delete, Escape; 
 					? []
 					: show.picture
 						? L.tiles(0, w / pps, 1, pps, L.TILE / pps, from, to).map((t) => ({ ...t, src: thumb(show.key!, 0, 2 * L.TILE) }))
-						: L.tiles(show.in_s, show.out_s, show.speed, pps, by, from, to).map((t) => ({ ...t, src: thumb(show.key!, t.t, 2 * L.TILE) }));
+						: L.tiles(show.in_s, show.out_s, show.speed, pps, by, from, to).map((t) => ({ ...t, src: thumb(show.key!, t.t, 2 * L.TILE, show.grade) }));
 			return { ...b, id: `${b.sel.kind}:${b.sel.index}`, x, w, show, from, to, pictures: pictures.filter((t) => t.src) };
 		})
 	);

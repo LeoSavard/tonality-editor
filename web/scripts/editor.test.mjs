@@ -130,6 +130,7 @@ test('the way back is the page that opened the photo, else the photos, never the
 	assert.equal(backLabel('/photos#folders'), 'Back to the folder');
 	assert.equal(backLabel('/photos'), 'Back to the photos');
 	assert.equal(backLabel('/videos/k1'), 'Back to the clip');
+	assert.equal(backLabel('/videos/timelines/p1'), 'Back to the timeline');
 	assert.equal(backQuery(at('?back=%2Fphotos&server')), '?back=%2Fphotos', 'only the way back goes on to the next photo');
 	assert.equal(backQuery(at('')), '');
 });

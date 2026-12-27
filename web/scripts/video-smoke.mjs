@@ -137,7 +137,8 @@ try {
 	check(size && size[1] > size[0], `it plays on the page, turned (${size?.[0]} × ${size?.[1]}, ${size?.[2]?.toFixed(2)} s)`);
 	check(size && Math.abs(size[2] - (kept.outS - kept.inS)) < 0.2, 'for the clip\'s length');
 
-	// The grade made on a frame in the photo editor, which comes back to the clip.
+	// The grade made on a frame in the photo editor, which comes back to the clip as its grade: the settings, not the
+	// frame (docs/VIDEO.md, "A clip's grade").
 	await seek(1);
 	await page.getByRole('button', { name: 'Grade this frame' }).click();
 	await page.waitForURL(/\/edit\/[0-9a-f]{40}\?back=/, { timeout: 60000 });
@@ -145,14 +146,17 @@ try {
 	const meta = await fetch(`${base}/api/assets/${still}/meta`);
 	const opened = (await (await fetch(`${base}/api/recent`)).json()).find((r) => r.assetKey === still);
 	check(meta.ok && opened?.fileName.endsWith('ms.png'), `Grade this frame opens the frame in the photo editor (${opened?.fileName})`);
-	const graded = await (await fetch(`${base}/api/video/clips/${key}`)).json();
-	check(graded.edit.still === still && graded.grade, 'its edit is the clip\'s grade');
+	// A change made in the editor, as its save sends it.
+	const frame = await (await fetch(`${base}/api/assets/${still}/edit`)).json();
+	const saved = await fetch(`${base}/api/assets/${still}/edit`, { method: 'PUT', headers: json, body: JSON.stringify({ edit: { ...frame.edit, exposure: { ...frame.edit.exposure, ev: 0.4 } }, base: frame.head }) });
+	check(saved.ok, 'the frame is graded in the editor');
 	const back = page.getByRole('link', { name: 'Back to the clip' }).first();
 	await back.waitFor({ timeout: 30000 });
 	await back.click();
 	await page.waitForURL(new RegExp(`/videos/${key}$`));
-	await page.getByText(/Graded on the frame at/).waitFor({ timeout: 10000 });
-	check(true, 'and the way back is the clip, graded on it');
+	await page.getByText('Every frame gets this grade').waitFor({ timeout: 15000 });
+	const graded = await (await fetch(`${base}/api/video/clips/${key}`)).json();
+	check(graded.edit.grade?.exposure?.ev === 0.4 && !graded.edit.still && graded.grade?.exposure?.ev === 0.4, 'the way back is the clip, its grade the frame’s edit');
 
 	// With no grade, a look pasted (it threw on a clip with none: UX-REVIEW-2 A3), then a preset applied as it is chosen.
 	const until = async (want) => {
