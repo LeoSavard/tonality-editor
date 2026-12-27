@@ -61,6 +61,9 @@ pub mod push;
 pub mod signin;
 #[cfg(feature = "film")]
 pub mod stocks;
+// Where what is sent here is filed, set in Settings → Storage (modules `intake` and `devices`).
+#[cfg(any(feature = "intake", feature = "devices"))]
+pub mod storage;
 pub mod store;
 #[cfg(feature = "video")]
 pub mod video;
@@ -101,6 +104,9 @@ pub struct App {
     /// The footage this server reads (module `video`).
     #[cfg(feature = "video")]
     pub video: tonality_video::library::Library,
+    /// Where each kind of what is sent here is filed, as Settings → Storage saved it (`storage`).
+    #[cfg(any(feature = "intake", feature = "devices"))]
+    pub storage: storage::Storage,
     /// What changed of each person's things (photo edits; timelines with module `video-editor`), held for the event
     /// stream.
     pub events: events::Events,
@@ -135,6 +141,8 @@ impl App {
         let devices = devices::Devices::new(&config.server.state_dir)?;
         #[cfg(feature = "video")]
         let video = video::library(&config)?;
+        #[cfg(any(feature = "intake", feature = "devices"))]
+        let storage = storage::Storage::load(&config.server.state_dir);
         Ok(Arc::new(Self {
             config,
             http: reqwest::Client::new(),
@@ -146,6 +154,8 @@ impl App {
             devices,
             #[cfg(feature = "video")]
             video,
+            #[cfg(any(feature = "intake", feature = "devices"))]
+            storage,
             events: events::Events::default(),
         }))
     }
@@ -1661,6 +1671,15 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
             "/api/intake/folder/{key}",
             axum::routing::delete(intake::forget),
         );
+    // Where what is sent here is filed (Settings → Storage): read by anyone who can use the editor, set by the
+    // server's administrator; the example a scheme gives, as it is written.
+    #[cfg(any(feature = "intake", feature = "devices"))]
+    let api = api
+        .route("/api/settings/storage", get(storage::get).put(storage::put))
+        .route(
+            "/api/settings/storage/example",
+            axum::routing::post(storage::example),
+        );
     #[cfg(feature = "masks")]
     let api = api
         .route("/api/models", get(masks::models))
@@ -1714,6 +1733,8 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
         )
         .route(devices::PAIR, axum::routing::post(devices::pair))
         .route("/api/device/capabilities", get(devices::capabilities))
+        // Where each kind goes on this server, for the phone to show before it sends; read only.
+        .route("/api/device/storage", get(storage::device))
         .route("/api/device/credits", get(credits::list))
         .route(
             "/api/device/client-log",

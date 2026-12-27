@@ -4,10 +4,10 @@
 //! from a computer — a camera's card, the phone's library drive, any folder — sent into the folders this server
 //! already reads, each file where its kind goes:
 //!
-//! - **photos** (what the editor opens, and their `.xmp`) into the editing folder, filed by its storage template on
-//!   the day the photo was taken, as `intake` files an upload;
-//! - **a camera's clips** (and Sony's `…M01.XML` beside them) into the videos folder, in the day's folder itself
-//!   (`[devices] videos_template`), under their own names;
+//! - **photos** (what the editor opens, and their `.xmp`) into the photos' folder, filed by its scheme on the day the
+//!   photo was taken, as `intake` files an upload;
+//! - **a camera's clips** (and Sony's `…M01.XML` beside them) into the videos folder, in the day's folder itself, by
+//!   the clips' scheme, under their own names;
 //! - **the phone's takes** (a folder with a `mosaic.json`, its `ref/` and every other file of it) as the phone's own
 //!   take uploads file them (`footage::place`);
 //! - **the phone's panoramas** (a folder with a `panorama.json`: its package, every file of it) whole into this
@@ -15,6 +15,11 @@
 //! - **the phone's films and pictures** (its library's `Videos/` and `Pictures/`) as the phone's imports are, in the
 //!   day's `imported` folder, or in the person's Immich where footage goes there; its `Exports/` as a camera's clips,
 //!   offered unticked.
+//!
+//! Each kind's folder and scheme are the storage settings' (`storage`, Settings → Storage), read as each file is
+//! planned and filed: the configuration's (`[push] photos` or the editing folder, by that root's template;
+//! `[devices] videos_template`) until one is saved. A plan names the photo folder it sends each photo to, and its
+//! upload keeps it, so what a plan said is where the file goes; what was filed before stays where it is.
 //!
 //! A plan comes first (`POST /api/push/plan`): the list of files (path, size, when modified), answered per file with
 //! its kind, where it would go, and whether it is already there, so nothing is sent twice. Then each file is sent in
@@ -53,18 +58,24 @@ use crate::footage::{self, INCOMING, OFFSET, PIECE, refuse};
 pub struct PushConfig {
     /// The name of the root (`[[roots]] name`) photos sent from a computer are filed in, by that root's storage
     /// template: a library Immich scans, say. Unset: the editing folder (module `intake`), where there is one. New
-    /// files are only ever added there, never one there moved, renamed or replaced.
+    /// files are only ever added there, never one there moved, renamed or replaced. Settings → Storage may choose
+    /// another (`storage`).
     #[serde(default)]
     pub photos: Option<String>,
 }
 
-/// The root photos are sent into: `[push] photos`, else the editing folder.
+/// The root photos are sent into: the one named (a plan's), else the photos' folder now (`storage`).
 #[cfg(feature = "intake")]
-fn photo_root(app: &App) -> Option<&crate::config::Root> {
-    match &app.config.push.photos {
-        Some(name) => app.config.roots.iter().find(|r| &r.name == name),
-        None => app.config.intake_root(),
-    }
+fn photo_root<'a>(app: &'a App, folder: Option<&str>) -> Option<&'a crate::config::Root> {
+    crate::storage::photos_in(app, folder).map(|(r, _)| r)
+}
+
+/// The photo folder a record made before plans named theirs went to: the configuration's.
+#[cfg(feature = "intake")]
+fn kept_folder(app: &App, folder: Option<&str>) -> Option<String> {
+    folder
+        .map(str::to_string)
+        .or_else(|| crate::storage::configured(app, crate::storage::Kind::Photos).map(|s| s.folder))
 }
 
 /// How many photos the photo root may hold, 0 for no limit: only the editing folder has a limit.
@@ -190,6 +201,10 @@ pub struct Planned {
     /// Where it goes, or is, inside `to`'s folder (for Immich, the name it is sent as).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dest: Option<String>,
+    /// That folder, by the name this server gives it (a photo folder's `name`, `Videos`): where a photo goes is the
+    /// plan's, kept with its upload, whatever Settings → Storage says by then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
     /// For a take's file: the take, as the phone names it (`run-20261212-114726-camera/take-01`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub take: Option<String>,
@@ -231,6 +246,7 @@ impl Planned {
             name,
             to: None,
             dest: None,
+            folder: None,
             take: None,
             package: None,
             merge: None,
@@ -590,6 +606,10 @@ struct Filed {
     to: To,
     /// Inside `to`'s folder; for Immich, the asset.
     path: String,
+    /// For a photo, the photo folder by its name: absent in a record made before plans named theirs, which went to
+    /// the configuration's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    folder: Option<String>,
 }
 
 fn filed_key(p: &Planned) -> String {
@@ -611,24 +631,30 @@ fn filed_key(p: &Planned) -> String {
     )
 }
 
-/// The folder `to` names, as this server sees it.
-fn folder_of(app: &App, to: To) -> Option<PathBuf> {
+/// The folder `to` names, as this server sees it: for photos, the photo folder `folder` names, else the one photos
+/// go to now.
+fn folder_of(app: &App, to: To, folder: Option<&str>) -> Option<PathBuf> {
+    let _ = folder;
     match to {
         To::Videos => footage::videos(app).map(FsPath::to_path_buf),
         To::Panoramas => Some(crate::panoramas::root(app)),
         #[cfg(feature = "intake")]
-        To::Photos => photo_root(app).map(|r| r.mount.clone()),
+        To::Photos => photo_root(app, folder).map(|r| r.mount.clone()),
         _ => None,
     }
 }
 
-/// Where a file landed before, if it is still there with its size.
+/// Where a file landed before, if it is still there with its size, its folder named.
 async fn landed(app: &App, p: &Planned) -> Option<Filed> {
-    let f = app.store.get::<Filed>(FILED, &filed_key(p)).await?;
-    if f.to == To::Immich {
-        return Some(f);
+    let mut f = app.store.get::<Filed>(FILED, &filed_key(p)).await?;
+    match f.to {
+        To::Immich => return Some(f),
+        #[cfg(feature = "intake")]
+        To::Photos => f.folder = kept_folder(app, f.folder.as_deref()),
+        To::Videos => f.folder = Some(crate::storage::VIDEOS.into()),
+        _ => {}
     }
-    let at = folder_of(app, f.to)?.join(&f.path);
+    let at = folder_of(app, f.to, f.folder.as_deref())?.join(&f.path);
     (std::fs::metadata(at).ok()?.len() == p.size).then_some(f)
 }
 
@@ -643,44 +669,52 @@ async fn in_immich(app: &App) -> bool {
     }
 }
 
-/// The folder a photo is filed in for `day`, by the editing folder's storage template, and that folder's root.
+/// The folder a photo is filed in for `day`, by the scheme of the photo folder `folder` names (a plan's; else the one
+/// photos go to now: `storage`), that folder, and its name.
 #[cfg(feature = "intake")]
-pub(crate) fn photo_dir(app: &App, day: &str) -> Result<(PathBuf, PathBuf), String> {
-    let Some(root) = photo_root(app) else {
-        return Err(match &app.config.push.photos {
-            Some(name) => format!(
-                "The folder for photos sent here ([push] photos = \"{name}\") isn't one of this server's folders."
+pub(crate) fn photo_dir(
+    app: &App,
+    folder: Option<&str>,
+    day: &str,
+) -> Result<(PathBuf, PathBuf, String), String> {
+    let Some((root, scheme)) = crate::storage::photos_in(app, folder) else {
+        return Err(match (folder, &app.config.push.photos) {
+            (Some(name), _) => {
+                format!("The photo folder {name} is no longer one of this server's folders.")
+            }
+            (None, Some(name)) => format!(
+                "The folder for photos sent here ([push] photos = \"{name}\") isn't one of this server's folders: \
+                 choose one in Settings → Storage."
             ),
-            None => "This server has no folder for photos sent here (an editing folder, or [push] photos).".into(),
+            (None, None) => {
+                "This server has no folder for photos sent here: choose one in Settings → Storage."
+                    .into()
+            }
         });
     };
-    let date = tonality_template::parse_capture_date(day).ok_or("Its day isn't a date.")?;
-    let rel = tonality_template::render_dir(&root.template, date, &root.month_locale);
-    let rel = FsPath::new(&rel);
-    if !rel
-        .components()
-        .all(|c| matches!(c, std::path::Component::Normal(_)))
-    {
-        return Err("The editing folder's storage template leads outside it.".into());
-    }
-    Ok((root.mount.join(rel), root.mount.clone()))
+    crate::storage::dir_for(&scheme, day)
+        .map(|rel| (root.mount.join(rel), root.mount.clone(), root.name.clone()))
+        .ok_or_else(|| {
+            format!(
+                "The scheme of {} leads outside it, or its day isn't a date.",
+                root.name
+            )
+        })
 }
 
-/// The folder a film or a picture (not a take's) is filed in for `day`: the day's own (a camera's clips), or its
-/// `imported` folder (the phone's), and the videos folder.
+/// The folder a film or a picture (not a take's) is filed in for `day`: the day's own by the clips' scheme (a
+/// camera's), or the `imported` folder by the imports' (the phone's), and the videos folder.
 fn video_dir(app: &App, p: &Planned, day: &str) -> Result<(PathBuf, PathBuf), String> {
     let Some(videos) = footage::videos(app) else {
         return Err("This server has no videos folder ([devices] videos).".into());
     };
-    let c = &app.config.devices;
     let dir = if p.imported {
-        footage::place(c, videos, day, "imported")
+        footage::place(app, videos, day, "imported")
     } else {
-        footage::day_dir(c, videos, day)
+        footage::day_dir(app, crate::storage::Kind::Clips, videos, day)
     };
-    dir.map(|d| (d, videos.to_path_buf())).ok_or_else(|| {
-        "The videos folder's template ([devices] videos_template) leads outside it.".into()
-    })
+    dir.map(|d| (d, videos.to_path_buf()))
+        .ok_or_else(|| "The videos folder's scheme (Settings → Storage) leads outside it.".into())
 }
 
 pub(crate) fn relative(path: &FsPath, root: &FsPath) -> String {
@@ -693,7 +727,6 @@ pub(crate) fn relative(path: &FsPath, root: &FsPath) -> String {
 /// Where each file to send goes, whether it is already there, and whether there is room for it: the plan's answer.
 pub async fn settle(app: &App, plan: &mut [Planned]) {
     let immich = in_immich(app).await;
-    let c = &app.config.devices;
     for slot in plan.iter_mut() {
         if slot.state != Standing::Send || slot.kind == Kind::Sidecar {
             continue;
@@ -704,13 +737,15 @@ pub async fn settle(app: &App, plan: &mut [Planned]) {
             p.ticked = false;
             p.to = Some(f.to);
             p.dest = Some(f.path);
+            p.folder = f.folder;
             *slot = p;
             continue;
         }
         let at: Result<(To, String, bool), String> = match p.kind {
             #[cfg(feature = "intake")]
-            Kind::Photo => photo_dir(app, &p.day).map(|(dir, root)| {
+            Kind::Photo => photo_dir(app, None, &p.day).map(|(dir, root, name)| {
                 let (at, here) = free_place(&dir, &p.name, p.size);
+                p.folder = Some(name);
                 (To::Photos, relative(&at, &root), here)
             }),
             #[cfg(not(feature = "intake"))]
@@ -727,16 +762,24 @@ pub async fn settle(app: &App, plan: &mut [Planned]) {
             Kind::Take => match footage::videos(app) {
                 None => Err("This server has no videos folder ([devices] videos).".into()),
                 Some(videos) => {
-                    match footage::place(c, videos, &p.day, &p.take_path()).map(|d| d.join(&p.name)) {
-                        None => Err("The videos folder's template ([devices] videos_template) leads outside it."
-                            .into()),
+                    match footage::place(app, videos, &p.day, &p.take_path())
+                        .map(|d| d.join(&p.name))
+                    {
+                        None => Err(
+                            "The videos folder's scheme (Settings → Storage) leads outside it."
+                                .into(),
+                        ),
                         Some(at) => match std::fs::metadata(&at) {
-                            Ok(m) if m.len() == p.size => Ok((To::Videos, relative(&at, videos), true)),
+                            Ok(m) if m.len() == p.size => {
+                                Ok((To::Videos, relative(&at, videos), true))
+                            }
                             Ok(_) => Err(format!(
                                 "A different {} is already in this take here: it is never replaced.",
                                 p.name
                             )),
-                            Err(_) if immich && p.developed() => Ok((To::Immich, p.name.clone(), false)),
+                            Err(_) if immich && p.developed() => {
+                                Ok((To::Immich, p.name.clone(), false))
+                            }
                             Err(_) => Ok((To::Videos, relative(&at, videos), false)),
                         },
                     }
@@ -769,6 +812,9 @@ pub async fn settle(app: &App, plan: &mut [Planned]) {
             Ok((to, dest, here)) => {
                 p.to = Some(to);
                 p.dest = Some(dest);
+                if to == To::Videos {
+                    p.folder = Some(crate::storage::VIDEOS.into());
+                }
                 if here {
                     p.state = Standing::Here;
                     p.ticked = false;
@@ -800,6 +846,7 @@ pub async fn settle(app: &App, plan: &mut [Planned]) {
                     p.ticked = false;
                     p.to = Some(to);
                     p.dest = Some(relative(&at, &root));
+                    p.folder = folder_name(&companion, to);
                 }
                 Ok(_) => p.refused(format!(
                     "A different {} is already beside it: it is never replaced.",
@@ -808,6 +855,7 @@ pub async fn settle(app: &App, plan: &mut [Planned]) {
                 Err(_) => {
                     p.to = Some(to);
                     p.dest = Some(relative(&at, &root));
+                    p.folder = folder_name(&companion, to);
                     p.ticked = companion.ticked || companion.state == Standing::Here;
                 }
             },
@@ -816,6 +864,14 @@ pub async fn settle(app: &App, plan: &mut [Planned]) {
         plan[i] = p;
     }
     room(app, plan).await;
+}
+
+/// The folder a sidecar going to `to` beside `companion` is in, by its name.
+fn folder_name(companion: &Planned, to: To) -> Option<String> {
+    match to {
+        To::Videos => Some(crate::storage::VIDEOS.into()),
+        _ => companion.folder.clone(),
+    }
 }
 
 /// Where sidecar `p` goes: beside `companion` where it went or goes, named after it. The folder it goes to, the
@@ -838,7 +894,8 @@ fn sidecar_place(
             (To::Videos, dir, videos, companion.name.clone())
         }
         (Some(to), Some(dest)) => {
-            let root = folder_of(app, to).ok_or("Its folder is gone from this server.")?;
+            let root = folder_of(app, to, companion.folder.as_deref())
+                .ok_or("Its folder is gone from this server.")?;
             let at = root.join(dest);
             let dir = at.parent().map(FsPath::to_path_buf).unwrap_or(root.clone());
             let name = at
@@ -871,7 +928,7 @@ async fn room(app: &App, plan: &mut [Planned]) {
     });
     let limit = app.config.devices.footage_limit << 30;
     #[cfg(feature = "intake")]
-    let (mut photos_left, mut photo_bytes) = match photo_root(app) {
+    let (mut photos_left, mut photo_bytes) = match photo_root(app, None) {
         Some(r) => (
             (photo_limit(r) > 0)
                 .then(|| photo_limit(r).saturating_sub(crate::intake::photos_held(r))),
@@ -919,7 +976,7 @@ async fn room(app: &App, plan: &mut [Planned]) {
             #[cfg(feature = "intake")]
             Some(To::Photos) => {
                 if p.kind == Kind::Photo && photos_left == Some(0) {
-                    let r = photo_root(app).map_or(0, photo_limit);
+                    let r = photo_root(app, None).map_or(0, photo_limit);
                     p.refused(format!(
                         "The editing folder holds at most {r} photos and has no room for more: export and remove \
                          some, or raise its limit (./install)."
@@ -1080,22 +1137,39 @@ impl Upload {
     /// ExifTool tells its kind by its content when its date is read.
     fn part(&self, app: &App) -> Option<PathBuf> {
         let dir = match self.file.to? {
-            To::Photos => staging(app)?,
-            To::Videos | To::Immich => folder_of(app, To::Videos)?.join(INCOMING),
+            To::Photos => staging(app, self.file.folder.as_deref())?,
+            To::Videos | To::Immich => folder_of(app, To::Videos, None)?.join(INCOMING),
             To::Panoramas => crate::panoramas::root(app).join(crate::panoramas::INCOMING),
         };
         Some(dir.join(format!("{}{PART}", self.id)))
     }
 }
 
-/// Where a photo waits while it arrives: the editing folder's own staging folder (`intake`).
-fn staging(app: &App) -> Option<PathBuf> {
+/// Where a photo waits while it arrives: the staging folder of the photo folder it goes to (`intake`'s), the one
+/// `folder` names (an upload's plan), else the configuration's (an upload from before plans named theirs).
+fn staging(app: &App, folder: Option<&str>) -> Option<PathBuf> {
     #[cfg(feature = "intake")]
-    return folder_of(app, To::Photos).map(|p| p.join(crate::intake::STAGING));
+    return folder_of(app, To::Photos, kept_folder(app, folder).as_deref())
+        .map(|p| p.join(crate::intake::STAGING));
+    #[cfg(not(feature = "intake"))]
+    {
+        let _ = (app, folder);
+        None
+    }
+}
+
+/// Every photo folder's staging folder: where a partial photo may wait.
+fn stagings(app: &App) -> Vec<PathBuf> {
+    #[cfg(feature = "intake")]
+    return crate::storage::folders(app, crate::storage::Kind::Photos)
+        .into_iter()
+        .filter_map(|f| app.config.roots.iter().find(|r| r.name == f.name))
+        .map(|r| r.mount.join(crate::intake::STAGING))
+        .collect();
     #[cfg(not(feature = "intake"))]
     {
         let _ = app;
-        None
+        Vec::new()
     }
 }
 
@@ -1140,11 +1214,10 @@ async fn sweep(app: &App) {
     let keep = Duration::from_secs(app.config.devices.keep_days * 86_400);
     app.store.sweep(UPLOADS, keep).await;
     let dirs = [
-        folder_of(app, To::Videos).map(|v| v.join(INCOMING)),
-        staging(app),
+        folder_of(app, To::Videos, None).map(|v| v.join(INCOMING)),
         Some(crate::panoramas::root(app).join(crate::panoramas::INCOMING)),
     ];
-    for dir in dirs.into_iter().flatten() {
+    for dir in dirs.into_iter().flatten().chain(stagings(app)) {
         let Ok(entries) = std::fs::read_dir(&dir) else {
             continue;
         };
@@ -1335,7 +1408,7 @@ async fn no_room(app: &App, u: &Upload, needed: u64) -> Option<String> {
         }
         #[cfg(feature = "intake")]
         To::Photos => {
-            let root = photo_root(app)?;
+            let root = photo_root(app, kept_folder(app, p.folder.as_deref()).as_deref())?;
             if p.kind == Kind::Photo
                 && photo_limit(root) > 0
                 && crate::intake::photos_held(root) >= photo_limit(root)
@@ -1586,6 +1659,10 @@ async fn file_it(
                 companion.to = Some(f.to);
                 companion.dest = Some(f.path);
                 companion.state = Standing::Here;
+                #[cfg(feature = "intake")]
+                if f.to == To::Photos {
+                    companion.folder = kept_folder(app, f.folder.as_deref());
+                }
             }
             let (to, at, root) =
                 sidecar_place(app, &companion, p).map_err(|why| no(StatusCode::CONFLICT, &why))?;
@@ -1593,19 +1670,21 @@ async fn file_it(
         }
         #[cfg(feature = "intake")]
         Kind::Photo => {
-            let (dir, root) = photo_dir(app, &day).map_err(|why| no(StatusCode::CONFLICT, &why))?;
+            let (dir, root, _) =
+                photo_dir(app, kept_folder(app, p.folder.as_deref()).as_deref(), &day)
+                    .map_err(|why| no(StatusCode::CONFLICT, &why))?;
             let (at, _) = free_place(&dir, &p.name, p.size);
             (To::Photos, at, root)
         }
         Kind::Take => {
             let videos = footage::videos(app)
                 .ok_or_else(|| no(StatusCode::NOT_FOUND, "This server has no videos folder."))?;
-            let at = footage::place(&app.config.devices, videos, &day, &p.take_path())
+            let at = footage::place(app, videos, &day, &p.take_path())
                 .map(|d| d.join(&p.name))
                 .ok_or_else(|| {
                     no(
                         StatusCode::CONFLICT,
-                        "The videos folder's template leads outside it.",
+                        "The videos folder's scheme leads outside it.",
                     )
                 })?;
             if let Ok(m) = std::fs::metadata(&at)
@@ -1809,7 +1888,7 @@ async fn panorama_arrived(app: &Arc<App>, u: &Upload, out: &mut serde_json::Valu
 fn no_room_left(app: &App, p: &Planned) -> Option<String> {
     #[cfg(feature = "intake")]
     if p.kind == Kind::Photo
-        && let Some(root) = photo_root(app)
+        && let Some(root) = photo_root(app, kept_folder(app, p.folder.as_deref()).as_deref())
         && photo_limit(root) > 0
         && crate::intake::photos_held(root) >= photo_limit(root)
     {
@@ -1824,9 +1903,16 @@ fn no_room_left(app: &App, p: &Planned) -> Option<String> {
 }
 
 async fn record(app: &App, p: &Planned, to: To, path: &str) {
+    #[cfg(feature = "intake")]
+    let folder = (to == To::Photos)
+        .then(|| kept_folder(app, p.folder.as_deref()))
+        .flatten();
+    #[cfg(not(feature = "intake"))]
+    let folder = None;
     let f = Filed {
         to,
         path: path.to_string(),
+        folder,
     };
     if let Err(e) = app.store.put(FILED, &filed_key(p), &f).await {
         tracing::warn!("push: recording where {} went: {e:#}", p.path);
@@ -1837,7 +1923,7 @@ async fn record(app: &App, p: &Planned, to: To, path: &str) {
 /// folder for photos).
 pub fn offered(app: &App) -> bool {
     #[cfg(feature = "intake")]
-    let photos = photo_root(app).is_some();
+    let photos = photo_root(app, None).is_some();
     #[cfg(not(feature = "intake"))]
     let photos = false;
     footage::videos(app).is_some() || photos

@@ -2,10 +2,11 @@
 // Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! Footage from a paired device (module `devices`, docs/DEVICES.md, "Footage"): the takes a phone records (Tonalité
 //! NLE's camera), sent into the videos folder, `[devices] videos`, filed by day and take:
-//! `<videos>/<the day's folders>/<take>/<file>`. The day's folders are `[devices] videos_template`, a storage template
-//! as a root's (`{{y}}/{{y}}-{{MM}}-{{dd}}` unless set; `{{y}}/{{MM}}.{{MMMM}}/{{y}}-{{MM}}-{{dd}}` files takes beside a
-//! library's own videos). With module `video`, the folder is read as footage, and a take's mosaic is developed there
-//! (docs/VIDEO.md, "A take's develop").
+//! `<videos>/<the day's folders>/<take>/<file>`. The day's folders are the takes' scheme (`storage`, Settings →
+//! Storage; the configuration's `[devices] videos_template` until one is saved), a storage template as a root's
+//! (`{{y}}/{{y}}-{{MM}}-{{dd}}` unless set; `{{y}}/{{MM}}.{{MMMM}}/{{y}}-{{MM}}-{{dd}}` files takes beside a library's own
+//! videos). A take keeps the folder it began in when the scheme changes. With module `video`, the folder is read as
+//! footage, and a take's mosaic is developed there (docs/VIDEO.md, "A take's develop").
 //!
 //! A take can be tens of gigabytes, sent over a phone's connection that comes and goes, so each file is uploaded in
 //! pieces that pick up where the last one stopped: `POST` says what is coming (its take, name, size, SHA-256 and
@@ -33,7 +34,8 @@ use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
 
 use crate::App;
-use crate::devices::{Device, DevicesConfig};
+use crate::devices::Device;
+use crate::storage::{self, Kind};
 
 /// The state store's kind: uploads under way, by id.
 pub const FOOTAGE: &str = "device-footage";
@@ -195,40 +197,91 @@ impl Upload {
             || (self.name.starts_with("developed") && tonality_video::library::is_film(&self.name))
     }
 
-    fn place(&self, c: &DevicesConfig, videos: &FsPath) -> Option<PathBuf> {
-        place(c, videos, &self.day, &self.take).map(|p| p.join(&self.name))
-    }
-
-    /// Where it is filed, within the videos folder.
-    fn relative(&self, c: &DevicesConfig) -> String {
-        self.place(c, FsPath::new(""))
-            .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_default()
+    fn place(&self, app: &App, videos: &FsPath) -> Option<PathBuf> {
+        file_place(
+            app,
+            videos,
+            &self.day,
+            &self.take,
+            &self.name,
+            Some(self.size),
+        )
     }
 }
 
-/// The folder a take is filed in: the day's folders, as `[devices] videos_template` writes them, then the take's own.
-/// `None` for a day that is not a date, or a template whose folders would leave the videos folder.
-pub(crate) fn place(c: &DevicesConfig, videos: &FsPath, day: &str, take: &str) -> Option<PathBuf> {
-    day_dir(c, videos, day).map(|d| d.join(take))
+fn relative_to(path: &FsPath, root: &FsPath) -> String {
+    path.strip_prefix(root)
+        .unwrap_or(path)
+        .to_string_lossy()
+        .into_owned()
 }
 
-/// The day's folders in the videos folder, as `[devices] videos_template` writes them: where a camera's clips sent
-/// from a browser go (`push`), and the folder a take's own is made in. `None` as `place`.
-pub(crate) fn day_dir(c: &DevicesConfig, videos: &FsPath, day: &str) -> Option<PathBuf> {
-    let date = tonality_template::parse_capture_date(day)?;
-    let dir = tonality_template::render_dir(&c.videos_template, date, &c.videos_month_locale);
-    let dir = FsPath::new(&dir);
-    dir.components()
-        .all(|p| matches!(p, std::path::Component::Normal(_)))
-        .then(|| videos.join(dir))
+/// Whether a take's name is the phone's imports' (`imported`, `imported/…`): a film or a picture brought in, each an
+/// arrival of its own, filed by the imports' scheme rather than in a take.
+pub(crate) fn is_import(take: &str) -> bool {
+    take == "imported" || take.starts_with("imported/")
+}
+
+/// The day's folders in the videos folder for `kind`, by its scheme now (`storage`): where a camera's clips sent from
+/// a computer go (`push`), where the imports' `imported` folder is, and where a new take's own is made. `None` for a
+/// day that is not a date, or a scheme whose folders would leave the videos folder.
+pub(crate) fn day_dir(app: &App, kind: Kind, videos: &FsPath, day: &str) -> Option<PathBuf> {
+    storage::dir_for(&storage::scheme(app, kind)?, day).map(|d| videos.join(d))
+}
+
+/// The folder a take is filed in: the day's folders, then the take's own. A take keeps its folder: where its run is
+/// already, by the takes' scheme now or an earlier one (`storage::schemes`), its files go on arriving and are found;
+/// a new run goes where the scheme puts it now. The phone's imports are each filed by their scheme now. `None` as
+/// `day_dir`.
+pub(crate) fn place(app: &App, videos: &FsPath, day: &str, take: &str) -> Option<PathBuf> {
+    if is_import(take) {
+        return day_dir(app, Kind::Imports, videos, day).map(|d| d.join(take));
+    }
+    let now = day_dir(app, Kind::Takes, videos, day)?;
+    let run = take.split('/').next().unwrap_or(take);
+    if now.join(run).exists() {
+        return Some(now.join(take));
+    }
+    let before = storage::schemes(app, Kind::Takes)
+        .iter()
+        .skip(1)
+        .filter_map(|s| storage::dir_for(s, day))
+        .map(|d| videos.join(d))
+        .find(|d| d.join(run).is_dir());
+    Some(before.unwrap_or(now).join(take))
+}
+
+/// Where file `name` of `take` is or goes: in the take's folder (`place`). One of the phone's imports is where a file
+/// of its name (and `size`, where given) was filed by an earlier scheme, so it is known again; else where the scheme
+/// puts it now.
+pub(crate) fn file_place(
+    app: &App,
+    videos: &FsPath,
+    day: &str,
+    take: &str,
+    name: &str,
+    size: Option<u64>,
+) -> Option<PathBuf> {
+    let now = place(app, videos, day, take)?.join(name);
+    if !is_import(take) || std::fs::metadata(&now).is_ok() {
+        return Some(now);
+    }
+    let before = storage::schemes(app, Kind::Imports)
+        .iter()
+        .skip(1)
+        .filter_map(|s| storage::dir_for(s, day))
+        .map(|d| videos.join(d).join(take).join(name))
+        .find(|p| {
+            std::fs::metadata(p).is_ok_and(|m| m.is_file() && size.is_none_or(|n| m.len() == n))
+        });
+    Some(before.unwrap_or(now))
 }
 
 fn bad_template() -> Response {
-    tracing::warn!("footage: [devices] videos_template leaves the videos folder");
+    tracing::warn!("footage: the videos folder's scheme leaves it");
     refuse(
         StatusCode::INTERNAL_SERVER_ERROR,
-        "The videos folder's template ([devices] videos_template) leads outside it.",
+        "The videos folder's scheme (Settings → Storage, or [devices] videos_template) leads outside it.",
     )
 }
 
@@ -289,8 +342,11 @@ pub(crate) fn filed(app: &App, day: &str, take: &str, file: &str) -> Option<Path
     if !take_ok(take) || !day_ok(day) || !(file.is_empty() || segment(file)) {
         return None;
     }
-    let dir = place(&app.config.devices, videos, day, take)?;
-    Some(if file.is_empty() { dir } else { dir.join(file) })
+    if file.is_empty() {
+        place(app, videos, day, take)
+    } else {
+        file_place(app, videos, day, take, file, None)
+    }
 }
 
 /// A take's path in the videos folder, as the films of it kept in Immich are recorded by.
@@ -628,7 +684,7 @@ pub async fn start(
         sha256,
         immich: None,
     };
-    let Some(place) = upload.place(&app.config.devices, videos) else {
+    let Some(place) = upload.place(&app, videos) else {
         return bad_template();
     };
     // Sent on to Immich already, or being sent: nothing to send again.
@@ -651,7 +707,7 @@ pub async fn start(
             Json(standing(
                 upload.size,
                 upload.size,
-                json!({ "id": id, "path": upload.relative(&app.config.devices) }),
+                json!({ "id": id, "path": relative_to(&place, videos) }),
             ))
             .into_response()
         } else {
@@ -802,10 +858,9 @@ async fn send_on(app: &Arc<App>, mut u: Upload, videos: PathBuf) -> Sent {
     let app = app.clone();
     crate::person::spawn(async move {
         let staged = u.staged(&videos);
-        let c = &app.config.devices;
         let take = u
-            .place(c, FsPath::new(""))
-            .and_then(|p| p.parent().map(|d| d.to_string_lossy().into_owned()))
+            .place(&app, &videos)
+            .and_then(|p| p.parent().map(|d| relative_to(d, &videos)))
             .unwrap_or_default();
         let (name, from_take) = if u.imported() {
             (u.name.clone(), None)
@@ -987,8 +1042,7 @@ pub async fn append(
     let Some(u) = upload_of(&app, &device, &id).await else {
         return refuse(StatusCode::NOT_FOUND, "No such upload.");
     };
-    let c = &app.config.devices;
-    let Some(place) = u.place(c, &videos) else {
+    let Some(place) = u.place(&app, &videos) else {
         return bad_template();
     };
     if !WRITING.lock().unwrap().insert(id.clone()) {
@@ -1072,7 +1126,7 @@ pub async fn append(
         closed(&u.id);
         tracing::warn!(
             "footage: {} from {} did not match its SHA-256; thrown away",
-            u.relative(c),
+            relative_to(&place, &videos),
             device.name
         );
         return refuse(
@@ -1093,7 +1147,7 @@ pub async fn append(
         let sent = send_on(&app, u.clone(), videos.clone()).await;
         tracing::info!(
             "footage: {} from {} arrived, for Immich ({} bytes)",
-            u.relative(c),
+            relative_to(&place, &videos),
             device.name,
             u.size
         );
@@ -1145,7 +1199,7 @@ pub async fn append(
     }
     tracing::info!(
         "footage: {} from {} filed ({} bytes)",
-        u.relative(c),
+        relative_to(&place, &videos),
         device.name,
         u.size
     );
@@ -1155,7 +1209,7 @@ pub async fn append(
         Json(standing(
             u.size,
             u.size,
-            json!({ "id": u.id, "path": u.relative(c) }),
+            json!({ "id": u.id, "path": relative_to(&place, &videos) }),
         )),
     )
         .into_response()
@@ -1200,7 +1254,7 @@ pub async fn take(
     if !take_ok(&q.take) || !day_ok(&q.day) {
         return refuse(StatusCode::BAD_REQUEST, "Bad take or day.");
     }
-    let Some(dir) = place(&app.config.devices, videos, &q.day, &q.take) else {
+    let Some(dir) = place(&app, videos, &q.day, &q.take) else {
         return bad_template();
     };
     let mut files: Vec<serde_json::Value> = std::fs::read_dir(dir)
@@ -1371,8 +1425,7 @@ pub async fn import(
             ),
         );
     }
-    let Some(place) = place(&app.config.devices, &videos, &day, "imported").map(|d| d.join(&name))
-    else {
+    let Some(place) = place(&app, &videos, &day, "imported").map(|d| d.join(&name)) else {
         return bad_template();
     };
     #[cfg(feature = "immich")]
@@ -1599,57 +1652,59 @@ mod tests {
         assert!(!hex_ok(&"g".repeat(64)));
     }
 
-    /// The day's folders follow `videos_template`: by default a year, then the day; with a library's template, beside
-    /// its own videos. A template that would leave the folder files nothing.
+    /// The day's folders follow `videos_template` while nothing is saved in Settings → Storage: by default a year,
+    /// then the day; with a library's template, beside its own videos. A template that would leave the folder files
+    /// nothing.
     #[test]
     fn a_take_is_filed_by_the_template() {
-        let mut c = DevicesConfig::default();
-        let at =
-            |c: &DevicesConfig| place(c, FsPath::new("/videos"), "2026-12-12", "run-1/take-01");
+        let tmp = tempfile::tempdir().unwrap();
+        let videos = tmp.path().join("videos");
+        let at = |template: &str, locale: &str| {
+            let mut config = crate::config::Config::default();
+            config.server.state_dir = tmp.path().join("state");
+            config.devices.videos = Some(videos.clone());
+            config.devices.videos_template = template.into();
+            config.devices.videos_month_locale = locale.into();
+            let app = App::new(config).unwrap();
+            let u = Upload {
+                id: "x".into(),
+                device: "d".into(),
+                day: "2026-12-12".into(),
+                take: "run-1/take-01".into(),
+                name: "mosaic.mov".into(),
+                size: 1,
+                sha256: "a".repeat(64),
+                immich: None,
+            };
+            place(&app, &videos, "2026-12-12", "run-1/take-01")
+                .zip(u.place(&app, &videos))
+                .map(|(t, f)| (relative_to(&t, &videos), relative_to(&f, &videos)))
+        };
+        let by_month = "{{y}}/{{MM}}.{{MMMM}}/{{y}}-{{MM}}-{{dd}}/{{filename}}";
+        let default = crate::devices::DevicesConfig::default();
         assert_eq!(
-            at(&c),
-            Some(PathBuf::from("/videos/2026/2026-12-12/run-1/take-01"))
+            at(&default.videos_template, "en").unwrap().0,
+            "2026/2026-12-12/run-1/take-01"
         );
-        c.videos_template = "{{y}}/{{MM}}.{{MMMM}}/{{y}}-{{MM}}-{{dd}}/{{filename}}".into();
         assert_eq!(
-            at(&c),
-            Some(PathBuf::from(
-                "/videos/2026/12.December/2026-12-12/run-1/take-01"
-            ))
+            at(by_month, "en").unwrap(),
+            (
+                "2026/12.December/2026-12-12/run-1/take-01".to_string(),
+                "2026/12.December/2026-12-12/run-1/take-01/mosaic.mov".to_string()
+            )
         );
-        c.videos_month_locale = "fr".into();
         assert_eq!(
-            at(&c),
-            Some(PathBuf::from(
-                "/videos/2026/12.décembre/2026-12-12/run-1/take-01"
-            ))
+            at(by_month, "fr").unwrap().0,
+            "2026/12.décembre/2026-12-12/run-1/take-01"
         );
-        c.videos_template = "{{filename}}".into();
-        assert_eq!(at(&c), Some(PathBuf::from("/videos/run-1/take-01")));
+        assert_eq!(at("{{filename}}", "en").unwrap().0, "run-1/take-01");
         for leaving in [
             "../{{y}}/{{filename}}",
             "/{{y}}/{{filename}}",
             "{{y}}/../../{{filename}}",
         ] {
-            c.videos_template = leaving.into();
-            assert_eq!(at(&c), None, "{leaving}");
+            assert_eq!(at(leaving, "en"), None, "{leaving}");
         }
-        let u = Upload {
-            id: "x".into(),
-            device: "d".into(),
-            day: "2026-12-12".into(),
-            take: "run-1/take-01".into(),
-            name: "mosaic.mov".into(),
-            size: 1,
-            sha256: "a".repeat(64),
-            immich: None,
-        };
-        c.videos_template = "{{y}}/{{MM}}.{{MMMM}}/{{y}}-{{MM}}-{{dd}}/{{filename}}".into();
-        c.videos_month_locale = "en".into();
-        assert_eq!(
-            u.relative(&c),
-            "2026/12.December/2026-12-12/run-1/take-01/mosaic.mov"
-        );
     }
 
     /// A browser's file names, kept as names a file may have here.

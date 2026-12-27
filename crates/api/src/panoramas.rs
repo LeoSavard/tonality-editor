@@ -854,7 +854,7 @@ fn load_running(dir: &FsPath) -> Option<Record> {
     serde_json::from_slice(&std::fs::read(dir.join(STATE)).ok()?).ok()
 }
 
-/// The merge at `out` filed in the photo folder on `day`, as a photo sent here is (`push::photo_dir`,
+/// The merge at `out` filed in the photos' folder on `day`, as a photo sent here now is (`push::photo_dir`,
 /// `push::free_place`), as `merged_<package>.dng` (the first) or `merged_<package>_larger.dng`,
 /// `merged_<package>_server.dng` beside it, and known by its key; a note where it was filed but not read.
 async fn file_merge(
@@ -866,7 +866,8 @@ async fn file_merge(
 ) -> Result<(Filed, Option<String>), String> {
     #[cfg(feature = "intake")]
     {
-        let (dir, root) = crate::push::photo_dir(app, day)?;
+        // The photos' folder and scheme now (`storage`, Settings → Storage), as a photo sent now goes.
+        let (dir, root, _) = crate::push::photo_dir(app, None, day)?;
         let name = format!("merged_{package}{}.dng", way.suffix());
         let size = std::fs::metadata(out).map_err(|e| e.to_string())?.len();
         // Copied first beside the photo folder (its staging folder, under a name no library's scan reads), then
