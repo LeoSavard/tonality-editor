@@ -115,8 +115,11 @@ pub const TILE_EDGE: u32 = 256;
 /// DNG to its `DefaultCrop` after the demosaic (a new frame size, so its metadata is read again too), and takes a
 /// DNG's black level as the file states it: per CFA position, fractional, and per row and column. 8 applies the
 /// local tone map a linear DNG carries (`ProfileGainTableMap`: Apple's ProRAW), which every earlier generation left
-/// out, and a backlit ProRAW was far darker than the iPhone shows it; a proxy without it is named `-plain`.
-pub const INGEST_GENERATION: u32 = 8;
+/// out, and a backlit ProRAW was far darker than the iPhone shows it; a proxy without it is named `-plain`. 9 makes
+/// the proxy's final resample explicit arithmetic (`shaders/ingest/resample.wgsl`) in place of a hardware sampler,
+/// whose fixed-point weights differed from one GPU to the next: the same proxy on every GPU, and the phone's
+/// (DESIGN.md, "Explicit bilinear in the proxy's resample"); a photo's export reads the demosaic and is untouched.
+pub const INGEST_GENERATION: u32 = 9;
 
 /// What cached metadata was *read* by, apart from the pixels: bump when `Meta` gains something a re-read of
 /// the same file would now fill in, so it is read again without rebuilding a single proxy. 1 adds the lens
