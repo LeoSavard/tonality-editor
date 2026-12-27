@@ -60,14 +60,14 @@ folder each kind goes to by the name the server gives it and the day's folders u
 folders and schemes), then what is already here, refused (with its reason), not readable here and left out:
 
 ```text
-NIKON D850 (/Volumes/NIKON D850): 412 files
+NIKON D850 (/Volumes/NIKON D850): 433 files
   Photos: 204 (9.8 GB)
     Library › 2026/12.December/2026-12-20                   120
     Library › 2026/12.December/2026-12-21                    84
   Videos: 6 (14 GB)
     Videos › 2026/2026-12-21                                  6
   Sidecars: 208 (2 MB), each beside its photo or clip
-  Already here: 0
+  Already here: 12
   Left out: 3 (a hidden file, a thumbnail the camera made, the card's own index of its clips)
   To send: 418 files, 24 GB · 1.2 TB free in the videos folder
 ```
