@@ -3,7 +3,7 @@
 *Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
 Where the work stands, what waits on the owner, and what comes next. Read this first, then ARCHITECTURE.md (the
-code map) and DESIGN.md (the specification). The sections below are dated, newest first. Last updated 2026-12-25.
+code map) and DESIGN.md (the specification). The sections below are dated, newest first. Last updated 2026-12-26.
 
 ## What this repository is
 
@@ -34,6 +34,16 @@ machine without a GPU encoder catches the contract's machine-dependent values (b
 2026-12-22).
 
 **Landed since 2026-12-21** (newest first; PEER.md has the details the phone needs):
+- **A clip's grade is its settings, not a frame** (branch `clip-grades`, from main, not merged; PEER S-73, answering
+  P-85; the owner, 2026-12-26: "just save the settings that made the grade and apply them to the clip and any later
+  frame that's used for grading"; VIDEO.md, "A clip's grade"). Grade this frame opens the frame at the clip's grade
+  as it stands and its edit comes back as the clip's `grade`, the frame thrown away; an edit from before (a `still`)
+  renders as it did until its grade is first saved. A timeline's piece keeps its own grade (an item's, and now a lane
+  video's, rendered by the export and the viewer: `video.laneGrades`), graded with the timeline page's Grade tool; a
+  clip put on a timeline takes a copy of its library grade, and before a library grade changes the server gives every
+  piece with none of its own the grade it played with, so no timeline's look changes. An identity grade
+  (`tonality_video::edit::is_identity_grade`) is none: no graded preview, no develop. Smoke `video-grades`. To land
+  with the phone's branch of the same name.
 - **The browser's own decode reads a DNG's tags as the server does** (branch `fix/stale-home-smokes`, not merged): the
   camera profile a DNG carries (forward matrices, hue/saturation maps, look table) and the gain a mosaic of the phone
   states. The TIFF walk and both readers moved from `tonality_raw::linear_dng` into `tonality_color::dng`, which the

@@ -2,7 +2,7 @@
 Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 The timeline page's icons, as the phone's page shows them (its SF Symbols, drawn here in the kit's way: 16 × 16, a 1.5
 stroke, round caps), for those the kit's Icon hasn't: play, pause, the gear, ⋯, +, Edit clip's film with its sliders,
-Transform's crop and turn, Grade's dial (a circle half filled, the phone's `circle.lefthalf.filled`), the scissors, the sound separated and brought back, the bin, the speed's gauge, the fades'
+Transform's crop and turn, Grade's circle half filled, the scissors, the sound separated and brought back, the bin, the speed's gauge, the fades'
 arrows, Text's "Aa", where media comes from, and full screen and back. -->
 <script lang="ts">
 	export type CutIconName =
