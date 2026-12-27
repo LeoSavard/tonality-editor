@@ -20,6 +20,8 @@ services:
       - tonality-cache:/cache       # decoded photos, proxies, finished exports; safe to delete
       - tonality-state:/state       # recent photos, settings, presets
     ports: ["127.0.0.1:8080:8080"]
+    # glibc's malloc arenas, one per thread that allocated, make the long-running server's memory creep (no leak): two flatten it.
+    environment: { MALLOC_ARENA_MAX: "2" }
     # One of the two GPU blocks, or neither (the software renderer: correct, and slow).
     # Intel and AMD, through Mesa:
     devices: ["/dev/dri:/dev/dri"]

@@ -678,7 +678,8 @@ write_compose() {
       [[ -n "${S[config]:-}" ]] && at="$(config_key_file "${S[config]}")"
       echo "      - $(quoted "${S[immich_key]}:$at:ro")"
     fi
-    local env=()
+    # glibc's malloc arenas, one per thread that allocated, make the long-running server's memory creep (no leak): two flatten it.
+    local env=("MALLOC_ARENA_MAX: \"2\"")
     if in_list film "${S[modules]}"; then
       if [[ -n "${S[status_a]:-}" ]]; then
         echo "      - $(quoted "${S[status_a]}:/etc/tonality/standards/status-a.csv:ro")"
@@ -689,10 +690,8 @@ write_compose() {
         env+=("TONALITY_ISO_DAYLIGHT: /etc/tonality/standards/iso-daylight.csv")
       fi
     fi
-    if (( ${#env[@]} )); then
-      echo "    environment:"
-      printf '      %s\n' "${env[@]}"
-    fi
+    echo "    environment:"
+    printf '      %s\n' "${env[@]}"
     # 0.0.0.0, "every address", is written with no address: Docker then listens on IPv6 as well, where
     # "0.0.0.0:" alone is IPv4 only, and a proxy that reaches this machine by name over IPv6 (a tailnet's
     # MagicDNS) would find nothing there.
