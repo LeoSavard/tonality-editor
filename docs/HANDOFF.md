@@ -34,6 +34,17 @@ machine without a GPU encoder catches the contract's machine-dependent values (b
 2026-12-22).
 
 **Landed since 2026-12-21** (newest first; PEER.md has the details the phone needs):
+- **Send footage from a computer's Terminal: `tonality-send`** (branch `s5-send-cli`, from main, not merged; build list
+  2.5, the owner, 2026-12-22; SEND.md). A POSIX shell script, served by the server with its address in it
+  (`GET /api/device/send/tonality-send`, `/api/device/send/install`, under the device prefix without a token), that
+  replaces the owner's rsync script: the Send footage page's *From a computer's Terminal* → *Set up a computer…* shows
+  one line that installs it and pairs the computer (a pairing code made with `{ library: true }`, so it may send at
+  once); then `tonality-send list` (the volumes by number), `--dry-run N` (the server's plan per kind and folder),
+  `N` (sent in resumable pieces, progress, what is there skipped, non-zero with a sentence on failure). The device push
+  routes were already mounted under the library grant (2026-12-22, for the phone's panoramas; the build list's
+  "written, not mounted" was stale); now tested refused without a token or the grant and planning as the browser
+  (`contract/server/push-plan-card.json`). Why a script and not a Rust binary: SEND.md, "Why a shell script". Smoke
+  `send-cli`.
 - **A clip's grade is its settings, not a frame** (branch `clip-grades`, from main, not merged; PEER S-73, answering
   P-85; the owner, 2026-12-26: "just save the settings that made the grade and apply them to the clip and any later
   frame that's used for grading"; VIDEO.md, "A clip's grade"). Grade this frame opens the frame at the clip's grade
@@ -2250,8 +2261,8 @@ stand-ins inside `tonality-dev parity fixtures`, so they need no files.
    - `MALLOC_ARENA_MAX=2` in the installer (glibc's arenas make the server's memory creep; it isn't a leak);
    - Upright in the no-WebGPU editor, the server finding the lines;
    - one session for both sides of before/after on a ProRAW in the no-WebGPU editor;
-   - the Send footage command-line tool (the device push routes, written and not mounted; the card picked by number;
-     `--dry-run`);
+   - the Send footage command-line tool (built on branch `s5-send-cli`, not merged: SEND.md; the device push routes
+     were mounted already);
    - bugs: "Most enlargement" on a clip page resets on reload; hidden help links are reachable by keyboard; a
      `geometry.rotate` of 90 is taken silently;
    - the icon's H raised toward 1.98 (`docs/icon/munsell_solid.py`; colour kept within 1/255).
@@ -2268,6 +2279,7 @@ stand-ins inside `tonality-dev parity fixtures`, so they need no files.
 |---|---|
 | README.md | What Tonalité is, how to install it, and who made what |
 | INSTALL.md | The four ways to install, the installer's questions and options, the modules, what each way needs |
+| SEND.md | Sending footage from a computer's Terminal: `tonality-send`, how to install and use it, why a shell script |
 | ARCHITECTURE.md | Where things live; adding a develop control; the traps and testing pitfalls |
 | DESIGN.md | The specification |
 | STYLE.md | The rules every screen follows: tokens, states, components, the phone's layout |

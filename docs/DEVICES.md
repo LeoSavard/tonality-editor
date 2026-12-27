@@ -295,6 +295,13 @@ A module like the others (MODULES.md, "How a module comes back"):
 3. **A token.** The app scans the QR code and calls `POST /api/device/pair { code, name }`. The answer is
    `{ deviceId, token }`, and the token is shown to the device once. The app keeps it in the iPhone's Keychain.
 
+**A computer** (the Send footage tool, `tonality-send`; SEND.md) pairs the same way. Its code is made on the Send
+footage page (*From a computer's Terminal* → *Set up a computer…*: `POST /api/devices/pairings { library: true }`),
+and the device it pairs may open the library, and so send footage, at once, as if its person had ticked it in Settings
+→ Devices. The answer gives `install` beside the code (with module `video`): the line the computer's Terminal runs,
+`curl -fsSL <server>/api/device/send/install | sh -s -- <code>`, which installs the tool and pairs it. A code made
+without a body (*Connect a phone*) pairs a device with `helper` alone, as before.
+
 ### The token
 
 - **Made:** 256 random bits (`store::random_hex(32)`), sent as `Authorization: Bearer <token>`.
@@ -343,6 +350,7 @@ in the editor are already there.
 | Method | Path | Purpose |
 |---|---|---|
 | POST | `/api/device/pair` | A pairing code for a token (above) |
+| GET | `/api/device/send/tonality-send`, `/api/device/send/install` | The Send footage tool and its installer (modules `devices` and `video`; SEND.md), this server's address written in (`[devices] public_url`, else the address asked; only a plain address). **No token**: a computer has none before it pairs, and neither file holds anything else. HTTPS and the failed-attempt limit still apply |
 | GET | `/api/device/capabilities` | This server's modules, models and limits, so the app offers only what it can do; `panoramas` (`{ receive: true, finished, merge, ways }`, or `null` without module `video`) says a panorama's package is taken through `/api/device/push`, whether the phone's own merge of it is taken in place of its frames (`finished`, "Panoramas" below), whether this server merges it (`merge`: its worker's `panoramaMerge`) and the ways it can (`ways`: `["phone", "larger", "server", "cylinder"]`, "Panoramas" below; `[]` where it merges none; `contract/server/capabilities-panoramas.json`); `events` (`{ path, kinds, resume }`) names the event stream and the kinds this build sends (`kinds`: `edit` always, `timeline` with module `video-editor`); `masks` (`{ assets: true }`, or `null` without module `masks`) says the routes below give a photo's masks; `limits` (`{ upload, device, keepDays }`, bytes and days) bound the uploads; `storage` (`{ path, revision }`) names where each kind goes ("Where files go", below) and its settings' revision |
 | DELETE | `/api/device/self` | Unpaired on the phone: the device is removed here too, and its token stops working |
 | GET | `/api/device/storage?day=yyyy-mm-dd` | Where each kind of footage goes on this server, to show before sending ("Where files go", below); `304` to `If-None-Match` with its `ETag` |
@@ -541,8 +549,8 @@ Off, nothing changes. On, for a person signed in with Immich:
 ### Send footage from a computer
 
 *Asked by the owner on 2026-12-17: footage brought to a laptop is sent to the server from a page it publishes, and
-later from a small command-line tool on the same routes. The page is built; the tool is a design.* The page, its
-routes and the filing rules are docs/VIDEO.md, "Send footage". A take sent from the computer is filed exactly as the
+later from a small command-line tool on the same routes. The page is built; the tool too, on 2026-12-27 (SEND.md).*
+The page, its routes and the filing rules are docs/VIDEO.md, "Send footage". A take sent from the computer is filed exactly as the
 phone's own take upload files it (`footage::place`, the same day and take folders), the phone's films and pictures as
 its imports, and each is then known as if the phone had sent it.
 
@@ -559,19 +567,28 @@ recognises at the top of what was chosen or one folder down; a file's key is its
 - `Shots/pano-<stamp>/…` with a `panorama.json`: a panorama's package, kept whole and merged here ("Panoramas", below).
 - `Exports/…`: films the phone rendered, offered unticked ("Exports from the phone"), filed as a camera's clips.
 
-**The device's routes, mounted** (2026-12-22, for the phone's panoramas): `POST /api/device/push/plan`, `POST
-/api/device/push/uploads`, `GET`, `PATCH`, `DELETE /api/device/push/uploads/{id}`, in library mode (`403` without the
-`library` grant, as every route under `/api/device/library/`; the owner, 2026-12-22, since they file photos into the library): the browser's `/api/push/…` handlers, the JSON exactly docs/VIDEO.md's, "Send
-footage". A device's uploads and plans are its own (`device:<id>`). 
+**The device's routes** (mounted 2026-12-22, for the phone's panoramas; the tool's since 2026-12-27):
 
-**The tool, when it comes.** The owner's script it replaces listed the removable media mounted on the laptop, let
-them choose several by number, and sent them, with a dry run that printed where each file would go. The tool will do
-the same through these routes: pair as a phone pairs (a code from Settings → Devices, then its own token), list the
-chosen folders' files into `POST /api/device/push/plan` (its dry run), then send each with its SHA-256 through
-`/api/device/push/uploads`, under this prefix and its layer, as the browser's page does under `/api/push/`. The
-handlers (`crate::push`) already take the device where there is one: its uploads are its own, as a phone's footage is.
-They are mounted (above); which grant the tool needs is still the owner's word (sending photos into the editing
-folder is more than `helper`).
+| Method | Path | The browser's |
+|---|---|---|
+| POST | `/api/device/push/plan` | `/api/push/plan`: `{ files: [{ path, size, modified, day? }], panoramaMerge? }` → `{ plan, files, counts, bytes, space, piece }` |
+| POST | `/api/device/push/uploads` | `/api/push/uploads`: `{ plan, path, sha256?, panoramaMerge? }` → `{ id, offset, size, done, piece }` |
+| GET, PATCH, DELETE | `/api/device/push/uploads/{id}` | `/api/push/uploads/{id}`: where it stands; a piece at `Upload-Offset`; given up |
+
+The guard: the device's token (`401` without one, or with one no device holds), then the `library` grant (`403`
+without it, with the same sentence as every route under `/api/device/library/`; the owner, 2026-12-22, since they file
+photos into the library). The handlers are the browser's (`crate::push`), the JSON exactly docs/VIDEO.md's, "Send
+footage": a camera's card planned through the device's route is the browser's plan of it, file for file
+(`contract::the_tools_plan_is_the_browsers`, `contract/server/push-plan-card.json`). A device's uploads and plans are
+its own (`device:<id>`): a plan made in the browser isn't the device's to send from.
+
+**The tool** (SEND.md). The owner's script it replaces listed the removable media mounted on the laptop, let them
+choose several by number, and sent them, with a dry run that printed where each file would go. `tonality-send` does
+the same through these routes: it pairs as above (a code from the Send footage page, which opens the library at once;
+or one from Settings → Devices, then the library allowed there), lists each folder's files into `POST
+/api/device/push/plan` and shows the answer (its dry run, `--dry-run`), then sends each file with its SHA-256 (up to
+1 GB; every file with `--verify`) through `/api/device/push/uploads`, under this prefix and its layer, as the page
+does under `/api/push/`.
 
 ### Where files go
 
@@ -832,7 +849,13 @@ cylinder on offer, the first needing more memory than is free (`contract/server/
 ## Tests
 
 - **The layer.** No token, a bad token, a revoked token, and a token for another person: each is refused. A
-  request under the prefix is never admitted by the session cookie. Failed attempts are rate-limited.
+  request under the prefix is never admitted by the session cookie. Failed attempts are rate-limited. The Send
+  footage tool's two files are served without a token, over HTTPS only, and nothing beside them
+  (`the_tools_files_need_no_token`).
+- **Send footage from a device.** The push routes are `401` without a token, `403` without the library, accepted with
+  both (`pushing_is_the_librarys`); a computer's code opens the library at once, a phone's doesn't
+  (`a_computer_set_up_to_send_may_send_at_once`); the device's plan is the browser's (`the_tools_plan_is_the_browsers`);
+  the tool itself against a server (`send-cli-smoke.mjs`, SEND.md).
 - **Pairing.** A code works once, then expires. Only the hash is stored.
 - **Claims and uploads** (`device_assets.rs`'s tests). A key the device hasn't proved is `404` on every route. A
   wrong nonce answer proves nothing. An upload whose SHA-1 differs is refused and leaves nothing behind. Uploads

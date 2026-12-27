@@ -1302,7 +1302,8 @@ made again from its version, and the finished film is kept wherever it was downl
 there I push it to my server using a shell script I wrote. If I can have a small utility on my laptop, or through a
 page that server publishes, and push the footage to the server that way and edit it on either the phone or the
 laptop, that would be ideal." The page first; a command-line tool later, on the same routes. Built:
-`crates/api/src/push.rs`, `web/src/lib/modules/push/`, the page at `/send`.*
+`crates/api/src/push.rs`, `web/src/lib/modules/push/`, the page at `/send`; the tool, `tonality-send`, on 2026-12-27
+(docs/SEND.md).*
 
 **Send footage** (modules `devices` and `video`, photos with `intake`, into the photo folder Settings → Storage chooses, at first the root `[push] photos` names or else the editing folder; `/api/capabilities`' `push`, linked from Home)
 takes a folder from a computer — a camera's card, the phone's library drive, any folder — dropped on the page or
@@ -1312,6 +1313,14 @@ opens ("Where each file goes", by folder). **Send** sends the files three at a t
 then the sidecars that go beside them), with each file's share and the whole's; **Pause** stops, and **Resume** goes on
 where each file stopped, even after the page was closed and the folder chosen again. At the end it says what was
 sent, what was already here, and what was refused and why.
+
+**From a computer's Terminal** (2026-12-27; docs/SEND.md): the same, without a browser, by `tonality-send`, a POSIX
+shell script the server hands out with its address in it. The page's *From a computer's Terminal* → *Set up a
+computer…* shows one line (`curl -fsSL <server>/api/device/send/install | sh -s -- <code>`) that installs it and pairs
+the computer, able to send at once; then `tonality-send list` numbers the cards and drives plugged in,
+`tonality-send --dry-run 1` shows the server's plan per kind and folder, and `tonality-send 1` sends it, resuming where
+it stopped when run again. It replaces the owner's rsync script: the same routes and rules as the page, as a paired
+device (below, "Who").
 
 **Where each file goes** (the server decides, from the list alone and the storage settings, "Storage settings" below;
 the client never names a folder). The examples are the configuration's, which stand until a scheme is saved:
@@ -1439,9 +1448,11 @@ Example: `contract/server/panorama.json`; the plan of one, `contract/server/push
 **Who.** The browser's session, as every `/api/` route: the page runs behind whatever guards the editor. A paired
 device calls the same handlers under `/api/device/push/…` with its token and the `library` grant (DEVICES.md, "Send footage from a
 computer"), mounted since 2026-12-22 for the phone's panoramas: its uploads are its own.
-A package is seen and steered by whoever sent it and by their person, in the browser (`/api/panoramas`) and in
-library mode (`/api/device/library/panoramas`) alike. The tool gives `sha256` for each file, which is checked before the file is filed; the page doesn't, so as
-not to read a file of tens of gigabytes twice.
+The Send footage tool (`tonality-send`, docs/SEND.md) is such a device, paired from the page with the `library` grant
+at once. A package is seen and steered by whoever sent it and by their person, in the browser (`/api/panoramas`) and in
+library mode (`/api/device/library/panoramas`) alike. The tool gives `sha256` for each file up to 1 GB (every file with
+`--verify`), checked before the file is filed: the second read of a file that size comes from memory. The page gives
+none, so as not to read a file of tens of gigabytes twice.
 
 ### Storage settings
 

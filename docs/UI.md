@@ -353,6 +353,13 @@ owner's call, and until then neither side changes to match the other.
   unticked choice, and *Where each file goes*, a list that opens, by folder. Then *Send N files*, the whole's progress
   bar and each file's share in the list, *Pause* and *Resume*, and at the end "N files sent · N already here, skipped
   · N refused or not readable here", with each refusal's sentence.
+- **From a computer's Terminal** (2026-12-27; `Terminal.svelte`; SEND.md), a section that opens under the folder
+  picker: what `tonality-send` is in a sentence, *Set up a computer…*, which shows the line to paste into that
+  computer's Terminal with *Copy*, how long it works ("The line works once, for 9:41 more.") and *Done*; then the
+  tool's four commands, each with what it does (`tonality-send list`, `--dry-run 1`, `1`, a folder). In the Terminal
+  the tool says the plan as the page does, per kind and folder ("Photos: 204 (9.8 GB)", "Library › 2026/12.December/
+  2026-12-20  120", "Already here: 4", "Left out: 3 (a hidden file, …)"), then one line that moves ("[12/418]
+  DSC_1234.NEF  3.1 GB of 24 GB  41 MB/s, 9 min left") and at the end "Done: 418 files sent (24 GB)."
 - **For the phone.** The phone may link to it (for a computer at hand) rather than offer its own: its own sending is
   the footage upload (DEVICES.md "Footage"), whose filing this page shares, so a take sent either way is the same take
   on the server. The page is laid out at 390 × 844 first as every page, but it is mostly a computer's.
