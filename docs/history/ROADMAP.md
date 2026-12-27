@@ -335,8 +335,9 @@ page. The eyedroppers, a negative's start and Measure read the photo on the serv
 WebGPU would have, and a heal's source is chosen there by a Rust port of the browser's search (`POST …/spot-source`):
 `fallback-tools-smoke.mjs` finds the same answers with WebGPU and without. The brush paints, its stroke drawn over the
 picture as it goes and then rendered by the server. A proxy of a new size comes from the photo's full-resolution
-session instead of a decode (a first zoom on a 48 MP ProRAW from 5.5 s to 1.0 s once the session is open). Left: the
-upright tool, which reads the developed picture's lines in the browser.
+session instead of a decode (a first zoom on a 48 MP ProRAW from 5.5 s to 1.0 s once the session is open). Upright
+followed (2026-12-27): the server finds the lines in the proxy WebGPU would have, by the browser's own code
+(`POST …/upright`), and a ProRAW's before and after is one decode there.
 
 **Wide gamut and HDR.** These are separate: Rec.2020 is a gamut, HDR is a transfer function plus headroom.
 
