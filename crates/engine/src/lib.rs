@@ -129,6 +129,54 @@ impl RgbaF32 {
         }
     }
 
+    /// This picture resampled bilinearly to `width` × `height`: `shaders/ingest/resample.wgsl` on the CPU, the same
+    /// expression in the same order, single precision throughout (the shader's comment says why it is written so).
+    /// Output pixel (x, y) is centred at source position ((2x + 1)·w − width) / (2·width) in each direction: the
+    /// texel at its floor and the next, each clamped into the picture, blended by the fraction, `a + (b − a)·t`.
+    /// The GPU stores the result as half floats, rounding toward zero (docs/PEER.md, S-38); this keeps the
+    /// single-precision value. Never meant to enlarge: `width` and `height` are at most this picture's.
+    pub fn resampled(&self, width: u32, height: u32) -> RgbaF32 {
+        assert!(
+            width <= self.width && height <= self.height && width > 0 && height > 0,
+            "the resample never enlarges"
+        );
+        let (sw, sh) = (self.width as i32, self.height as i32);
+        // Each output coordinate's source texel and fraction, once per column and once per row.
+        let places = |out: i32, size: i32| -> Vec<(usize, usize, f32)> {
+            let two_out = 2 * out;
+            (0..out)
+                .map(|i| {
+                    let num = (2 * i + 1) * size - out;
+                    let base = num / two_out;
+                    let t = (num - base * two_out) as f32 / two_out as f32;
+                    let p0 = base.clamp(0, size - 1) as usize;
+                    let p1 = (base + 1).clamp(0, size - 1) as usize;
+                    (p0, p1, t)
+                })
+                .collect()
+        };
+        let xs = places(width as i32, sw);
+        let ys = places(height as i32, sh);
+        let at = |x: usize, y: usize, c: usize| self.data[(y * self.width as usize + x) * 4 + c];
+        let mut data = Vec::with_capacity((width * height * 4) as usize);
+        for &(y0, y1, ty) in &ys {
+            for &(x0, x1, tx) in &xs {
+                for c in 0..4 {
+                    let (c00, c10, c01, c11) =
+                        (at(x0, y0, c), at(x1, y0, c), at(x0, y1, c), at(x1, y1, c));
+                    let top = c00 + (c10 - c00) * tx;
+                    let bottom = c01 + (c11 - c01) * tx;
+                    data.push(top + (bottom - top) * ty);
+                }
+            }
+        }
+        RgbaF32 {
+            width,
+            height,
+            data,
+        }
+    }
+
     pub fn to_f16_bytes(&self) -> Vec<u8> {
         let half: Vec<half::f16> = self.data.iter().map(|&v| half::f16::from_f32(v)).collect();
         bytemuck::cast_slice(&half).to_vec()

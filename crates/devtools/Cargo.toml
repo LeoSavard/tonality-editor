@@ -34,5 +34,6 @@ tonality-color.workspace = true
 tonality-engine.workspace = true
 tonality-raw = { path = "../raw" }
 tonality-shaders.workspace = true
+wgpu.workspace = true
 tonality-merge = { workspace = true, optional = true }
 zune-jpeg.workspace = true

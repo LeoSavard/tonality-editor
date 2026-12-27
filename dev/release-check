@@ -176,7 +176,7 @@ if has "$stages" addons; then
       "$recipe" "$exports" "$id"
     ids="$ids${ids:+,}$id"; listed="$listed${listed:+,}\"$id\""
   done
-  step addons program bash -c 'docker build -q -f addons/Dockerfile --build-context "onnx=$1" --build-arg "ADD_ONS=$2" --output "type=local,dest=$3" . && grep -qF "{\"add_ons\":[$4],\"version\":\"$5\",\"converter\":\"$6\"}" "$3/add-on.json" && cat "$3/add-on.json" && ls -la "$3"' _ \
+  step addons program bash -c 'docker build -q -f addons/Dockerfile --build-context "onnx=$1" --build-arg "ADD_ONS=$2" --build-arg "TARGET_CACHE=release-$(basename "$PWD")" --output "type=local,dest=$3" . && grep -qF "{\"add_ons\":[$4],\"version\":\"$5\",\"converter\":\"$6\"}" "$3/add-on.json" && cat "$3/add-on.json" && ls -la "$3"' _ \
     "$exports" "$ids" "$run/addons/program" "$listed" "$version" "$converter"
 fi
 
@@ -236,7 +236,7 @@ for profile in $PROFILE_ORDER; do
   # The browser's own LibRaw (web/static/libraw) is built with Emscripten, which only the image's `build` stage has:
   # build that stage and take the two files out, so a RAW can be decoded in the browser as on a phone.
   if [ "$profile" = rawimport ] && [ ! -f web/static/libraw/tonality_libraw.wasm ]; then
-    step smoke browser-libraw bash -c 'docker build --target build -t "tonality-release-libraw:$1" . \
+    step smoke browser-libraw bash -c 'docker build --target build --build-arg "TARGET_CACHE=release-$1" -t "tonality-release-libraw:$1" . \
       && id=$(docker create "tonality-release-libraw:$1") && mkdir -p web/static \
       && docker cp "$id:/src/web/static/libraw" web/static/ ; rc=$?; docker rm "$id" > /dev/null; exit $rc' _ "$TONALITY_WORKTREE"
   fi

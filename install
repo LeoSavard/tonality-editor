@@ -958,6 +958,9 @@ for id in "${ticked[@]}"; do
   [[ "${opt_ml[$id]}" == true ]] && target=ml
 done
 build_args=(--build-arg "FEATURES=$features" --target "$target")
+# A Cargo target of this checkout's own (the Dockerfile's TARGET_CACHE): another checkout's build, a release check's of
+# a branch, can never leave its crates in this one's.
+build_args+=(--build-arg "TARGET_CACHE=install-$(printf '%s' "$here" | sha256sum | cut -c1-12)")
 # ffmpeg in the image, for module `video` only (Dockerfile, the `ffmpeg` stages).
 if [[ "${S[mode]}" == all ]] || in_list video "${S[modules]}"; then build_args+=(--build-arg VIDEO=1); fi
 # Its encoders on the GPU (NVENC, VA-API) for module `video-formats`' HEVC.
@@ -1073,7 +1076,7 @@ if (( ${#add_ons[@]} )); then
   done
   say ""
   say "Compiling tonality-ml with the add-ons ${S[add_ons]} …"
-  docker build -f "$here/addons/Dockerfile" --build-context "onnx=$exports" --build-arg "ADD_ONS=${S[add_ons]}" \
+  docker build -f "$here/addons/Dockerfile" --build-context "onnx=$exports" --build-arg "ADD_ONS=${S[add_ons]}" --build-arg "TARGET_CACHE=install-$(printf '%s' "$here" | sha256sum | cut -c1-12)" \
     --output "type=local,dest=$dir/addons.new" "$here" \
     || die "The add-ons didn't compile (above). The image is installed; run ./install again to retry the add-ons."
   # Readable by the server's user, whoever it is (the build writes the folder for the one who ran it).
