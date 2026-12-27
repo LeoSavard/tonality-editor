@@ -101,7 +101,8 @@ to import the shared file, which the service worker kept on the device under its
 /api/intake?to=folder|immich&name=…` takes the file as its body.
 
 - `folder` writes it to the editing folder: the root with `intake = true`, which Immich knows nothing about. It goes
-  under the path the root's template gives for its capture date, and the same bytes twice are one file.
+  under the path the root's template gives for its capture date (or the photos' scheme, where Settings → Storage
+  sends photos to the editing folder: VIDEO.md, "Storage settings"), and the same bytes twice are one file.
 - `immich` (module `immich` only) uploads it to the signed-in person's library, and opens what Immich filed once it
   is filed.
 

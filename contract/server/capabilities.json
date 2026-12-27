@@ -52,6 +52,10 @@
     "ways": []
   },
   "server": "tonality",
+  "storage": {
+    "path": "/api/device/storage",
+    "revision": "<varies>"
+  },
   "version": "<varies>",
   "video": {
     "codecs": "<varies>",

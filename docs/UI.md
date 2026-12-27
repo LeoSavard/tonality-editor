@@ -354,6 +354,31 @@ owner's call, and until then neither side changes to match the other.
   version of a file it holds itself (PEER.md, S-52). Every merge does so, this server's own included, and a merge
   never opened is cropped the same in a library's tiles and in an export of it (S-54).
 
+### Storage: where files go (the web, 2026-12-26; the phone's to build, PEER.md S-72)
+
+*The owner, 2026-12-26: a folder and a scheme for each kind, set on the server; the phone shows where files go, and
+filing stays the server's.* DEVICES.md, "Where files go"; VIDEO.md, "Storage settings".
+
+- **The web's section** (Settings → *Storage*, `$lib/storage/Storage.svelte`), with an ⓘ (*Where files go*): "Where
+  files sent to this server are filed, for each kind." A row per kind, by the server's `label`: *Photos*, *A camera's
+  clips*, *The phone's takes*, *The phone's films and pictures*, each with where its next file would land, as one
+  line (`Library › 2026/12.December/2026-12-26/IMG_0001.DNG`). Opened (the administrator's alone): the folder as chips
+  (a line saying it is the only one, where there is one); the scheme as choices, each with its example under its
+  name: *By day*, *By month*, *By year*, *All in one folder*, *Custom* (a field for the template: "Folders from the
+  date, then the file's own name."); *Months in* where the scheme names months; the next file's place as it is
+  edited, or the server's refusal in its place; *Use the configuration's* where one was saved. *Save* sends what
+  changed; under it: "Only what arrives next follows a change; nothing already filed moves." Anyone else sees the
+  rows alone, with the server's `who` ("Only this server's administrator, an Immich administrator, changes where
+  files go."). A kind Immich decides says "Immich files these by its own scheme" (its template shown), or reads
+  *Your Immich library, filed by Immich's storage template*.
+- **The phone shows "where files go"** before it sends, from `GET /api/device/storage`: for each kind about to go, the
+  server's `label` and its `example` as it comes (`Videos › 2026/2026-12-26/run-…/take-01/mosaic.mov`), under a line
+  *Where files go on <server>*. It renders nothing itself and files nothing by it. It may link to the server's
+  Settings → Storage for its administrator; it never sets them.
+- **The same words on both:** *Storage*, *Where files go*, the four labels, the preset names, *Use the
+  configuration's*, *Your Immich library*. The web's Send footage page names each place by the same folder
+  (`Library · 2026/12.December/2026-12-17`) and says "Where each kind goes is set in Settings → Storage."
+
 ### Merging photos (the phone first, 2026-12-17; the web when it offers merges, ROADMAP item 9)
 
 The phone's screen (tonalite-ios docs/MERGES.md), for the web to follow:

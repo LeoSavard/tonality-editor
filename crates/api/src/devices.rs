@@ -826,6 +826,8 @@ pub async fn capabilities(
             "keepDays": c.keep_days,
         },
         "footage": crate::footage::capabilities(&app).await,
+        // Where each kind goes on this server (`GET /api/device/storage`), and the settings' revision.
+        "storage": crate::storage::capabilities(&app),
         // The phone's video work this server takes (module `video`); absent without it.
         "video": video_capabilities(&app),
         // The event stream, in library mode: where it is and the kinds this build sends (`timeline` needs module

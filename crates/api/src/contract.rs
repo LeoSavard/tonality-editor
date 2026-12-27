@@ -553,7 +553,7 @@ fn server_timeline() -> Value {
 }
 
 /// The answers the phone reads, as `contract/server/` keeps them: a timeline with every field the server writes,
-/// its history and exports, the device's capabilities, a photo's save as the event stream tells it, Recent with each
+/// its history and exports, the device's capabilities, where each kind goes (the storage settings), a photo's save as the event stream tells it, Recent with each
 /// photo's last edit, the library's folders and a folder's list, a computer's folder planned, and a picture imported.
 #[tokio::test]
 async fn the_servers_answers_are_its_examples() {
@@ -575,6 +575,13 @@ async fn the_servers_answers_are_its_examples() {
     example("timeline-exports", &exports, &tmp, &mut out);
     let (_, caps) = s.call("GET", "/api/device/capabilities", None, true).await;
     example("capabilities", &caps, &tmp, &mut out);
+    // Where each kind goes on this server, as the phone shows it before it sends (docs/DEVICES.md, "Where files
+    // go"): the configuration's, for a day of its own so the example holds.
+    let (status, storage) = s
+        .call("GET", "/api/device/storage?day=2026-12-26", None, true)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{storage}");
+    example("device-storage", &storage, &tmp, &mut out);
     // A photo saved, as the stream tells the phone of it (docs/DEVICES.md, "The event stream"): the `edit` event.
     let key = s.photo("DSC_0001.NEF").await;
     let mut heard = s.stream().await;

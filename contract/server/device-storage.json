@@ -1,0 +1,46 @@
+{
+  "day": "2026-12-26",
+  "kinds": [
+    {
+      "example": "Editing › 2026/2026-12-26/IMG_0001.DNG",
+      "folder": "Editing",
+      "immich": false,
+      "kind": "photos",
+      "label": "Photos",
+      "monthLocale": "en",
+      "path": "2026/2026-12-26/IMG_0001.DNG",
+      "template": "{{y}}/{{y}}-{{MM}}-{{dd}}/{{filename}}"
+    },
+    {
+      "example": "Videos › 2026/2026-12-26/C0001.MP4",
+      "folder": "Videos",
+      "immich": false,
+      "kind": "clips",
+      "label": "A camera's clips",
+      "monthLocale": "en",
+      "path": "2026/2026-12-26/C0001.MP4",
+      "template": "{{y}}/{{y}}-{{MM}}-{{dd}}/{{filename}}"
+    },
+    {
+      "example": "Videos › 2026/2026-12-26/run-20261226-101500-camera/take-01/mosaic.mov",
+      "folder": "Videos",
+      "immich": false,
+      "kind": "takes",
+      "label": "The phone's takes",
+      "monthLocale": "en",
+      "path": "2026/2026-12-26/run-20261226-101500-camera/take-01/mosaic.mov",
+      "template": "{{y}}/{{y}}-{{MM}}-{{dd}}/{{filename}}"
+    },
+    {
+      "example": "Videos › 2026/2026-12-26/imported/IMG_0002.MOV",
+      "folder": "Videos",
+      "immich": false,
+      "kind": "imports",
+      "label": "The phone's films and pictures",
+      "monthLocale": "en",
+      "path": "2026/2026-12-26/imported/IMG_0002.MOV",
+      "template": "{{y}}/{{y}}-{{MM}}-{{dd}}/{{filename}}"
+    }
+  ],
+  "revision": "<varies>"
+}
