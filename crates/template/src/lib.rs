@@ -291,6 +291,92 @@ pub fn render_dir(template: &str, date: Date, month_locale: &str) -> String {
         .replace("{{filetype}}", "IMG")
 }
 
+/// The languages a template's month names can be written in (`month_locale`), by their codes: English, French,
+/// German, Spanish, Italian, Portuguese and Dutch. Any other code writes English.
+pub const MONTH_LOCALES: [&str; 7] = ["en", "fr", "de", "es", "it", "pt", "nl"];
+
+/// The tokens `render_dir` gives a value when a file arrives.
+const DATED: [&str; 13] = [
+    "yyyy",
+    "yy",
+    "y",
+    "MMMM",
+    "MMM",
+    "MM",
+    "M",
+    "WW",
+    "W",
+    "dd",
+    "d",
+    "filetypefull",
+    "filetype",
+];
+
+/// Whether `template` can file what arrives (a storage setting, as it is saved): folders of plain text and the
+/// tokens a date fills, then `{{filename}}`, the file's own name, alone; never leading outside the folder it is
+/// under, nor into a hidden folder. Where it can't, why, in a sentence.
+pub fn check(template: &str) -> Result<(), String> {
+    if template.trim().is_empty() {
+        return Err(
+            "The scheme is empty: {{filename}} alone keeps every file in the folder itself.".into(),
+        );
+    }
+    if template.chars().any(|c| c == '\\' || c.is_control()) {
+        return Err("The scheme can't hold a backslash or a control character.".into());
+    }
+    if template.starts_with('/') {
+        return Err("The scheme starts inside its folder: take away the first /.".into());
+    }
+    let segments: Vec<&str> = template.split('/').collect();
+    let (last, folders) = segments.split_last().expect("split gives one at least");
+    if *last != "{{filename}}" {
+        return Err(
+            "The scheme ends with {{filename}}, the file's own name, after the last /.".into(),
+        );
+    }
+    for folder in folders {
+        if folder.is_empty() {
+            return Err("The scheme has an empty folder in it: two / in a row.".into());
+        }
+        let mut rest = *folder;
+        while let Some(open) = rest.find("{{") {
+            let Some(close) = rest[open + 2..].find("}}") else {
+                return Err(format!("A {{{{ in {folder} is never closed with }}}}."));
+            };
+            let token = &rest[open + 2..open + 2 + close];
+            if token == "filename" {
+                return Err("{{filename}} goes last, alone: it is the file's own name.".into());
+            }
+            if !DATED.contains(&token) {
+                return Err(format!(
+                    "{{{{{token}}}}} has no value when a file arrives: use the date's, such as {{{{y}}}}, {{{{MM}}}}, \
+                     {{{{MMMM}}}} and {{{{dd}}}}."
+                ));
+            }
+            rest = &rest[open + 2 + close + 2..];
+        }
+    }
+    let sample = Date {
+        year: 2026,
+        month: 12,
+        day: 26,
+    };
+    for folder in render_dir(template, sample, "en").split('/') {
+        if folder.is_empty() && folders.is_empty() {
+            continue;
+        }
+        if folder == "." || folder == ".." {
+            return Err("The scheme leads outside its folder.".into());
+        }
+        if folder.starts_with('.') {
+            return Err(format!(
+                "{folder} starts with a dot, which hides the folder: name it otherwise."
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// A piece of one folder name in a template, as it can be matched against what is on disk.
 #[derive(Clone, Debug, PartialEq)]
 enum Piece {
@@ -940,5 +1026,37 @@ mod date_from_unix_tests {
             "2026/fév"
         );
         assert_eq!(render_dir("{{filetype}}/{{filename}}", d, "en"), "IMG");
+    }
+
+    /// A scheme is saved only where it files what arrives inside its folder: the date's tokens and plain text, then
+    /// `{{filename}}` alone; each refusal is a sentence.
+    #[test]
+    fn a_scheme_is_checked_before_it_is_saved() {
+        for good in [
+            "{{filename}}",
+            "{{y}}/{{filename}}",
+            "{{y}}/{{MM}}.{{MMMM}}/{{y}}-{{MM}}-{{dd}}/{{filename}}",
+            "Phone/{{yyyy}}/W{{WW}}/{{filename}}",
+        ] {
+            assert_eq!(check(good), Ok(()), "{good}");
+        }
+        for (bad, says) in [
+            ("", "empty"),
+            ("{{y}}", "ends with {{filename}}"),
+            ("{{y}}/{{y}}-{{filename}}", "ends with {{filename}}"),
+            ("/{{y}}/{{filename}}", "first /"),
+            ("{{y}}//{{filename}}", "two / in a row"),
+            ("{{y}}/../{{filename}}", "outside its folder"),
+            ("./{{filename}}", "outside its folder"),
+            ("{{y}}/.hidden/{{filename}}", "starts with a dot"),
+            ("{{album}}/{{filename}}", "{{album}} has no value"),
+            ("{{y/{{filename}}", "never closed"),
+            ("{{filename}}/{{filename}}", "goes last"),
+            ("a\\b/{{filename}}", "backslash"),
+        ] {
+            let why = check(bad).unwrap_err();
+            assert!(why.contains(says), "{bad}: {why}");
+            assert!(why.ends_with('.'), "{bad}: a sentence: {why}");
+        }
     }
 }
