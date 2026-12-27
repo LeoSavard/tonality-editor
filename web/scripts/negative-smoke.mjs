@@ -88,7 +88,9 @@ try {
 	check(w < -0.3, `the worker's preview is inverted too (correlation ${w.toFixed(2)})`);
 	// A negative keeps its look (`negative` apart from `monochrome`): rendered as black and white, it is both, and
 	// opened again it is still both, under Film negative.
-	const renderedAs = (name) => page.getByRole('group', { name: 'Rendered as' }).getByRole('button', { name, exact: true });
+	// One of three, Colour first (docs/UI.md, "Interaction rules"): the lit one tapped again stays.
+	const renderedAs = (name) => page.getByRole('radiogroup', { name: 'Rendered as' }).getByRole('radio', { name, exact: true });
+	check((await renderedAs('Colour').getAttribute('aria-checked')) === 'true', 'a new negative is rendered as Colour, named');
 	await renderedAs('Black & white').click();
 	await page.waitForTimeout(5000);
 	const both = (await (await page.request.get(`${base}/api/assets/${key}/edit`)).json()).edit;
@@ -99,17 +101,23 @@ try {
 		for (let d = s.parentElement; d; d = d.parentElement?.closest('details') ?? null) if (!d.open) d.open = true;
 	});
 	await menu.waitFor({ timeout: 30000 });
-	check((await label()) === 'Film negative' && (await renderedAs('Black & white').getAttribute('aria-pressed')) === 'true', 'opened again: Film negative, rendered as black and white');
+	check((await label()) === 'Film negative' && (await renderedAs('Black & white').getAttribute('aria-checked')) === 'true', 'opened again: Film negative, rendered as black and white');
 	check((await page.getByRole('radiogroup', { name: 'Emulsion' }).count()) === 1, "and black and white's Emulsion under it");
 	await renderedAs('Black & white').click();
+	await page.waitForTimeout(3000);
+	check((await renderedAs('Black & white').getAttribute('aria-checked')) === 'true', 'tapped again, Black & white stays lit');
+	await renderedAs('Colour').click();
 	await page.waitForTimeout(5000);
 	const colour = (await (await page.request.get(`${base}/api/assets/${key}/edit`)).json()).edit;
-	check(!!colour.negative && !colour.monochrome, 'tapped again, the negative is inverted to colour, still a negative');
-	// Chosen again, Film negative goes back to No film: a positive, as shot.
+	check(!!colour.negative && !colour.monochrome, 'Colour inverts the negative to colour, still a negative');
+	// Film negative chosen again stays; No film, first in the menu, makes it a positive again, as shot.
 	await medium('Film negative');
+	await page.waitForTimeout(3000);
+	check((await label()) === 'Film negative', 'Film negative chosen again stays');
+	await medium('No film');
 	await page.waitForTimeout(5500);
 	const off = (await (await page.request.get(`${base}/api/assets/${key}/edit`)).json()).edit;
-	check(!off.negative && off.whiteBalance.mode === 'asShot', 'chosen again, it leaves a positive, as shot');
+	check(!off.negative && off.whiteBalance.mode === 'asShot', 'No film leaves a positive, as shot');
 	check((await label()) === 'No film', 'and the menu says No film');
 	console.log(steps.map((s) => `ok  ${s}`).join('\n'));
 } finally {

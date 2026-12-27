@@ -18,6 +18,13 @@ owner's call, and until then neither side changes to match the other.
   `pick-ground` #2F3F55). The layout is the same on both: a top bar, the photo on mid-grey, the open group's sheet,
   and the tool strip. Every control is one height and a rounded rectangle, never a pill. STYLE.md (tokens,
   principles); ios: `App/Tonalite/Style.swift`, DESIGN.md "Look".
+- **White to press, blue for what is chosen** (the owner, 2026-12-25, on the phone's question "white for what you
+  press, blue only for what is chosen", the web to follow: "Go with the suggestion"). The one strong action on a screen
+  is `fg` with `ground` words: Export, Send, New timeline, the timeline's +, Connect a phone. Everything chosen or on has one
+  look, a `pick-ground` fill with a `pick` border, as a chip: Export's format, size, colour and destination, Settings'
+  cards, the film and LUT choices, a folder's tile, a version marked Current, a selected photo (its ring and tick in
+  `pick`). Until then the phone drew chosen things four ways (blue, white, grey, a tick) and half its main buttons
+  blue. STYLE.md "States"; web: `lib/ui/kit/look.ts`, `Button.svelte`; ios: docs/UX-REVIEW.md, "What matters most".
 - **The typeface.** IBM Plex Sans on the web; the system typeface on the phone, as IBM Plex's licence isn't one the
   app takes. STYLE.md "Type"; ios: DESIGN.md "Look". This is agreed: the two differ only in the typeface.
 - **The port rule.** The phone has the web's screens, words, defaults and rules, and goes native only where the web
@@ -31,23 +38,35 @@ owner's call, and until then neither side changes to match the other.
   a tree, with the same rules on both. DESIGN.md §4 "Edit history"; ios: DESIGN.md "Saving".
 - **Words.** Precise terms stay, each with its ⓘ. An error is a whole sentence that says what to do. The phone shows
   the server's refusals as they come, so the server writes them as sentences too (for example "This server hasn't
-  the clips …: send them from the device that holds them."). STYLE.md principle 5; ios: the error sentences below.
+  the clips …: send them from the device that holds them."). An explanation is 15 words or fewer, the rest behind the
+  ⓘ (the owner, 2026-12-17). Where a tool's own steps matter, as Retouch's, which the owner found too vague in one
+  line (2026-11-19), a short line comes first and the steps follow in full one tap away (the web's "More about this",
+  the phone's glyph). STYLE.md principle 5; ios: the error sentences below; web: `kit/Help.svelte` (`more`).
 
 ## Interaction rules
 
-- **A second tap turns it off** (the owner, 2026-12-12): no separate Off or None button. Exclusive pickers are used
-  only where a value must always be chosen. The phone applies this to masks' Paint/Erase, Retouch's Heal/Clone/Red
-  eye, View's chips and the server's clip tags. ios: ONE-APP.md; PORT.md rows Masks, Retouch, View. The web follows
-  it in the clip browser's tags (`ClipBrowser.svelte`, `choose`). **Open:** the web still has Off or None in these
-  places:
-  - Masks' Off/Paint/Erase (`MasksPanel.svelte`);
-  - Monochrome's None (`sections/MonoSection.svelte`);
-  - the lens correction's On/Off button (`sections/LensSection.svelte`);
-  - the film stock's and the rendering's None (`modules/film/StockControls.svelte`, `FilmRendering.svelte`);
-  - the LUT's None (`modules/luts/LutControls.svelte`).
-- **Two-tap menus**, as in Final Cut Camera (the owner): a control opens its row of values, and tapping the chosen
-  value again returns to the camera's own. This is the camera's, and so the phone's only. ios: PHOTO-MODE.md
-  "two-tap".
+- **Switches and choices** (the owner, 2026-12-25). "A second tap turns it off" (the owner, 2026-12-12: no separate
+  Off or None button) now holds for switches only. On the phone's Single, HDR and Burst the owner said: "there should
+  be an option for single along with hdr and burst. The logic of pressing again to go back does not apply here", and
+  asked for the other places "offering the default option in the menu as well as the additional options". Two kinds:
+  - **A switch** is on or not: an aid over the picture, a tool in the hand. It is one chip, lit while it is on; a
+    second tap turns it off, and there is no Off beside it. View's chips (focus peaking, the loupe, Split…), a
+    mask's Show and Invert, masks' Paint and Erase, Retouch's Heal, Clone and Red eye, On skin, Mirror, Dye layers,
+    picking a neutral or the film base, soft proof's three, the lens correction and the ProRAW tone map (each Off and
+    On until 2026-12-25; one chip, "Lens correction" and "ProRAW tone map", since).
+  - **A choice** is one of several, and one always stands. All of them are in the row or the menu, the resting one
+    first and by its name; the lit one, tapped again, stays. Medium (No film first), the colour stock (None first,
+    back from 2026-12-21), black and white's stock, filter, light and print, the scene's light, a negative's Rendered
+    as (Colour, Colour film, Black & white; neither lit had meant colour), the LUT (None), White balance's Profile,
+    Crop's proportions, Export's choices, the clip browser's tags (Any first).
+  - **Masks' brush** is two switches, as on the phone: Paint and Erase are tools in the hand, so the lit one tapped
+    again puts the brush down, and the web's Off chip is gone. A new brush layer still starts with Paint lit.
+
+  Web: `kit/Chip.svelte` (`pressed`, a switch; `checked`, one of a choice); ios: docs/UX-REVIEW.md, "Switches and
+  choices".
+- **Two-tap menus**, as in Final Cut Camera (the owner): a control opens its row of values. This is the camera's, and
+  so the phone's only. Since 2026-12-25 the camera's own (Auto) is first in the row and the lit value stays, where
+  tapping it again had returned to Auto ("Switches and choices"). ios: PHOTO-MODE.md "two-tap".
 - **Removing.** A second tap on the same button confirms it: "Remove" becomes "Remove?", and "Delete" becomes
   "Delete?". This applies to presets, virtual copies, LUTs and intake folders, on both. A system confirmation is used
   only where much is lost: a whole timeline, later versions, and a paired device on the web. Web:
@@ -158,14 +177,17 @@ owner's call, and until then neither side changes to match the other.
 ### B&W and film
 
 - **One Medium menu** (the owner, 2026-12-21, on the phone; the web since, P-32): No film, Colour film, Black & white, Film negative; a
-  negative keeps its look ("Rendered as"); black and white's film classes are its Emulsion section. A colour stock
-  chosen again is none (no None chip); the scene's light and White balance's Profile keep their chips.
+  negative keeps its look ("Rendered as": Colour, Colour film, Black & white); black and white's film classes are its
+  Emulsion section. The option ticked stays when chosen again, No film being one of them; the colour stock has None
+  first; the scene's light and White balance's Profile keep their chips (all since 2026-12-25, "Switches and
+  choices").
   `MonoSection.svelte`; ios: `MonoPanel.filmTypeMenu`.
 
 ### Videos
 
 - **Clips from the server.** The search's prompt is "Name, folder or camera" on both. The count reads "N clips with
-  these, of the K known". A chosen tag value shows as chosen, and choosing it again turns it off.
+  these, of the K known". Each tag's values come after Any; the chosen one shows as chosen and stays when tapped
+  again (2026-12-25, "Switches and choices").
   `ClipBrowser.svelte`; ios: `ServerVideos.swift`.
 - **The tags.** The web shows a row of chips under each tag. The phone shows one row of menus (Make, Camera,
   Orientation, Resolution, Frame rate, Length, Colour, Year), each value with its count, and typing offers matching
@@ -441,4 +463,5 @@ The phone's screen (tonalite-ios docs/MERGES.md), for the web to follow:
 5. The web's clip tags become one compact row of menus.
 6. Settled 2026-12-17: the web's timeline page follows the phone's ("The timeline page agrees with the phone's").
 7. The web shows a missing clip as "On <device>: <name>", with the phone's instructions.
-8. The web's Off and None buttons follow the second-tap rule (see "A second tap turns it off").
+8. Settled 2026-12-25: switches and choices ("Interaction rules"). The web's Off chips are gone where the control is
+   a switch (masks' brush, the lens correction, the ProRAW tone map), and its choices name their resting option first.

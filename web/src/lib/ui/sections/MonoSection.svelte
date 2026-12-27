@@ -6,6 +6,7 @@ look beside black and white, and a scanned negative's inversion. One menu, Mediu
 2026-12-21, from the phone: docs/PEER.md P-32): No film, Colour film, Black & white, Film negative. A negative is
 apart from the look in the edit, so it keeps one: under Film negative, its own controls and what it is rendered as. -->
 <script lang="ts">
+	import { CHOSEN, IDLE, QUIET, chipLook } from '$lib/ui/kit/look';
 	import Help from '$lib/ui/kit/Help.svelte';
 	import Info from '$lib/ui/kit/Info.svelte';
 	import Slider from '$lib/ui/Slider.svelte';
@@ -96,11 +97,11 @@ apart from the look in the edit, so it keeps one: under Film negative, its own c
 		oncommit();
 	}
 
-	/** One of the Medium menu's options, one change and one undo step; the chosen one chosen again is No film. Film
-	 *  negative makes the photo a negative over the look as it is; the others take a negative off and set the look. */
+	/** One of the Medium menu's options, one change and one undo step; the ticked one chosen again stays, No film being
+	 *  one of them (the owner, 2026-12-25). Film negative makes the photo a negative over the look as it is; the others
+	 *  take a negative off and set the look. */
 	function setMedium(to: Medium) {
 		choosing = false;
-		if (to === medium) to = 'none';
 		if (to === medium || !can(to)) return;
 		if (to === 'negative') return onnegative?.();
 		onchange((e) => {
@@ -129,13 +130,13 @@ apart from the look in the edit, so it keeps one: under Film negative, its own c
 		});
 	}
 
-	const choice = (on: boolean) => `inline-flex min-h-control min-w-control items-center justify-center rounded-control px-2.5 py-1 ${on ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}`;
+	const choice = (on: boolean) => `inline-flex min-h-control min-w-control items-center justify-center rounded-control px-2.5 py-1 ${chipLook(on)}`;
 </script>
 
 <div class="grid gap-2">
 	<!-- The menu: opened with a tap and closed with a second or a choice, the chosen option on its label. -->
 	<div class="flex items-center gap-1 text-xs">
-		<button type="button" aria-expanded={choosing} aria-controls="medium-options" class="inline-flex min-h-control min-w-0 flex-1 items-center gap-2 rounded-control px-2.5 py-1 text-left {choosing ? 'bg-fg text-ground' : 'bg-raised text-fg'}" onclick={() => (choosing = !choosing)} onkeydown={(e) => { if (e.key === 'Escape' && choosing) { e.stopPropagation(); choosing = false; } }}>
+		<button type="button" aria-expanded={choosing} aria-controls="medium-options" class="inline-flex min-h-control min-w-0 flex-1 items-center gap-2 rounded-control px-2.5 py-1 text-left {choosing ? CHOSEN : IDLE}" onclick={() => (choosing = !choosing)} onkeydown={(e) => { if (e.key === 'Escape' && choosing) { e.stopPropagation(); choosing = false; } }}>
 			<span class={choosing ? '' : 'text-fg-2'}>Medium</span>
 			<span class="min-w-0 truncate font-medium" data-medium={medium}>{MEDIA.find((m) => m.id === medium)?.label}</span>
 			<svg viewBox="0 0 16 16" class="ml-auto size-3.5 shrink-0" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 6l3-3 3 3M5 10l3 3 3-3" /></svg>
@@ -146,7 +147,7 @@ apart from the look in the edit, so it keeps one: under Film negative, its own c
 		<div id="medium-options" class="grid gap-1 text-xs" role="radiogroup" aria-label="Medium">
 			{#each offered as m (m.id)}
 				{@const on = medium === m.id}
-				<button type="button" role="radio" aria-checked={on} disabled={!can(m.id)} class="flex min-h-control items-center gap-2 rounded-control px-2.5 py-1 text-left disabled:opacity-40 {on ? 'bg-raised text-fg' : 'text-fg-2 hover:bg-raised/60'}" onclick={() => setMedium(m.id)}>
+				<button type="button" role="radio" aria-checked={on} disabled={!can(m.id)} class="flex min-h-control items-center gap-2 rounded-control px-2.5 py-1 text-left disabled:opacity-40 {chipLook(on, QUIET)}" onclick={() => setMedium(m.id)}>
 					<span class="inline-block w-3 text-center" aria-hidden="true">{on ? '✓' : ''}</span>{m.label}
 				</button>
 			{/each}
@@ -154,14 +155,15 @@ apart from the look in the edit, so it keeps one: under Film negative, its own c
 	{/if}
 	{#if medium === 'negative'}
 		{@render negative?.()}
+		<!-- One of three, Colour first and by its name; the lit one tapped again stays (the owner, 2026-12-25). -->
 		<p class="pt-1 text-xs font-medium tracking-wide text-muted uppercase">Rendered as</p>
-		<div class="flex flex-wrap gap-1.5 text-xs" role="group" aria-label="Rendered as">
+		<div class="flex flex-wrap gap-1.5 text-xs" role="radiogroup" aria-label="Rendered as">
+			<button type="button" role="radio" aria-checked={look === 'colour'} class={choice(look === 'colour')} onclick={() => setLook('colour')}>Colour</button>
 			{#if colourFilm || look === 'film'}
-				<button type="button" aria-pressed={look === 'film'} disabled={!colourFilm} class="{choice(look === 'film')} disabled:opacity-40" onclick={() => setLook(look === 'film' ? 'colour' : 'film')}>Colour film</button>
+				<button type="button" role="radio" aria-checked={look === 'film'} disabled={!colourFilm} class="{choice(look === 'film')} disabled:opacity-40" onclick={() => setLook('film')}>Colour film</button>
 			{/if}
-			<button type="button" aria-pressed={look === 'mono'} class={choice(look === 'mono')} onclick={() => setLook(look === 'mono' ? 'colour' : 'mono')}>Black &amp; white</button>
+			<button type="button" role="radio" aria-checked={look === 'mono'} class={choice(look === 'mono')} onclick={() => setLook('mono')}>Black &amp; white</button>
 		</div>
-		<Help>Neither chosen, the negative is inverted to colour as it is.</Help>
 	{/if}
 	{#if edit.monochrome}
 		{@const mono = edit.monochrome}
@@ -170,7 +172,7 @@ apart from the look in the edit, so it keeps one: under Film negative, its own c
 		<div class="grid gap-1 text-xs" role="radiogroup" aria-label="Emulsion">
 			{#each FILMS as f (f.id)}
 				{@const on = mono.film === f.id}
-				<button type="button" role="radio" aria-checked={on} class="flex min-h-control flex-col items-start justify-center rounded-control px-2 py-1.5 text-left {on ? 'bg-raised text-fg' : 'text-fg-2 hover:bg-raised/60'}" onclick={() => setMono('film', f.id)}>
+				<button type="button" role="radio" aria-checked={on} class="flex min-h-control flex-col items-start justify-center rounded-control px-2 py-1.5 text-left {chipLook(on, QUIET)}" onclick={() => setMono('film', f.id)}>
 					<span class="font-medium">{f.label}</span>
 					{#if on}<span class="mt-1.5 block w-full border-t border-line pt-1.5 leading-snug text-muted-raised">{f.note}</span>{/if}
 				</button>

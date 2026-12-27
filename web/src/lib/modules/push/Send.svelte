@@ -283,13 +283,13 @@ each (`Panoramas.svelte`). Mostly a computer's page, laid out phone first as eve
 			<p class="text-base" data-testid="summary">{summary}</p>
 			{#if plan.counts.exports}
 				<label class="mt-3 flex min-h-control items-center gap-2 text-sm">
-					<input type="checkbox" class="size-5 shrink-0 accent-fg" bind:checked={exports} disabled={phase === 'sending'} />
+					<input type="checkbox" class="size-5 shrink-0 accent-pick" bind:checked={exports} disabled={phase === 'sending'} />
 					Exports from the phone ({count(plan.counts.exports, 'film')}): films it rendered, sent too
 				</label>
 			{/if}
 			{#if plan.counts.panoramas}
 				<label class="mt-3 flex min-h-control items-center gap-2 text-sm">
-					<input type="checkbox" class="size-5 shrink-0 accent-fg" bind:checked={mergeOnArrival} disabled={phase === 'sending'} data-testid="merge-on-arrival" />
+					<input type="checkbox" class="size-5 shrink-0 accent-pick" bind:checked={mergeOnArrival} disabled={phase === 'sending'} data-testid="merge-on-arrival" />
 					Merge each panorama into one photo as soon as all of it is here
 				</label>
 			{/if}

@@ -4,6 +4,7 @@ Home → a photo from this device (module `intake`): uploaded into the editing f
 the Immich library, then opened like any other; and the editing folder's own photos, which is the one place a photo can be taken out of it.
 Renders nothing where there is neither a library nor an editing folder. -->
 <script lang="ts">
+	import { chipLook } from '$lib/ui/kit/look';
 	import { onMount } from 'svelte';
 	import { api } from '$lib/api';
 	import { destinations, importPhoto, loadFolder, type Destination, type Folder, type FolderItem } from './intake';
@@ -139,7 +140,7 @@ Renders nothing where there is neither a library nor an editing folder. -->
 					<fieldset class="mt-3 flex gap-1 text-xs">
 						<legend class="sr-only">Where the photo goes</legend>
 						{#each [{ v: 'immich', label: 'Into my library' }, { v: 'folder', label: folder?.name ?? 'Editing folder' }] as o (o.v)}
-							<label class="cursor-pointer rounded-full px-2.5 py-1 {destination === o.v ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}">
+							<label class="inline-flex min-h-control cursor-pointer items-center rounded-control px-2.5 {chipLook(destination === o.v)}">
 								<input type="radio" class="sr-only" name="intake-to" value={o.v} checked={destination === o.v} onchange={() => (intakeTo = o.v as Destination)} />
 								{o.label}
 							</label>

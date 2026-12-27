@@ -30,12 +30,12 @@ The values live in one place, as tokens in `web/src/routes/layout.css`. Componen
 
 | Token | Value | For |
 |---|---|---|
-| `ground` | `#3a3a3a` | around the photo; pages |
+| `ground` | `#3a3a3a` | around the photo; pages; the main action's words |
 | `panel` | `#444444` | bars, sheets, cards |
 | `strip` | `#262626` | the tool strip (the scrolling menu of groups), darker than the rest, at the owner's request |
 | `raised` | `#333333` | a control's fill, a slider's track |
 | `line` | `#5a5a5a` | a control's border, separators |
-| `fg` | `#eeeeee` | text, icons |
+| `fg` | `#eeeeee` | text, icons; the main action's fill |
 | `fg-2` | `#c8c8c8` | secondary text, idle icons |
 | `muted` | `#b4b4b4` | hints, units (4.6 : 1 on `panel`) |
 | `pick` | `#8fb3e8` | the selected thing's border, text or indicator; focus ring |
@@ -80,8 +80,14 @@ Dots, slider thumbs and handles stay round: they are marks, not controls.
 ## States
 
 - **Idle:** a `raised` fill and a 1 px `line` border. Quiet controls, in a bar, have neither.
-- **Selected, or on:** a `pick-ground` fill and a `pick` border. In the tool strip, the icon sits on a `pick-ground`
-  squircle and the word is in `fg`.
+- **Selected, or on:** a `pick-ground` fill and a `pick` border, wherever something is chosen: a chip, a tab, a
+  choice of format or size, a card in Settings, a folder's tile, a version marked Current. In the tool strip, the icon
+  sits on a `pick-ground` squircle and the word is in `fg`. A control that draws itself takes the look from
+  `lib/ui/kit/look.ts` (`chipLook`, `CHOSEN`).
+- **The main action** (Button's `primary`, the one strong action on a screen: Export, Send, New timeline, the
+  timeline's +): an `fg` fill with `ground` words. White is for what is pressed to act, blue only for what is chosen,
+  so a chosen option never reads as a button to press (the owner, 2026-12-25: "Go with the suggestion", the phone's
+  "white for what you press, blue only for what is chosen").
 - **Pressed:** scaled to 0.97 for 100 ms.
 - **Disabled:** at 40 % opacity.
 - **Focus:** a 2 px `pick` ring.
@@ -89,7 +95,8 @@ Dots, slider thumbs and handles stay round: they are marks, not controls.
 ## Components
 
 - **Button, IconButton, Chip, Tabs** (`lib/ui/kit/`): the control height and `rounded-control`. An icon button shows
-  its word where the icon isn't obvious.
+  its word where the icon isn't obvious. Button's `primary` is white, its `secondary` and Chip's idle a `raised` fill
+  with a `line` border.
 - **Slider** (`lib/ui/Slider.svelte`): always the slider height. The label and ⓘ sit on the left and the value on the
   right, on one 20 px line, with the track under it. In a narrow column, the label's words are cut short, never the
   ⓘ or the value. Fine mode's range shows inside the track's area. The gestures are unchanged: no jump on touch, more
@@ -166,4 +173,5 @@ feature looks and behaves) are kept in one place, [UI.md](UI.md), with the place
 
 The owner decides changes to this guide. A new screen or control is built from the kit and the tokens; if it needs a
 size or a colour that isn't here, the guide changes first. `npm test` runs `style.test.mjs`, which rejects raw touch
-sizes (`min-h-11`, `pointer-fine:min-h-*`), pills on controls, and hex colours in components.
+sizes (`min-h-11`, `pointer-fine:min-h-*`), pills on controls, hex colours in components, and a chosen state drawn
+in the main action's white.

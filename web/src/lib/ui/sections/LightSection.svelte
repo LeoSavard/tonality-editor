@@ -24,11 +24,10 @@ own tool beside it (`PresenceSection.svelte`). -->
 <div class="grid gap-2">
 	{#if cameraToneMap !== null}
 		<!-- Apple's ProRAW carries the tone map the iPhone made for it: on for a new photo, saved with each one
-		     (the owner's choice, 2026-12-08). -->
-		<div class="flex flex-wrap items-center gap-2 pointer-fine:gap-1.5" role="radiogroup" aria-label="ProRAW tone map">
-			<span class="text-sm text-fg-2 pointer-fine:text-xs">ProRAW tone map</span>
-			<Chip checked={!cameraToneMap} disabled={readOnly} onclick={() => setToneMap(false)}>Off</Chip>
-			<Chip checked={cameraToneMap} disabled={readOnly} onclick={() => setToneMap(true)}>On</Chip>
+		     (the owner's choice, 2026-12-08). A switch, one chip lit while it is on, as the phone's (the owner,
+		     2026-12-25: a second tap turns off a switch; docs/UI.md, "Interaction rules"). -->
+		<div class="flex flex-wrap items-center gap-2 pointer-fine:gap-1.5">
+			<Chip pressed={cameraToneMap} disabled={readOnly} onclick={() => setToneMap(!cameraToneMap)}>ProRAW tone map</Chip>
 			<Info term="camera-tone-map" label="ProRAW tone map" />
 		</div>
 	{/if}

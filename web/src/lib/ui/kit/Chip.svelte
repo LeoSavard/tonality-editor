@@ -5,6 +5,7 @@ a squircle (docs/STYLE.md); 14 px text. -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import type { HTMLButtonAttributes } from 'svelte/elements';
+	import { CHOSEN, IDLE } from './look';
 
 	type Props = HTMLButtonAttributes & { pressed?: boolean; checked?: boolean; tone?: 'over-photo' | 'panel'; children: Snippet };
 	let { pressed, checked, tone = 'panel', children, class: extra = '', type = 'button', ...rest }: Props = $props();
@@ -16,7 +17,7 @@ a squircle (docs/STYLE.md); 14 px text. -->
 	role={checked === undefined ? undefined : 'radio'}
 	aria-checked={checked}
 	aria-pressed={checked === undefined ? pressed : undefined}
-	class="inline-flex min-h-control items-center rounded-control border px-3 text-sm whitespace-nowrap active:scale-[0.97] disabled:opacity-40 pointer-fine:px-2.5 {on ? 'border-pick bg-pick-ground text-fg' : tone === 'over-photo' ? 'border-transparent bg-ground/55 text-fg backdrop-blur-sm' : 'border-line bg-raised text-fg'} {extra}"
+	class="inline-flex min-h-control items-center rounded-control border px-3 text-sm whitespace-nowrap active:scale-[0.97] disabled:opacity-40 pointer-fine:px-2.5 {on ? CHOSEN : tone === 'over-photo' ? 'border-transparent bg-ground/55 text-fg backdrop-blur-sm' : IDLE} {extra}"
 	{...rest}
 >
 	{@render children()}

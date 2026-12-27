@@ -3,6 +3,7 @@ Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality
 The pick page (module `immich`): a share that several photos match, or none does. Choose one, search by name, or
 import the shared file, which the share target kept on this device. -->
 <script lang="ts">
+	import { chipLook } from '$lib/ui/kit/look';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import { api } from '$lib/api';
@@ -102,7 +103,7 @@ import the shared file, which the share target kept on this device. -->
 			<fieldset class="mt-2 flex gap-1 text-xs">
 				<legend class="sr-only">Where the photo goes</legend>
 				{#each [{ v: 'immich', label: 'Into my library' }, { v: 'folder', label: folder?.name ?? 'Editing folder' }] as o (o.v)}
-					<label class="cursor-pointer rounded-full px-2.5 py-1 {into === o.v ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}">
+					<label class="inline-flex min-h-control cursor-pointer items-center rounded-control px-2.5 {chipLook(into === o.v)}">
 						<input type="radio" class="sr-only" name="import-to" value={o.v} checked={into === o.v} onchange={() => ((to = o.v as Destination), (consented = false))} />
 						{o.label}
 					</label>

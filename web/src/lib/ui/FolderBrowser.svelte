@@ -6,6 +6,7 @@ Names only: nothing is decoded or written by looking. A lone root opens itself, 
 folder last looked in is opened again on coming back (remembered per device); the editor's way back returns to it
 (`#folders`), and the folder's photos are its previous and next (`$lib/editor/photo-list`). -->
 <script lang="ts">
+	import { chipLook } from '$lib/ui/kit/look';
 	import { tick } from 'svelte';
 	import { api } from '$lib/api';
 	import { sentence } from '$lib/errors';
@@ -107,7 +108,7 @@ folder last looked in is opened again on coming back (remembered per device); th
 					type="button"
 					aria-pressed={root === r.index}
 					aria-label={r.name}
-					class="flex min-h-14 items-center gap-3 rounded-lg px-4 text-left text-base {root === r.index ? 'bg-fg text-ground' : 'bg-panel text-fg hover:bg-raised'}"
+					class="flex min-h-14 items-center gap-3 rounded-lg px-4 text-left text-base {chipLook(root === r.index, 'border border-transparent bg-panel text-fg hover:bg-raised')}"
 					onclick={() => show(r.index)}
 				>
 					<span aria-hidden="true" class="text-xl">📁</span>

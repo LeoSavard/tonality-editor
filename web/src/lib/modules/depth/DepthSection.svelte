@@ -3,6 +3,7 @@ Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality
 Lens blur and haze by distance (module `depth`; DESIGN.md §15, "Depth effects"), from the depth mask the models
 make (module `masks`). -->
 <script lang="ts">
+	import { chipLook } from '$lib/ui/kit/look';
 	import Help from '$lib/ui/kit/Help.svelte';
 	import Info from '$lib/ui/kit/Info.svelte';
 	import Slider from '$lib/ui/Slider.svelte';
@@ -55,7 +56,7 @@ make (module `masks`). -->
 				<span class="text-fg-2">Focus</span>
 				<span class="flex-1"></span>
 				{#if picking !== undefined}
-					<button type="button" class="inline-flex min-h-control min-w-control items-center justify-center rounded-control px-2 py-1 {picking ? 'bg-fg text-ground' : 'text-fg-2 hover:bg-raised'}" aria-pressed={picking} onclick={() => onpick?.(!picking)}>Tap to focus</button>
+					<button type="button" class="inline-flex min-h-control min-w-control items-center justify-center rounded-control px-2 py-1 {chipLook(picking, 'border border-transparent text-fg-2 hover:bg-raised')}" aria-pressed={picking} onclick={() => onpick?.(!picking)}>Tap to focus</button>
 				{/if}
 			</div>
 			{#if picking}<p class="text-xs text-fg-2">Tap what should be sharp. Esc cancels.</p>{/if}

@@ -4,6 +4,8 @@ A scanned film negative's own controls (module `film`; DESIGN.md §7, "Negatives
 when Film negative is chosen there: inverted by its density, its base picked from the rebate, its contrast γ. A RAW
 only; the menu doesn't offer a negative for a developed file. -->
 <script lang="ts">
+	import { chipLook } from '$lib/ui/kit/look';
+	import Help from '$lib/ui/kit/Help.svelte';
 	import Slider from '$lib/ui/Slider.svelte';
 	import { decimals } from '$lib/ui/format';
 	import type { SectionProps } from '$lib/ui/sections/section';
@@ -25,10 +27,18 @@ only; the menu doesn't offer a negative for a developed file. -->
 	<div class="grid gap-2">
 		{#if pickingBase !== undefined}
 			<div class="flex flex-wrap items-center gap-1.5 text-xs">
-				<button type="button" aria-pressed={pickingBase} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control px-2.5 py-1 {pickingBase ? 'bg-fg text-ground' : 'bg-raised text-fg'}" onclick={() => onpickbase?.(!pickingBase)}>Pick the film base</button>
+				<button type="button" aria-pressed={pickingBase} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control px-2.5 py-1 {chipLook(pickingBase)}" onclick={() => onpickbase?.(!pickingBase)}>Pick the film base</button>
 			</div>
 		{/if}
 		<Slider id="negative-gamma" term="negative" label="Film contrast (γ)" value={edit.negative.gamma} min={0.3} max={1.5} step={0.01} defaultValue={0.6} format={(v) => decimals(v, 2)} onchange={(v) => onchange((e) => { if (e.negative) e.negative.gamma = v; })} {oncommit} />
-		<p class="text-xs text-muted">{pickingBase ? 'Tap the film between frames, or its unexposed edge.' : "Inverted by density: the base (the clear film, orange mask and all) is divided out and γ, the film's contrast, undone. Colour negative is about 0.6. Set the white balance on something grey afterwards."}</p>
+		{#if pickingBase}
+			<p class="text-xs text-muted">Tap the film between frames, or its unexposed edge.</p>
+		{:else}
+			<!-- 15 words or fewer (the owner, 2026-12-17), the whole of it a tap away. -->
+			<Help>
+				Colour negative is about γ 0.6. Then set the white balance on something grey.
+				{#snippet more()}<p>Inverted by density: the base (the clear film, orange mask and all) is divided out and γ, the film's contrast, undone. Colour negative is about 0.6. Set the white balance on something grey afterwards.</p>{/snippet}
+			</Help>
+		{/if}
 	</div>
 {/if}

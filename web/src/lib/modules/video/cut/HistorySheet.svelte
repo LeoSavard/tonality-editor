@@ -110,7 +110,7 @@ exports are in the page's ⋯, Exports. -->
 				{#snippet row(n: tl.Version)}
 					<span class="flex min-w-0 items-center gap-1.5 overflow-hidden text-sm">
 						<span class="truncate {n.id === versions.head ? 'font-medium text-fg' : 'text-fg'}">{title(n)}</span>
-						{#if n.id === versions.head}<span class="shrink-0 rounded bg-fg px-1 text-xs text-ground">Current</span>{/if}
+						{#if n.id === versions.head}<span class="shrink-0 rounded border border-pick bg-pick-ground px-1 text-xs text-fg">Current</span>{/if}
 					</span>
 					<span class="truncate text-xs text-muted">{detail(n)}</span>
 				{/snippet}

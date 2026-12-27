@@ -4,6 +4,7 @@ Black and white's stock and development (module `film`; DESIGN.md §7, "Stocks" 
 install has imported from its maker's datasheet (docs/STOCKS.md), in place of the film type's class; the
 developer; and N+/N− development. Importing, exporting and removing stock files are here too. -->
 <script lang="ts">
+	import { chipLook, QUIET } from '$lib/ui/kit/look';
 	import Help from '$lib/ui/kit/Help.svelte';
 	import Info from '$lib/ui/kit/Info.svelte';
 	import Slider from '$lib/ui/Slider.svelte';
@@ -88,7 +89,7 @@ developer; and N+/N− development. Importing, exporting and removing stock file
 		{ id: 'cyanotype', label: 'Cyanotype', note: 'Prussian blue on cotton paper.' },
 		{ id: 'tintype', label: 'Tintype', note: 'Warm grey on black. Pair with Blue-sensitive film.' }
 	];
-	const choice = (on: boolean) => `inline-flex min-h-control min-w-control items-center justify-center rounded-control px-2.5 py-1 ${on ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}`;
+	const choice = (on: boolean) => `inline-flex min-h-control min-w-control items-center justify-center rounded-control px-2.5 py-1 ${chipLook(on)}`;
 </script>
 
 {#if mono}
@@ -119,7 +120,7 @@ developer; and N+/N− development. Importing, exporting and removing stock file
 	<div class="grid gap-1 text-xs" role="radiogroup" aria-label="Developer">
 		{#each DEVELOPERS as d (d.id)}
 			{@const on = (mono.developer ?? 'standard') === d.id}
-			<button type="button" role="radio" aria-checked={on} class="flex min-h-control flex-col items-start justify-center rounded-control px-2 py-1.5 text-left {on ? 'bg-raised text-fg' : 'text-fg-2 hover:bg-raised/60'}" onclick={() => setDeveloper(d.id)}>
+			<button type="button" role="radio" aria-checked={on} class="flex min-h-control flex-col items-start justify-center rounded-control px-2 py-1.5 text-left {chipLook(on, QUIET)}" onclick={() => setDeveloper(d.id)}>
 				<span class="font-medium">{d.label}</span>
 				{#if on}<span class="mt-1.5 block w-full border-t border-line pt-1.5 leading-snug text-muted-raised">{d.note}</span>{/if}
 			</button>

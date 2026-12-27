@@ -71,7 +71,11 @@ await page.locator('#mask-exposure').focus();
 for (let i = 0; i < 10; i++) await page.keyboard.press('Shift+ArrowRight');
 await page.waitForTimeout(600);
 await shot('brushed');
-await page.getByRole('radio', { name: 'Off' }).click();
+// Paint is a switch, lit by the new brush layer: tapped again, the brush is put down (no Off; docs/UI.md).
+const paint = page.getByRole('group', { name: 'Brush' }).getByRole('button', { name: 'Paint', exact: true });
+check((await paint.getAttribute('aria-pressed')) === 'true', 'a new brush layer has Paint lit');
+await paint.click();
+check((await paint.getAttribute('aria-pressed')) === 'false', 'and Paint tapped again puts the brush down');
 await page.getByRole('button', { name: 'Show', exact: true }).click();
 await page.waitForTimeout(400);
 await shot('brushed-plain');

@@ -5,6 +5,7 @@ through its own curve, as a colour film's layers each have theirs, with interlay
 colour stock this install has imported (docs/STOCKS.md), rendered from its datasheet end to end. The controls of
 the Colour film look (`MonoSection`), for a RAW; `startColourFilm` turns it on. -->
 <script lang="ts">
+	import { chipLook } from '$lib/ui/kit/look';
 	import More from '$lib/ui/kit/More.svelte';
 	import Help from '$lib/ui/kit/Help.svelte';
 	import Slider from '$lib/ui/Slider.svelte';
@@ -48,7 +49,7 @@ the Colour film look (`MonoSection`), for a RAW; `startColourFilm` turns it on. 
 		return isUnmeasured(named);
 	});
 
-	/** The stock the rendering names, or none for the per-channel curves (the chosen stock tapped again). */
+	/** The stock the rendering names, or none (None, first in the row) for the per-channel curves. */
 	function choose(id: string | null) {
 		onchange((e) => {
 			if (!e.film) return;
@@ -92,7 +93,7 @@ the Colour film look (`MonoSection`), for a RAW; `startColourFilm` turns it on. 
 		busy = false;
 	}
 
-	const choice = (on: boolean) => `inline-flex min-h-control min-w-control items-center justify-center rounded-control px-2.5 py-1 ${on ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}`;
+	const choice = (on: boolean) => `inline-flex min-h-control min-w-control items-center justify-center rounded-control px-2.5 py-1 ${chipLook(on)}`;
 </script>
 
 {#if developed}
@@ -101,9 +102,11 @@ the Colour film look (`MonoSection`), for a RAW; `startColourFilm` turns it on. 
 	{#if film}
 		<p class="pt-1 text-xs font-medium tracking-wide text-muted uppercase">Colour stock</p>
 		<div class="flex flex-wrap gap-1.5 text-xs" role="radiogroup" aria-label="Colour stock">
-			<!-- No None (the owner, 2026-12-21, P-32): the chosen stock tapped again is none, the curves' own response. -->
+			<!-- None first, the curves' own response, as black and white's stocks have it; the lit stock tapped again stays (the
+			     owner, 2026-12-25: one of several lists its resting option by name; without it from 2026-12-21, P-32). -->
+			<button type="button" role="radio" aria-checked={!named} class={choice(!named)} onclick={() => choose(null)}>None</button>
 			{#each stocks as s (s.id)}
-				<button type="button" role="radio" aria-checked={named === s.id} class={choice(named === s.id)} onclick={() => choose(named === s.id ? null : s.id)}>{s.name}</button>
+				<button type="button" role="radio" aria-checked={named === s.id} class={choice(named === s.id)} onclick={() => choose(s.id)}>{s.name}</button>
 			{/each}
 		</div>
 		{#if unmeasured}

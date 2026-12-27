@@ -2,6 +2,7 @@
 Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 White balance (DESIGN.md §7, module 1). The sliders read as-shot until moved; moving one makes it custom. -->
 <script lang="ts">
+	import { chipLook } from '$lib/ui/kit/look';
 	import Slider from '$lib/ui/Slider.svelte';
 	import { decimals, signed } from '$lib/ui/format';
 	import type { SectionProps } from './section';
@@ -50,7 +51,7 @@ White balance (DESIGN.md §7, module 1). The sliders read as-shot until moved; m
 		<span class="text-fg-2">{edit.whiteBalance.mode === 'asShot' ? (developed ? 'As saved' : 'As shot') : 'Custom'}</span>
 		<span class="flex-1"></span>
 		{#if picking !== undefined}
-			<button type="button" class="rounded p-1 {picking ? 'bg-fg text-ground' : 'text-fg-2 hover:bg-raised'}" aria-pressed={picking} aria-label="Pick a neutral" title="Pick something grey or white in the photo" onclick={() => onpick?.(!picking)}>
+			<button type="button" class="rounded-control p-1 {chipLook(picking, 'border border-transparent text-fg-2 hover:bg-raised')}" aria-pressed={picking} aria-label="Pick a neutral" title="Pick something grey or white in the photo" onclick={() => onpick?.(!picking)}>
 				<svg viewBox="0 0 24 24" class="h-4 w-4" fill="currentColor" aria-hidden="true"><rect x="8" y="2.4" width="8" height="5.2" rx="1.6" /><path d="M10.2 8.8h3.6l-.9 7.5L12 21.6l-.9-5.3z" /></svg>
 			</button>
 		{/if}
@@ -64,8 +65,8 @@ White balance (DESIGN.md §7, module 1). The sliders read as-shot until moved; m
 	{#if fileProfile && !developed}
 		<div class="flex flex-wrap items-center gap-1.5 text-xs" role="radiogroup" aria-label="Camera profile">
 			<span class="text-fg-2">Profile</span>
-			<button type="button" role="radio" aria-checked={!edit.cameraProfile} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control px-2.5 py-1 {!edit.cameraProfile ? 'bg-fg text-ground' : 'bg-raised text-fg'}" onclick={() => setProfile(false)}>Camera matrix</button>
-			<button type="button" role="radio" aria-checked={edit.cameraProfile === 'file'} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control px-2.5 py-1 {edit.cameraProfile === 'file' ? 'bg-fg text-ground' : 'bg-raised text-fg'}" onclick={() => setProfile(true)}>{fileProfile} (from the file)</button>
+			<button type="button" role="radio" aria-checked={!edit.cameraProfile} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control px-2.5 py-1 {chipLook(!edit.cameraProfile)}" onclick={() => setProfile(false)}>Camera matrix</button>
+			<button type="button" role="radio" aria-checked={edit.cameraProfile === 'file'} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control px-2.5 py-1 {chipLook(edit.cameraProfile === 'file')}" onclick={() => setProfile(true)}>{fileProfile} (from the file)</button>
 		</div>
 	{/if}
 </div>

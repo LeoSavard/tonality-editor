@@ -3,6 +3,7 @@ Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality
 Settings: one choice of output space drives the viewport, the loupe and the export default, so what you
 judge on screen is what the exported file holds. -->
 <script lang="ts">
+	import { chipLook } from '$lib/ui/kit/look';
 	import { logging, session, setLogging } from '$lib/debuglog';
 	import Info from '$lib/ui/kit/Info.svelte';
 	import { onMount } from 'svelte';
@@ -72,11 +73,11 @@ judge on screen is what the exported file holds. -->
 				<button
 					type="button"
 					aria-pressed={current.outputSpace === space.value}
-					class="rounded p-3 text-left {current.outputSpace === space.value ? 'bg-fg text-ground' : 'bg-raised text-fg'}"
+					class="rounded-control p-3 text-left {chipLook(current.outputSpace === space.value)}"
 					onclick={() => update({ outputSpace: space.value })}
 				>
 					<span class="block text-sm font-medium">{SPACE_LABELS[space.value]}</span>
-					<span class="mt-0.5 block text-xs {current.outputSpace === space.value ? 'text-ground/70' : 'text-fg-2'}">{space.blurb}</span>
+					<span class="mt-0.5 block text-xs text-fg-2">{space.blurb}</span>
 				</button>
 			{/each}
 		</div>
@@ -96,7 +97,7 @@ judge on screen is what the exported file holds. -->
 					<span>{label}</span>
 					<input
 						type="checkbox"
-						class="size-6 shrink-0 accent-fg"
+						class="size-6 shrink-0 accent-pick"
 						checked={current[key as 'clipHighlights' | 'clipShadows']}
 						onchange={(e) => update({ [key]: e.currentTarget.checked } as Partial<Settings>)}
 					/>
@@ -113,9 +114,9 @@ judge on screen is what the exported file holds. -->
 		<div class="mt-3 grid grid-cols-2 gap-2" role="radiogroup" aria-label="Hand">
 			{#each [['left', 'Left-handed', 'Tools on the left'], ['right', 'Right-handed', 'Tools on the right']] as [value, label, blurb] (value)}
 				{@const on = current.handedness === value}
-				<button type="button" role="radio" aria-checked={on} class="rounded p-3 text-left {on ? 'bg-fg text-ground' : 'bg-raised text-fg'}" onclick={() => update({ handedness: value as Settings['handedness'] })}>
+				<button type="button" role="radio" aria-checked={on} class="rounded-control p-3 text-left {chipLook(on)}" onclick={() => update({ handedness: value as Settings['handedness'] })}>
 					<span class="block text-sm font-medium">{label}</span>
-					<span class="mt-0.5 block text-xs {on ? 'text-ground/70' : 'text-fg-2'}">{blurb}</span>
+					<span class="mt-0.5 block text-xs text-fg-2">{blurb}</span>
 				</button>
 			{/each}
 		</div>
@@ -140,7 +141,7 @@ judge on screen is what the exported file holds. -->
 			</span>
 			<input
 				type="checkbox"
-				class="size-6 shrink-0 accent-fg"
+				class="size-6 shrink-0 accent-pick"
 				checked={recording}
 				data-testid="settings.log"
 				onchange={(e) => {

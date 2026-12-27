@@ -3,6 +3,7 @@ Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality
 A 3D LUT as a look (DESIGN.md §15, "3D LUTs"): one of the server's, or a .cube file uploaded now; how much of it;
 and the space it was built in, which the file itself doesn't say. -->
 <script lang="ts">
+	import { chipLook } from '$lib/ui/kit/look';
 	import Help from '$lib/ui/kit/Help.svelte';
 	import Slider from '$lib/ui/Slider.svelte';
 	import { decimals } from '$lib/ui/format';
@@ -51,7 +52,7 @@ and the space it was built in, which the file itself doesn't say. -->
 		}
 	}
 
-	const choice = (on: boolean) => `inline-flex min-h-control min-w-control items-center justify-center rounded-control px-3 py-1 ${on ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}`;
+	const choice = (on: boolean) => `inline-flex min-h-control min-w-control items-center justify-center rounded-control px-3 py-1 ${chipLook(on)}`;
 	const space = $derived(SPACES.find((s) => s.id === (edit.lut?.space ?? 'srgb'))!);
 </script>
 

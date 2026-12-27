@@ -236,7 +236,9 @@ try {
 	const edit = async () => (await (await page.request.get(`${base}/api/assets/${key}/edit`)).json()).edit;
 	await page.getByTestId('mask.group.tools').click();
 	await page.getByTestId('mask.add.brush').click();
-	await page.getByRole('radio', { name: 'Paint', exact: true }).first().click();
+	// Paint and Erase are switches (docs/UI.md, "Interaction rules"): a new brush layer has Paint lit already.
+	const brushTool = (name) => page.getByRole('group', { name: 'Brush' }).first().getByRole('button', { name, exact: true });
+	if ((await brushTool('Paint').getAttribute('aria-pressed')) !== 'true') await brushTool('Paint').click();
 	await settle();
 	const p0 = await place();
 	const [y, x0, x1] = [p0.y + p0.h * 0.5, p0.x + p0.w * 0.3, p0.x + p0.w * 0.7];
@@ -275,7 +277,8 @@ try {
 	const away = await band(0.15, 0.25);
 	check(along > 0.02 && away < along * 0.2, `the mask shown has the stroke and nothing else (saturation ${along.toFixed(3)} along it, ${away.toFixed(3)} away)`);
 	// Erasing the right part of it.
-	await page.getByRole('radio', { name: 'Erase', exact: true }).first().click();
+	await brushTool('Erase').click();
+	check((await brushTool('Paint').getAttribute('aria-pressed')) === 'false', 'Erase lit puts Paint out');
 	await page.mouse.move(p0.x + p0.w * 0.55, y);
 	await page.mouse.down();
 	await page.mouse.move(p0.x + p0.w * 0.75, y, { steps: 10 });
@@ -285,7 +288,8 @@ try {
 	const kept = await band(0.49, 0.51, 0.35, 0.45);
 	const erased = await band(0.49, 0.51, 0.62, 0.68);
 	check(kept > 0.02 && erased < kept * 0.2, `and takes the stroke away where it went (${kept.toFixed(3)} kept, ${erased.toFixed(3)} erased)`);
-	await page.getByRole('radio', { name: 'Off', exact: true }).first().click();
+	await brushTool('Erase').click();
+	check((await brushTool('Erase').getAttribute('aria-pressed')) === 'false', 'Erase tapped again puts the brush down');
 	await page.getByRole('button', { name: /^Remove Brush/ }).first().click();
 	await settle();
 

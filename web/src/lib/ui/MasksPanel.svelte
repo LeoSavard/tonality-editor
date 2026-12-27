@@ -4,6 +4,7 @@ Mask layers (DESIGN.md §15). A layer is a mask — painted, a gradient, or a ra
 with the brush or not — and its own light and colour: everything the global edit has,
 added on top of it where the mask is. "Show" greys out what the selected mask leaves out. -->
 <script lang="ts">
+	import { chipLook } from '$lib/ui/kit/look';
 	import Help from '$lib/ui/kit/Help.svelte';
 	import Info from '$lib/ui/kit/Info.svelte';
 	import type { Band, MaskAdjustment, MaskEdge, MixerBand } from '$lib/types';
@@ -124,7 +125,7 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 		onchange(selected, { mixer: unused ? undefined : mixer });
 	}
 
-	const chip = (on: boolean) => `inline-flex min-h-control min-w-control items-center justify-center rounded-control px-2.5 py-1 ${on ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}`;
+	const chip = (on: boolean) => `inline-flex min-h-control min-w-control items-center justify-center rounded-control px-2.5 py-1 ${chipLook(on)}`;
 </script>
 
 {#snippet group(title: string)}
@@ -153,7 +154,7 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 			<div id="mask-add-{g.id}" class="flex flex-wrap items-center gap-1.5 text-xs" role="group" aria-label="Add from {g.label}">
 				{#each g.items as it (it.name)}
 					{@const wait = waiting.includes(it.name)}
-					<button type="button" {disabled} aria-busy={it.model ? wait : undefined} class="inline-flex min-h-control min-w-control items-center justify-center gap-1 rounded-control px-2.5 py-1 text-fg disabled:opacity-40 {wait ? 'border border-pick bg-pick-ground' : 'bg-raised'}" data-testid="mask.add.{it.name}" onclick={() => (it.model ? (onmodel ?? onadd)(it.name) : onadd(it.name))}>
+					<button type="button" {disabled} aria-busy={it.model ? wait : undefined} class="inline-flex min-h-control min-w-control items-center justify-center gap-1 rounded-control px-2.5 py-1 disabled:opacity-40 {chipLook(wait)}" data-testid="mask.add.{it.name}" onclick={() => (it.model ? (onmodel ?? onadd)(it.name) : onadd(it.name))}>
 						{it.label}{#if wait}<span class="text-fg-2 tabular-nums motion-safe:animate-pulse">· {waited} s</span>{/if}
 					</button>
 				{/each}
@@ -215,9 +216,11 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 			{@render layerExtra?.(layer, i)}
 
 			{@render group('Brush')}
-			<div class="flex gap-1 text-xs" role="radiogroup" aria-label="Brush">
-				{#each [['off', 'Off'], ['paint', 'Paint'], ['erase', 'Erase']] as [mode, text] (mode)}
-					<button type="button" role="radio" aria-checked={brush.mode === mode} {disabled} class="{chip(brush.mode === mode)} disabled:opacity-40" onclick={() => onbrush({ mode: mode as BrushMode })}>{text}</button>
+			<!-- Paint and Erase are tools in the hand, switches: the lit one tapped again puts the brush down, so there is no
+			     Off (the owner, 2026-12-25: "A second tap turns it off" is for switches; docs/UI.md, "Interaction rules"). -->
+			<div class="flex gap-1 text-xs" role="group" aria-label="Brush">
+				{#each [['paint', 'Paint'], ['erase', 'Erase']] as [mode, text] (mode)}
+					<button type="button" aria-pressed={brush.mode === mode} {disabled} class="{chip(brush.mode === mode)} disabled:opacity-40" onclick={() => onbrush({ mode: brush.mode === mode ? 'off' : (mode as BrushMode) })}>{text}</button>
 				{/each}
 				{#if layer.strokes?.length}
 					<button type="button" {disabled} class="inline-flex min-h-control min-w-control items-center justify-center ml-auto rounded-control bg-raised px-2.5 py-1 text-fg-2" onclick={() => { onchange(i, { strokes: undefined }); oncommit(); }}>Clear strokes</button>

@@ -3,6 +3,7 @@ Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality
 Soft proofing (DESIGN.md §15, "Soft proofing"): the output profile to proof through — one of the server's, or an .icc
 uploaded now — the intent into it, black point compensation, the paper and ink simulated, and the gamut warning. -->
 <script lang="ts">
+	import { chipLook } from '$lib/ui/kit/look';
 	import { list, upload, type ProofInfo, type ProofIntent, type ProofOptions } from './proofs';
 
 	let { value, onchange }: { value: ProofOptions | null; onchange: (next: ProofOptions | null) => void } = $props();
@@ -41,7 +42,7 @@ uploaded now — the intent into it, black point compensation, the paper and ink
 		}
 	}
 
-	const choice = (on: boolean) => `inline-flex min-h-control min-w-control items-center justify-center rounded-control px-2 py-0.5 ${on ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}`;
+	const choice = (on: boolean) => `inline-flex min-h-control min-w-control items-center justify-center rounded-control px-2 py-0.5 ${chipLook(on)}`;
 	const intent = $derived(INTENTS.find((i) => i.id === current.intent)!);
 </script>
 
