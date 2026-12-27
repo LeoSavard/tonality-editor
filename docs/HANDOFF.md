@@ -46,7 +46,12 @@ machine without a GPU encoder catches the contract's machine-dependent values (b
   (`steadyBudget`) whether or not it is steadied: it went back to 10 % on reload. (5) A folded help's links and ⓘ past
   its line are `inert` until it is opened (`kit/Help.svelte`): Tab reached links no one could see. Smokes:
   `editor-wide`/`-narrow` (the folded help), `video-steady` (Most enlargement after a reload), `video-grades` (a grade
-  kept to its ranges).
+  kept to its ranges). **Waiting on the owner:** three golden cases moved, `IMG_3129-exposure-curve`,
+  `IMG_3058-exposure-curve` and `clip-sdr-graded` (gpu; the software baselines will too): their edits in
+  `web/scripts/golden.mjs` hold Contrast as the field at 35 and 25 (×35 and ×25, which no slider makes; the slider's
+  35 is the field 1.35), so the save now keeps it to 2 and the render is of that. The other twelve are bit-identical,
+  and the golden report now says which fields a case's save kept. Fix the cases to what they meant and bless the three
+  again (`golden.mjs --bless`), or bless them as kept.
 - **A clip's grade is its settings, not a frame** (branch `clip-grades`, from main, not merged; PEER S-73, answering
   P-85; the owner, 2026-12-26: "just save the settings that made the grade and apply them to the clip and any later
   frame that's used for grading"; VIDEO.md, "A clip's grade"). Grade this frame opens the frame at the clip's grade

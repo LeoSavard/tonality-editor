@@ -293,13 +293,16 @@ async function renderPhoto(c, dir) {
 	const edit = merged(ctx.opened[c.photo], c.change(ctx));
 	const put = await fetch(`${base}/api/assets/${key}/edit`, { method: 'PUT', headers: { ...json, 'if-match': `"${now.etag}"` }, body: JSON.stringify(edit) });
 	if (!put.ok) throw new Error(`the edit was refused: ${put.status} ${await put.text()}`);
+	// The fields the save kept to their sliders' ranges (DESIGN.md §4, "Values kept to their range"): the render is of
+	// what was kept, not of what the case sent.
+	const { clamped } = await put.json();
 	const { etag } = await (await fetch(`${base}/api/assets/${key}/edit`)).json();
 	const r = await fetch(`${base}/api/exports`, { method: 'POST', headers: json, body: JSON.stringify({ assetKey: key, editEtag: etag, format: 'tiff', colorSpace: 'srgb', longEdge: 1024 }) });
 	if (r.status !== 202 && r.status !== 200) throw new Error(`the export was refused: ${r.status} ${await r.text()}`);
 	const { jobId } = await r.json();
 	const done = await finished(jobId);
 	const file = await download(`/api/exports/${jobId}/file`, join(dir, `${c.name}.tif`));
-	return { frames: [frame(file, 768)], size: [done.width, done.height] };
+	return { frames: [frame(file, 768)], size: [done.width, done.height], clamped };
 }
 
 /** A film's frames at fixed times (seconds), the length it says, its size. */
@@ -313,13 +316,14 @@ async function renderClip(c, dir) {
 	if (!clip) throw new Error(`no clip ${c.clip}`);
 	const put = await fetch(`${base}/api/video/clips/${clip.key}/edit`, { method: 'PUT', headers: json, body: JSON.stringify(c.edit(ctx)) });
 	if (!put.ok) throw new Error(`the clip's edit was refused: ${put.status} ${await put.text()}`);
+	const { clamped } = await put.json();
 	const r = await fetch(`${base}/api/video/clips/${clip.key}/render`, { method: 'POST' });
 	if (r.status !== 202) throw new Error(`the render was refused: ${r.status} ${await r.text()}`);
 	const { jobId, download: at } = await r.json();
 	const done = await finished(jobId);
 	const file = await download(at ?? done.download ?? `/api/video/renders/${jobId}/file`, join(dir, `${c.name}.mp4`));
 	const f = filmFrames(file, [0.1, 0.9, 1.7, 2.5, 3.3]);
-	return { ...f, size: [done.width, done.height] };
+	return { ...f, size: [done.width, done.height], clamped };
 }
 
 async function renderTimeline(c, dir) {
@@ -422,6 +426,7 @@ for (const c of cases) {
 		} else {
 			const b = fromIndex[c.name];
 			const whys = [];
+			if (first.clamped?.length) whys.push(`the case's edit holds values past their sliders' ranges, kept to them when saved (${first.clamped.join(', ')}): the render is of what was kept`);
 			if (JSON.stringify(b.size) !== JSON.stringify(first.size)) whys.push(`its size was ${b.size?.join(' × ')}, now ${first.size?.join(' × ')}`);
 			if (b.duration !== undefined && Math.abs(b.duration - first.duration) > 0.05) whys.push(`its length was ${b.duration.toFixed(2)} s, now ${first.duration.toFixed(2)} s`);
 			if (b.frames !== first.frames.length) whys.push(`it had ${b.frames} frames to compare, now ${first.frames.length}`);
