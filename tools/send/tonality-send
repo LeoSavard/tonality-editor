@@ -1,0 +1,970 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
+#
+# tonality-send: Send footage from a computer's Terminal (docs/SEND.md). A camera's card, the phone's library drive
+# or any folder, sent to a Tonalité server through the routes its Send footage page uses, as a paired device
+# (`/api/device/push`, docs/DEVICES.md): the server plans the folder (what each file is, where it goes, what is
+# already there), then each file is sent in pieces, which resume where they stopped. A POSIX shell script that needs
+# only what every Mac and Linux computer has (sh, curl, awk, find), served by the server with its address in it
+# (`crates/api/src/send_tool.rs`).
+#
+#   tonality-send pair CODE          pair this computer with the server (a code from the Send footage page)
+#   tonality-send list               the volumes and cards mounted here, by number
+#   tonality-send [options] WHAT…    send each WHAT: a volume's number, or a folder
+#   tonality-send status | unpair | help
+
+set -u
+umask 077
+
+# The server this copy was handed out by: written in as it is served.
+baked_server=''
+version=1
+
+nl='
+'
+us=$(printf '\037')
+tab=$(printf '\t')
+
+say() { end_line; printf '%s\n' "$*"; }
+err() { end_line; printf '%s\n' "$*" >&2; }
+die() { err "$*"; exit 1; }
+usage_error() { err "$*"; err "See: tonality-send help"; exit 2; }
+
+# A progress line is open on the terminal (written with \r): it is closed before anything else is written.
+line_open=''
+end_line() { [ -n "$line_open" ] && printf '\n'; line_open=''; }
+progress() {
+	if [ -t 1 ]; then
+		printf '\r\033[K%s' "$1"
+		line_open=1
+	fi
+}
+
+usage() {
+	cat <<'EOF'
+tonality-send: send footage from this computer to a Tonalité server.
+
+  tonality-send pair CODE        Pair this computer with the server. Make the code on the server's
+                                 Send footage page (From a computer's Terminal), or in Settings → Devices.
+  tonality-send list             The volumes and cards mounted here, by number.
+  tonality-send [options] WHAT…  Send each WHAT: a volume's number from the list, or a folder.
+                                 With no WHAT, the list, then which to send.
+  tonality-send status           The server, this computer as it knows it, and where each kind goes.
+  tonality-send unpair           Forget this computer, here and on the server.
+
+Options for sending:
+  -n, --dry-run    Show the plan (what each file is, where it goes, what is already there); send nothing.
+  -y, --yes        Send without asking first.
+  -v, --verbose    List every file and where it goes, and each one as it arrives.
+      --exports    Send the phone's exports too (films it rendered; left out unless asked, as on the page).
+      --verify     Check every file's SHA-256 on the server (by default, files up to 1 GB are checked:
+                   a larger one would be read twice from the card).
+      --no-verify  Check none.
+      --json       With --dry-run: the server's plan as it answered it, in JSON.
+
+The server keeps what arrived of a file stopped part way: run the same command again and it goes on where it
+stopped. Files already on the server are skipped. Nothing on the server is ever replaced.
+
+Exit status: 0 when everything to send is on the server; 1 when something couldn't be sent (each said with its
+reason); 2 for a command line it doesn't understand; 130 when stopped.
+
+Environment: TONALITY_SEND_SERVER (another server than the one this was installed from),
+TONALITY_SEND_CURL_OPTS (more options for curl: --cacert, a proxy), TONALITY_SEND_PIECE (a smaller piece, in
+bytes, for a proxy that limits a request's size), TONALITY_SEND_VOLUMES (folders holding the volumes, separated
+by ':', in place of /Volumes or /media/$USER and /run/media/$USER), XDG_CONFIG_HOME.
+EOF
+}
+
+# ---------- where things are kept
+
+config_dir=${XDG_CONFIG_HOME:-$HOME/.config}/tonality-send
+config=$config_dir/config
+
+conf_get() { [ -f "$config" ] && sed -n "s/^$1=//p" "$config" | head -n 1; }
+
+server=${TONALITY_SEND_SERVER:-}
+[ -n "$server" ] || server=$(conf_get server)
+[ -n "$server" ] || server=$baked_server
+server=${server%/}
+token=$(conf_get token)
+extra_opts=${TONALITY_SEND_CURL_OPTS:-}
+
+tmp=$(mktemp -d 2>/dev/null || mktemp -d -t tonality-send) || die "Couldn't make a temporary folder."
+trap 'rm -rf "$tmp"' EXIT
+stopped() {
+	end_line
+	err "Stopped. What arrived is kept on the server: run the same command again to go on where it stopped."
+	exit 130
+}
+trap stopped INT TERM HUP
+
+command -v curl >/dev/null 2>&1 || die "tonality-send needs curl, which isn't here."
+
+# ---------- awk, shared: JSON read and written, sizes as a person reads them
+
+awk_lib='
+function files(n) { return n ((n == 1) ? " file" : " files") }
+function human(n) {
+	if (n < 1e6) return sprintf("%d KB", (n < 1500) ? 1 : int(n / 1e3 + 0.5))
+	if (n < 1e9) return sprintf((n < 1e7) ? "%.1f MB" : "%.0f MB", n / 1e6)
+	if (n < 1e12) return sprintf((n < 1e10) ? "%.1f GB" : "%.0f GB", n / 1e9)
+	return sprintf("%.1f TB", n / 1e12)
+}
+function esc(s,   out, i, c, n) {
+	if (index(s, "\"") == 0 && index(s, "\\") == 0 && index(s, "\t") == 0 && index(s, "\r") == 0) return s
+	out = ""; n = length(s)
+	for (i = 1; i <= n; i++) {
+		c = substr(s, i, 1)
+		if (c == "\"") out = out "\\\""
+		else if (c == "\\") out = out "\\\\"
+		else if (c == "\t") out = out "\\t"
+		else if (c == "\r") out = out "\\r"
+		else out = out c
+	}
+	return out
+}
+'
+
+# The JSON on stdin as one line per value, `path<TAB>value`: `plan`, `counts.photos`, `files.0.path` … Read on its
+# double quotes (RS), so a document of any length is read in short records: outside a string, its structure; inside,
+# the string, joined again where a quote was escaped.
+json_awk='
+function unesc(s,   out, i, c, n, h, v, k) {
+	if (index(s, "\\") == 0) return s
+	out = ""; n = length(s)
+	for (i = 1; i <= n; i++) {
+		c = substr(s, i, 1)
+		if (c != "\\") { out = out c; continue }
+		c = substr(s, ++i, 1)
+		if (c == "n") out = out "\n"
+		else if (c == "t") out = out "\t"
+		else if (c == "r") out = out "\r"
+		else if (c == "b") out = out "\b"
+		else if (c == "f") out = out "\f"
+		else if (c == "u") {
+			h = tolower(substr(s, i + 1, 4)); i += 4; v = 0
+			for (k = 1; k <= 4; k++) v = v * 16 + index("0123456789abcdef", substr(h, k, 1)) - 1
+			out = out ((v > 0 && v < 128) ? sprintf("%c", v) : "?")
+		}
+		else out = out c
+	}
+	return out
+}
+function where(   i, p) {
+	p = ""
+	for (i = 1; i <= d; i++) p = p ((i > 1) ? "." : "") key[i]
+	return p
+}
+function vstart() { if (type[d] == "a") key[d] = idx[d]++ }
+function flush() { if (tok != "") { vstart(); print where() "\t" tok; tok = "" } }
+function outside(s,   i, n, c) {
+	n = length(s)
+	for (i = 1; i <= n; i++) {
+		c = substr(s, i, 1)
+		if (c == "{" || c == "[") { flush(); vstart(); d++; type[d] = (c == "{") ? "o" : "a"; want[d] = 1; idx[d] = 0 }
+		else if (c == "}" || c == "]") { flush(); d-- }
+		else if (c == ":") { flush(); want[d] = 0 }
+		else if (c == ",") { flush(); if (type[d] == "o") want[d] = 1 }
+		else if (c == " " || c == "\t" || c == "\n" || c == "\r") flush()
+		else tok = tok c
+	}
+}
+BEGIN { RS = "\""; ins = 0; d = 0; tok = ""; buf = "" }
+{
+	if (ins) {
+		s = buf $0
+		if (match(s, /\\+$/) && RLENGTH % 2 == 1) { buf = s "\""; next }
+		buf = ""; ins = 0
+		s = unesc(s)
+		if (type[d] == "o" && want[d]) key[d] = s
+		else { vstart(); gsub(/[\t\n\r]/, " ", s); print where() "\t" s }
+	} else {
+		outside($0); ins = 1
+	}
+}
+END { flush() }
+'
+json_flat() { LC_ALL=C awk "$json_awk"; }
+
+# The value at KEY of a flattened answer (`json_flat`) in FILE.
+json_get() { LC_ALL=C awk -F "$tab" -v k="$1" '$1 == k { sub(/^[^\t]*\t/, ""); print; exit }' "$2"; }
+
+# A string as a JSON string's inside.
+json_str() { printf '%s' "$1" | LC_ALL=C awk "$awk_lib"'{ printf "%s%s", (NR > 1 ? "\\n" : ""), esc($0) }'; }
+
+human() { LC_ALL=C awk "$awk_lib"' BEGIN { print human(ARGV[1] + 0) }' "$1"; }
+files() { if [ "$1" = 1 ]; then printf '1 file'; else printf '%s files' "$1"; fi; }
+
+# ---------- talking to the server
+
+# call METHOD PATH [curl options…]: the answer's body in $tmp/body and its status in $status ("000" where the
+# server didn't answer, curl's own sentence in $tmp/curl.err). The token goes in a file curl reads, never on its
+# command line, where other users of this computer could see it.
+call() {
+	m=$1
+	p=$2
+	shift 2
+	printf 'header = "Authorization: Bearer %s"\nuser-agent = "tonality-send/%s"\n' "$token" "$version" >"$tmp/curlrc"
+	set -f
+	# shellcheck disable=SC2086 # the extra options are words to split
+	status=$(curl -sS -K "$tmp/curlrc" -o "$tmp/body" -w '%{http_code}' -X "$m" \
+		--connect-timeout 20 --speed-limit 1 --speed-time 300 \
+		$extra_opts "$@" "$server$p" 2>"$tmp/curl.err")
+	rc=$?
+	set +f
+	[ "$rc" -eq 0 ] || status=000
+	return 0
+}
+
+# The server's answer as a sentence: its own text, else what curl said.
+answer_text() {
+	if [ "$status" = 000 ]; then
+		sed -e 's/^curl: ([0-9]*) //' "$tmp/curl.err" | head -n 1
+	elif [ -s "$tmp/body" ]; then
+		head -c 400 "$tmp/body"
+	else
+		printf 'The server answered %s.' "$status"
+	fi
+}
+
+need_server() {
+	[ -n "$server" ] || die "Which server? Pair first: tonality-send pair --server https://photos.example.com CODE"
+}
+
+need_token() {
+	need_server
+	[ -n "$token" ] || die "This computer isn't paired with $server yet. Make a code on its Send footage page (From a computer's Terminal), then: tonality-send pair CODE"
+}
+
+# What a refusal of the token means, said once for every command.
+refused_token() {
+	case $status in
+	401) die "$(answer_text) Make a code on its Send footage page (From a computer's Terminal), then: tonality-send pair CODE" ;;
+	403) die "$(answer_text)" ;;
+	esac
+}
+
+unreachable() {
+	die "Couldn't reach $server: $(answer_text)"
+}
+
+# ---------- pairing
+
+computer_name() {
+	n=''
+	command -v scutil >/dev/null 2>&1 && n=$(scutil --get ComputerName 2>/dev/null)
+	[ -n "$n" ] || n=$(hostname 2>/dev/null || uname -n)
+	printf '%s (tonality-send)' "${n%%.*}"
+}
+
+cmd_pair() {
+	code=''
+	while [ $# -gt 0 ]; do
+		case $1 in
+		--server) [ $# -ge 2 ] || usage_error "--server needs an address."; server=${2%/}; shift 2 ;;
+		--server=*) server=${1#--server=}; server=${server%/}; shift ;;
+		-*) usage_error "tonality-send pair doesn't know $1." ;;
+		*) [ -z "$code" ] || usage_error "One code at a time."; code=$1; shift ;;
+		esac
+	done
+	[ -n "$code" ] || usage_error "Which code? Make one on the server's Send footage page (From a computer's Terminal)."
+	need_server
+	case $server in http://* | https://*) ;; *) server=https://$server ;; esac
+	old_server=$(conf_get server)
+	old_token=$token
+	token=''
+	printf '{"code":"%s","name":"%s"}' "$(json_str "$code")" "$(json_str "$(computer_name)")" >"$tmp/pair.json"
+	call POST /api/device/pair -H 'Content-Type: application/json' --data-binary @"$tmp/pair.json"
+	case $status in
+	200) ;;
+	000) unreachable ;;
+	*) die "$(answer_text)" ;;
+	esac
+	json_flat <"$tmp/body" >"$tmp/paired"
+	token=$(json_get token "$tmp/paired")
+	device=$(json_get deviceId "$tmp/paired")
+	[ -n "$token" ] || die "The server's answer had no token: is $server a Tonalité server?"
+	# The computer's earlier pairing with the same server, forgotten there.
+	if [ -n "$old_token" ] && [ "$old_server" = "$server" ] && [ "$old_token" != "$token" ]; then
+		new_token=$token
+		token=$old_token
+		call DELETE /api/device/self
+		token=$new_token
+	fi
+	mkdir -p "$config_dir" && chmod 700 "$config_dir" || die "Couldn't make $config_dir."
+	printf 'server=%s\ntoken=%s\ndevice=%s\n' "$server" "$token" "$device" >"$config.new" &&
+		chmod 600 "$config.new" && mv "$config.new" "$config" || die "Couldn't write $config."
+	call GET /api/device/capabilities
+	[ "$status" = 200 ] || die "Paired, but the server then refused this computer: $(answer_text)"
+	json_flat <"$tmp/body" >"$tmp/caps"
+	name=$(json_get device.name "$tmp/caps")
+	say "Paired with $server as \"$name\"; its token is kept in $config."
+	if grep -q "^device\.grants\.[0-9]*${tab}library\$" "$tmp/caps"; then
+		say "It may send footage. Next: tonality-send list, then tonality-send NUMBER (or a folder)."
+	else
+		say "Before it can send footage, allow it on the server: Settings → Devices → $name → Can open this server's photos and films."
+	fi
+}
+
+cmd_status() {
+	need_token
+	call GET /api/device/capabilities
+	[ "$status" = 000 ] && unreachable
+	refused_token
+	[ "$status" = 200 ] || die "$(answer_text)"
+	json_flat <"$tmp/body" >"$tmp/caps"
+	say "Server: $server (Tonalité $(json_get version "$tmp/caps"))"
+	say "This computer: $(json_get device.name "$tmp/caps")"
+	if grep -q "^device\.grants\.[0-9]*${tab}library\$" "$tmp/caps"; then
+		say "It may send footage."
+	else
+		say "It may not send footage yet: allow it in the server's Settings → Devices (Can open this server's photos and films)."
+	fi
+	call GET /api/device/storage
+	if [ "$status" = 200 ]; then
+		json_flat <"$tmp/body" >"$tmp/storage"
+		say "Where each kind goes (Settings → Storage), for today:"
+		LC_ALL=C awk -F "$tab" '
+			$1 ~ /^kinds\.[0-9]+\.label$/ { split($1, k, "."); label[k[2]] = $2; if (k[2] + 1 > n) n = k[2] + 1 }
+			$1 ~ /^kinds\.[0-9]+\.example$/ { split($1, k, "."); example[k[2]] = $2 }
+			END { for (i = 0; i < n; i++) printf "  %s: %s\n", label[i], example[i] }' "$tmp/storage"
+	fi
+}
+
+cmd_unpair() {
+	need_token
+	call DELETE /api/device/self
+	case $status in
+	204 | 401) ;;
+	000) unreachable ;;
+	*) die "$(answer_text)" ;;
+	esac
+	rm -f "$config"
+	say "This computer is no longer paired with $server."
+}
+
+# ---------- the volumes mounted here
+
+volume_roots() {
+	if [ -n "${TONALITY_SEND_VOLUMES:-}" ]; then
+		printf '%s\n' "$TONALITY_SEND_VOLUMES" | tr ':' '\n'
+		return
+	fi
+	case $(uname -s) in
+	Darwin) echo /Volumes ;;
+	*)
+		u=${USER:-$(id -un)}
+		echo "/media/$u"
+		echo "/run/media/$u"
+		;;
+	esac
+}
+
+# The volumes, one folder a line, in the order they are numbered.
+volumes() {
+	volume_roots | while IFS= read -r r; do
+		[ -d "$r" ] || continue
+		for v in "$r"/*; do
+			[ -d "$v" ] || continue
+			# The Mac's own disk is a link to /; its system volumes are not something to send.
+			[ -L "$v" ] && continue
+			case ${v##*/} in Recovery | Preboot | VM | Update | com.apple.*) continue ;; esac
+			# A folder left behind with nothing mounted on it.
+			[ -n "$(ls -A "$v" 2>/dev/null | head -n 1)" ] || continue
+			printf '%s\n' "$v"
+		done
+	done
+}
+
+# What a volume looks like: a camera's card, the phone's library drive, or nothing said.
+volume_kind() {
+	if [ -d "$1/DCIM" ] || [ -d "$1/PRIVATE/M4ROOT" ] || [ -d "$1/AVCHD" ] || [ -d "$1/PRIVATE/AVCHD" ]; then
+		printf 'camera card'
+		return
+	fi
+	for m in Takes Shots Pictures Exports; do
+		if [ -d "$1/$m" ] || [ -n "$(find "$1" -mindepth 2 -maxdepth 2 -type d -name "$m" 2>/dev/null | head -n 1)" ]; then
+			printf "phone's library"
+			return
+		fi
+	done
+}
+
+cmd_list() {
+	volumes >"$tmp/volumes"
+	if [ ! -s "$tmp/volumes" ]; then
+		say "No card or drive is mounted here ($(volume_roots | tr '\n' ' ' | sed 's/ $//'))."
+		say "To send a folder: tonality-send /path/to/folder"
+		return 0
+	fi
+	i=0
+	while IFS= read -r v; do
+		i=$((i + 1))
+		space=$(df -Pk "$v" 2>/dev/null | LC_ALL=C awk "$awk_lib"'NR == 2 { printf "%s of %s used", human($3 * 1024), human($2 * 1024) }')
+		printf '%3d  %-28s %-16s %s\n' "$i" "${v##*/}" "$(volume_kind "$v")" "$space"
+	done <"$tmp/volumes"
+	say "Send one: tonality-send NUMBER (several: tonality-send 1 2); see first: tonality-send --dry-run NUMBER"
+}
+
+# ---------- a folder listed, and planned by the server
+
+# How this computer's stat says a file's size, modified time and local day (GNU's or BSD's, the Mac's).
+if stat -c %s / >/dev/null 2>&1; then
+	stat_style=gnu
+else
+	stat_style=bsd
+fi
+
+# Every file under DIR as `size|seconds|day|./path`: hidden folders aren't listed (the server leaves out
+# everything in them, as it leaves out every hidden file, which are listed for it to say so); a name holding a
+# line break can't be listed.
+list_files() {
+	(
+		cd "$1" || exit 1
+		if [ "$stat_style" = gnu ]; then
+			find . \( -name '.?*' -type d -prune \) -o \( -type f ! -name "*$nl*" -exec stat -c '%s|%Y|%y|%n' {} + \)
+		else
+			find . \( -name '.?*' -type d -prune \) -o \( -type f ! -name "*$nl*" -exec stat -f '%z|%m|%Sm|%N' -t '%Y-%m-%d' {} + \)
+		fi
+	)
+}
+
+# The plan's request for folder DIR, named TOP: `{ files: [{ path, size, modified, day }] }`, each path the
+# folder's own name first, as the page sends it.
+plan_request() {
+	list_files "$1" 2>"$tmp/find.err" | top=$2 counted=$3 LC_ALL=C awk "$awk_lib"'
+		BEGIN { top = ENVIRON["top"]; printf "{\"files\":["; n = 0 }
+		{
+			line = $0
+			size = substr(line, 1, index(line, "|") - 1); line = substr(line, index(line, "|") + 1)
+			secs = substr(line, 1, index(line, "|") - 1); line = substr(line, index(line, "|") + 1)
+			day = substr(line, 1, 10); line = substr(line, index(line, "|") + 1)
+			if (size !~ /^[0-9]+$/ || secs !~ /^-?[0-9]+$/) next
+			sub(/^\.\//, "", line)
+			if (line == "") next
+			printf "%s{\"path\":\"%s\",\"size\":%s,\"modified\":%s000", (n++ ? "," : ""), esc(top "/" line), size, secs
+			if (day ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/) printf ",\"day\":\"%s\"", day
+			printf "}"
+		}
+		END { printf "]}"; print n > ENVIRON["counted"] }'
+}
+
+# The plan's files as a table, one line each, its columns separated by \037 (unit separator): state kind ticked
+# size path name to folder dest within package of why take.
+plan_table() {
+	LC_ALL=C awk -F "$tab" -v us="$us" '
+		$1 ~ /^files\.[0-9]+\.[a-zA-Z]+$/ {
+			split($1, k, ".")
+			v = $0; sub(/^[^\t]*\t/, "", v)
+			val[k[2], k[3]] = v
+			if (k[2] + 1 > n) n = k[2] + 1
+		}
+		END {
+			for (i = 0; i < n; i++)
+				print val[i, "state"] us val[i, "kind"] us val[i, "ticked"] us val[i, "size"] us val[i, "path"] us \
+					val[i, "name"] us val[i, "to"] us val[i, "folder"] us val[i, "dest"] us val[i, "within"] us \
+					val[i, "package"] us val[i, "of"] us val[i, "why"] us val[i, "take"]
+		}' "$1"
+}
+
+# What decides, from the table, which files go and where: shared by the plan's summary and the queue.
+plan_awk='
+function wanted(i) {
+	if (state[i] != "send") return 0
+	if (kind[i] == "export") return exports
+	if (kind[i] == "sidecar" && of[i] != "" && (of[i] in kind_of)) return (kind_of[of[i]] == "export") ? exports : (ticked[i] == "true")
+	return ticked[i] == "true"
+}
+function dir_of(i,   d) {
+	d = dest[i]
+	if (index(d, "/") == 0) d = ""; else sub(/\/[^\/]*$/, "", d)
+	if (kind[i] == "take" && within[i] != "" && length(d) >= length(within[i]) && substr(d, length(d) - length(within[i]) + 1) == within[i]) {
+		d = substr(d, 1, length(d) - length(within[i]))
+		sub(/\/$/, "", d)
+	}
+	return d
+}
+function place(i,   f, d) {
+	if (to[i] == "immich") return "Your Immich library"
+	if (to[i] == "panoramas") return "Panoramas › " pkg[i]
+	f = folder[i]
+	if (f == "") f = (to[i] == "photos") ? "Photos" : "Videos"
+	d = dir_of(i)
+	return (d == "") ? f : f " › " d
+}
+FNR == NR { split($0, c, us); kind_of[c[5]] = c[2]; next }
+{
+	split($0, c, us)
+	n++
+	state[n] = c[1]; kind[n] = c[2]; ticked[n] = c[3]; size[n] = c[4] + 0; path[n] = c[5]; name[n] = c[6]
+	to[n] = c[7]; folder[n] = c[8]; dest[n] = c[9]; within[n] = c[10]; pkg[n] = c[11]; of[n] = c[12]; why[n] = c[13]
+	take[n] = c[14]
+}
+'
+
+# The plan, said: per kind, how many files and where they go, then what is already here, refused or left out; all
+# of it the server's answer (the table), never this computer's guess.
+plan_summary() {
+	title=$2 LC_ALL=C awk -v us="$us" -v exports="$exports" -v verbose="$verbose" -v free="$3" \
+		"$awk_lib$plan_awk"'
+		function shorten(list, k,   out, i) {
+			out = ""
+			for (i = 1; i <= k && i <= 3; i++) out = out ((i > 1) ? ", " : "") list[i]
+			if (k > 3) out = out sprintf(" and %d more", k - 3)
+			return out
+		}
+		function reason(s) { sub(/\.$/, "", s); return tolower(substr(s, 1, 1)) substr(s, 2) }
+		END {
+			title = ENVIRON["title"]
+			nk = split("photo video picture export take panorama sidecar", order, " ")
+			label["photo"] = "Photos"; label["video"] = "Videos"; label["picture"] = "The phone\047s pictures"
+			label["export"] = "Exports from the phone"; label["take"] = "The phone\047s takes"
+			label["panorama"] = "Panoramas"; label["sidecar"] = "Sidecars"
+			print title ": " files(n)
+			bytes = 0; going = 0; dated = 0
+			for (i = 1; i <= n; i++) {
+				if (!wanted(i)) continue
+				going++; bytes += size[i]; count[kind[i]]++; weight[kind[i]] += size[i]
+				if (kind[i] == "photo" || kind[i] == "video") dated = 1
+				p = place(i); key = kind[i] SUBSEP p
+				if (!(key in at)) { at[key] = 0; places[kind[i]] = places[kind[i]] us p }
+				at[key]++
+				if (kind[i] == "take" && !((kind[i] SUBSEP take[i] SUBSEP p) in seen)) { seen[kind[i] SUBSEP take[i] SUBSEP p] = 1; takes++ }
+				if (kind[i] == "panorama" && !((pkg[i]) in seenp)) { seenp[pkg[i]] = 1; panos++ }
+			}
+			for (o = 1; o <= nk; o++) {
+				k = order[o]
+				if (!count[k]) continue
+				if (k == "take") line = sprintf("  %s: %d, %s (%s)", label[k], takes, files(count[k]), human(weight[k]))
+				else if (k == "panorama") line = sprintf("  %s: %d, %s (%s)", label[k], panos, files(count[k]), human(weight[k]))
+				else line = sprintf("  %s: %d (%s)", label[k], count[k], human(weight[k]))
+				if (k == "sidecar") { print line ", each beside its photo or clip"; continue }
+				print line
+				np = split(substr(places[k], 2), ps, us)
+				for (j = 2; j <= np; j++) for (m = j; m > 1 && ps[m - 1] > ps[m]; m--) { t = ps[m]; ps[m] = ps[m - 1]; ps[m - 1] = t }
+				for (j = 1; j <= np; j++) printf "    %-52s %5d\n", ps[j], at[k SUBSEP ps[j]]
+			}
+			here = 0; nu = 0; nr = 0; nsk = 0; ne = 0
+			for (i = 1; i <= n; i++) {
+				if (state[i] == "here") here++
+				else if (state[i] == "unreadable") unread[++nu] = name[i]
+				else if (state[i] == "refused") refused[++nr] = path[i] ": " why[i]
+				else if (state[i] == "skipped") { nsk++; if (!(why[i] in why_seen)) { why_seen[why[i]] = 1; whys = whys ((whys == "") ? "" : ", ") reason(why[i]) } }
+				else if (state[i] == "send" && !wanted(i) && kind[i] == "export") ne++
+			}
+			if (here) printf "  Already here: %d\n", here
+			if (ne) printf "  Exports from the phone not sent: %d (--exports sends them)\n", ne
+			if (nr) {
+				printf "  Refused: %d\n", nr
+				for (i = 1; i <= nr && (i <= 10 || verbose); i++) printf "    %s\n", refused[i]
+				if (nr > 10 && !verbose) printf "    and %d more (--verbose lists them)\n", nr - 10
+			}
+			if (nu) printf "  Not readable here: %d (%s)\n", nu, shorten(unread, nu)
+			if (nsk) printf "  Left out: %d (%s)\n", nsk, whys
+			if (going) {
+				printf "  To send: %s, %s%s\n", files(going), human(bytes), (free != "") ? " · " human(free + 0) " free in the videos folder" : ""
+				if (dated) print "  (A photo or clip is shown under the day its file was last changed; it is filed by the day it says it was taken.)"
+			} else print "  Nothing to send."
+			if (verbose) {
+				print "  Each file:"
+				said["send"] = "not sent"; said["refused"] = "refused"; said["unreadable"] = "not read"; said["skipped"] = "left out"
+				for (i = 1; i <= n; i++) {
+					if (wanted(i)) printf "    %-9s %s → %s\n", "send", path[i], place(i) " › " name[i]
+					else if (state[i] == "here") printf "    %-9s %s → %s\n", "here", path[i], place(i)
+					else printf "    %-9s %s%s\n", said[state[i]], path[i], (why[i] != "") ? ": " why[i] : ""
+				}
+			}
+		}' "$1" "$1"
+}
+
+# The files to send, in the order the page sends them: photos, films and takes; then the sidecars that go beside
+# them; then each panorama's record, which makes its package whole. One a line: path size name place.
+plan_queue() {
+	LC_ALL=C awk -v us="$us" -v exports="$exports" "$awk_lib$plan_awk"'
+		function record(i) { return kind[i] == "panorama" && name[i] == "panorama.json" }
+		END {
+			for (pass = 1; pass <= 3; pass++)
+				for (i = 1; i <= n; i++) {
+					if (!wanted(i)) continue
+					if (pass == 1 && (kind[i] == "sidecar" || record(i))) continue
+					if (pass == 2 && kind[i] != "sidecar") continue
+					if (pass == 3 && !record(i)) continue
+					print path[i] us size[i] us name[i] us place(i)
+				}
+		}' "$1" "$1"
+}
+
+# Plan folder N (its files in $tmp/N): the answer flattened, its table, its id.
+make_plan() {
+	call POST /api/device/push/plan -H 'Content-Type: application/json' --data-binary @"$tmp/$1/request.json"
+	[ "$status" = 000 ] && unreachable
+	refused_token
+	[ "$status" = 200 ] || die "The server refused the plan for $(cat "$tmp/$1/folder"): $(answer_text)"
+	cp "$tmp/body" "$tmp/$1/plan.json"
+	json_flat <"$tmp/body" >"$tmp/$1/flat"
+	plan_table "$tmp/$1/flat" >"$tmp/$1/table"
+	json_get plan "$tmp/$1/flat" >"$tmp/$1/id"
+	[ -s "$tmp/$1/id" ] || die "The server's plan had no id: is $server a Tonalité server of this version?"
+}
+
+# ---------- sending
+
+hasher=''
+if command -v sha256sum >/dev/null 2>&1; then
+	hasher='sha256sum'
+elif command -v shasum >/dev/null 2>&1; then
+	hasher='shasum -a 256'
+elif command -v openssl >/dev/null 2>&1; then
+	hasher='openssl dgst -sha256'
+fi
+
+sha_of() {
+	# shellcheck disable=SC2086 # the hasher is a command and its options
+	$hasher <"$1" 2>/dev/null | awk '{ print (length($1) == 64) ? $1 : $NF }'
+}
+
+failed=0
+sent_files=0
+sent_bytes=0
+here_files=0
+: >"$tmp/failures"
+
+fail() {
+	failed=$((failed + 1))
+	printf '%s: %s\n' "$1" "$2" >>"$tmp/failures"
+	[ -t 1 ] || say "  not sent: $1: $2"
+}
+
+# Wait before trying again after attempt N (1…5) failed: 2, 4 … 10 seconds.
+backoff() { sleep $(($1 * 2)); }
+
+# Send one file of folder FN: plan path, size, name, where it goes. Each answer is the server's: where the file
+# stands (`offset`), whether all of it is there (`done`), where it was filed (`path`).
+send_one() {
+	f_path=$1
+	f_size=$2
+	f_name=$3
+	f_place=$4
+	f_local=$dir/${f_path#*/}
+	if [ ! -r "$f_local" ]; then
+		fail "$f_path" "It can't be read on this computer."
+		return 0
+	fi
+	f_sha=''
+	if [ -n "$hasher" ] && { [ "$verify" = all ] || { [ "$verify" = small ] && [ "$f_size" -le 1073741824 ]; }; }; then
+		progress "[$at/$total_files] checking $f_name"
+		f_sha=$(sha_of "$f_local")
+	fi
+	tries=0
+	while :; do
+		if [ -n "$f_sha" ]; then
+			printf '{"plan":"%s","path":"%s","sha256":"%s"}' "$plan" "$(json_str "$f_path")" "$f_sha" >"$tmp/start.json"
+		else
+			printf '{"plan":"%s","path":"%s"}' "$plan" "$(json_str "$f_path")" >"$tmp/start.json"
+		fi
+		call POST /api/device/push/uploads -H 'Content-Type: application/json' --data-binary @"$tmp/start.json"
+		case $status in
+		200 | 201) break ;;
+		404)
+			if grep -q 'plan' "$tmp/body" && [ "$tries" -lt 1 ]; then
+				# The plan went (the server restarted, or a day passed): made again, the file goes on.
+				tries=$((tries + 1))
+				make_plan "$fn"
+				plan=$(cat "$tmp/$fn/id")
+				continue
+			fi
+			fail "$f_path" "$(answer_text)"
+			return 0
+			;;
+		000 | 502 | 503 | 504)
+			tries=$((tries + 1))
+			[ "$tries" -le 5 ] || lost
+			backoff "$tries"
+			continue
+			;;
+		401 | 403) refused_token ;;
+		*)
+			fail "$f_path" "$(answer_text)"
+			return 0
+			;;
+		esac
+	done
+	json_flat <"$tmp/body" >"$tmp/up"
+	if [ "$(json_get done "$tmp/up")" = true ]; then
+		here_files=$((here_files + 1))
+		[ "$verbose" = 1 ] && say "  here  $f_path"
+		done_bytes=$((done_bytes + f_size))
+		return 0
+	fi
+	f_id=$(json_get id "$tmp/up")
+	f_offset=$(json_get offset "$tmp/up")
+	[ -n "$f_offset" ] || f_offset=0
+	[ "$f_offset" -gt 0 ] && [ "$verbose" = 1 ] && say "  resumed $f_path at $(human "$f_offset") of $(human "$f_size")"
+	tries=0
+	restarted=0
+	while [ "$f_offset" -lt "$f_size" ]; do
+		n=$((f_size - f_offset))
+		[ "$n" -gt "$piece" ] && n=$piece
+		progress "[$at/$total_files] $f_name  $(human $((done_bytes + f_offset))) of $(human "$total_bytes")$(rate $((done_bytes + f_offset)))"
+		set -f
+		# shellcheck disable=SC2086
+		status=$(tail -c +$((f_offset + 1)) "$f_local" | head -c "$n" |
+			curl -sS -K "$tmp/curlrc" -o "$tmp/body" -w '%{http_code}' -X PATCH \
+				--connect-timeout 20 --speed-limit 1 --speed-time 300 \
+				-H "Upload-Offset: $f_offset" -H 'Content-Type: application/offset+octet-stream' \
+				--data-binary @- $extra_opts "$server/api/device/push/uploads/$f_id" 2>"$tmp/curl.err")
+		rc=$?
+		set +f
+		[ "$rc" -eq 0 ] || status=000
+		case $status in
+		200 | 409)
+			tries=0
+			json_flat <"$tmp/body" >"$tmp/up"
+			o=$(json_get offset "$tmp/up")
+			if [ -n "$o" ]; then
+				[ "$status" = 200 ] && [ "$o" -gt "$f_offset" ] && run_bytes=$((run_bytes + o - f_offset))
+				f_offset=$o
+			fi
+			;;
+		000 | 502 | 503 | 504)
+			# The connection dropped: what arrived is kept; the server says where the file stands.
+			tries=$((tries + 1))
+			[ "$tries" -le 5 ] || lost
+			backoff "$tries"
+			call GET "/api/device/push/uploads/$f_id"
+			if [ "$status" = 200 ]; then
+				json_flat <"$tmp/body" >"$tmp/up"
+				o=$(json_get offset "$tmp/up")
+				[ -n "$o" ] && f_offset=$o
+			fi
+			;;
+		404)
+			# The upload went (unfinished for days): started again, once.
+			if [ "$restarted" = 0 ]; then
+				restarted=1
+				call POST /api/device/push/uploads -H 'Content-Type: application/json' --data-binary @"$tmp/start.json"
+				if [ "$status" = 200 ] || [ "$status" = 201 ]; then
+					json_flat <"$tmp/body" >"$tmp/up"
+					f_id=$(json_get id "$tmp/up")
+					f_offset=$(json_get offset "$tmp/up")
+					[ "$(json_get done "$tmp/up")" = true ] && break
+					continue
+				fi
+			fi
+			fail "$f_path" "$(answer_text)"
+			return 0
+			;;
+		401 | 403) refused_token ;;
+		*)
+			fail "$f_path" "$(answer_text)"
+			return 0
+			;;
+		esac
+	done
+	done_bytes=$((done_bytes + f_size))
+	if [ "$(json_get here "$tmp/up")" = true ]; then
+		here_files=$((here_files + 1))
+		[ "$verbose" = 1 ] && say "  here  $f_path"
+		return 0
+	fi
+	sent_files=$((sent_files + 1))
+	sent_bytes=$((sent_bytes + f_size))
+	filed=$(json_get path "$tmp/up")
+	if [ "$verbose" = 1 ]; then
+		if [ "$(json_get to "$tmp/up")" = immich ]; then
+			say "  sent  $f_path → Your Immich library"
+		else
+			say "  sent  $f_path → ${f_place%% › *} › $filed"
+		fi
+	elif [ ! -t 1 ]; then
+		say "  [$at/$total_files] sent $f_name"
+	fi
+}
+
+lost() {
+	die "The connection to $server was lost ($(answer_text)). What arrived is kept on the server: run the same command again to go on where it stopped."
+}
+
+# The rate since sending began, and the time left at it, for the bytes at position $1 of everything to send.
+rate() {
+	now=$(date +%s)
+	el=$((now - started))
+	[ "$el" -ge 3 ] || return 0
+	moved=$run_bytes
+	[ "$moved" -gt 0 ] || return 0
+	LC_ALL=C awk "$awk_lib"' BEGIN {
+		r = ARGV[1] / ARGV[2]; left = (ARGV[3] - ARGV[4]) / r
+		printf "  %s/s", human(r)
+		if (left >= 60) printf ", %d min left", int(left / 60 + 0.5)
+		else if (left > 0) printf ", under a minute left"
+	}' "$moved" "$el" "$total_bytes" "$1"
+}
+
+# ---------- sending: the command
+
+cmd_send() {
+	dry=0
+	yes=0
+	verbose=0
+	exports=0
+	verify=small
+	json=0
+	: >"$tmp/whats"
+	while [ $# -gt 0 ]; do
+		case $1 in
+		-n | --dry-run) dry=1 ;;
+		-y | --yes) yes=1 ;;
+		-v | --verbose) verbose=1 ;;
+		--exports) exports=1 ;;
+		--verify) verify=all ;;
+		--no-verify) verify=none ;;
+		--json) json=1 ;;
+		--)
+			shift
+			for a in "$@"; do printf '%s\n' "$a" >>"$tmp/whats"; done
+			break
+			;;
+		-*) usage_error "tonality-send doesn't know $1." ;;
+		*) printf '%s\n' "$1" >>"$tmp/whats" ;;
+		esac
+		shift
+	done
+	[ "$json" = 0 ] || [ "$dry" = 1 ] || usage_error "--json goes with --dry-run."
+	need_token
+	volumes >"$tmp/volumes"
+	if [ ! -s "$tmp/whats" ]; then
+		cmd_list
+		if [ -t 0 ] && [ -s "$tmp/volumes" ]; then
+			printf 'Which to send? Numbers (1 3), or a folder: '
+			IFS= read -r answer || exit 130
+			case $answer in
+			*[!0-9\ ]*) printf '%s\n' "$answer" >"$tmp/whats" ;;
+			*) for a in $answer; do printf '%s\n' "$a"; done >"$tmp/whats" ;;
+			esac
+		fi
+		[ -s "$tmp/whats" ] || exit 2
+	fi
+
+	# Each WHAT: a volume's number, or a folder.
+	count=0
+	while IFS= read -r what; do
+		case $what in
+		'' | *[!0-9]*) folder=$what ;;
+		*)
+			folder=$(sed -n "${what}p" "$tmp/volumes")
+			[ -n "$folder" ] || die "There is no volume $what here: tonality-send list numbers them."
+			;;
+		esac
+		[ -d "$folder" ] || die "No such folder: $folder"
+		abs=$(cd "$folder" && pwd) || die "Can't open $folder."
+		[ "$abs" != / ] || die "Choose a folder, not the whole disk."
+		count=$((count + 1))
+		mkdir -p "$tmp/$count"
+		printf '%s' "$abs" >"$tmp/$count/folder"
+	done <"$tmp/whats"
+
+	# Each planned, and the plans shown, before anything is sent.
+	everything=0
+	all_bytes=0
+	i=1
+	while [ "$i" -le "$count" ]; do
+		abs=$(cat "$tmp/$i/folder")
+		top=${abs##*/}
+		[ -t 1 ] && progress "Listing $abs…"
+		plan_request "$abs" "$top" "$tmp/$i/listed" >"$tmp/$i/request.json" || die "Couldn't list $abs."
+		[ "$(cat "$tmp/$i/listed" 2>/dev/null || echo 0)" -gt 0 ] || die "$abs has no files that can be listed."
+		progress "Asking the server what it has of $top…"
+		make_plan "$i"
+		end_line
+		if [ "$json" = 1 ]; then
+			cat "$tmp/$i/plan.json"
+			echo
+		else
+			[ "$i" -gt 1 ] && echo
+			free=$(json_get space.free "$tmp/$i/flat")
+			plan_summary "$tmp/$i/table" "$top ($abs)" "$free"
+		fi
+		plan_queue "$tmp/$i/table" >"$tmp/$i/queue"
+		q=$(wc -l <"$tmp/$i/queue" | tr -d ' ')
+		everything=$((everything + q))
+		b=$(LC_ALL=C awk -F "$us" '{ s += $2 } END { printf "%.0f", s }' "$tmp/$i/queue")
+		all_bytes=$((all_bytes + b))
+		i=$((i + 1))
+	done
+
+	refused=0
+	i=1
+	while [ "$i" -le "$count" ]; do
+		r=$(LC_ALL=C awk -F "$us" '$1 == "refused"' "$tmp/$i/table" | wc -l | tr -d ' ')
+		refused=$((refused + r))
+		i=$((i + 1))
+	done
+
+	if [ "$dry" = 1 ]; then
+		[ "$json" = 1 ] || { echo; say "Dry run: nothing was sent."; }
+		[ "$refused" -eq 0 ] || exit 1
+		exit 0
+	fi
+	if [ "$everything" -eq 0 ]; then
+		echo
+		say "Nothing to send: everything is on the server already, or not something it takes."
+		[ "$refused" -eq 0 ] || exit 1
+		exit 0
+	fi
+	if [ "$yes" = 0 ] && [ -t 0 ] && [ -t 1 ]; then
+		echo
+		printf 'Send %s (%s)? [Y/n] ' "$(files "$everything")" "$(human "$all_bytes")"
+		IFS= read -r answer || exit 130
+		case $answer in [nN]*) exit 0 ;; esac
+	fi
+
+	echo
+	total_files=$everything
+	total_bytes=$all_bytes
+	done_bytes=0
+	run_bytes=0
+	started=$(date +%s)
+	at=0
+	fn=1
+	while [ "$fn" -le "$count" ]; do
+		dir=$(cat "$tmp/$fn/folder")
+		plan=$(cat "$tmp/$fn/id")
+		piece=$(json_get piece "$tmp/$fn/flat")
+		[ -n "$piece" ] || piece=67108864
+		if [ -n "${TONALITY_SEND_PIECE:-}" ] && [ "$TONALITY_SEND_PIECE" -gt 0 ] && [ "$TONALITY_SEND_PIECE" -lt "$piece" ]; then
+			piece=$TONALITY_SEND_PIECE
+		fi
+		while IFS="$us" read -r q_path q_size q_name q_place <&3; do
+			at=$((at + 1))
+			send_one "$q_path" "$q_size" "$q_name" "$q_place"
+		done 3<"$tmp/$fn/queue"
+		fn=$((fn + 1))
+	done
+	end_line
+
+	summary="Done: $(files "$sent_files") sent ($(human "$sent_bytes"))"
+	[ "$here_files" -eq 0 ] || summary="$summary · $here_files already here"
+	[ "$failed" -eq 0 ] || summary="$summary · $failed not sent"
+	[ "$refused" -eq 0 ] || summary="$summary · $refused refused by the plan"
+	say "$summary."
+	if [ -s "$tmp/failures" ] && [ -t 1 ]; then
+		say "Not sent:"
+		sed 's/^/  /' "$tmp/failures"
+	fi
+	[ "$failed" -eq 0 ] && [ "$refused" -eq 0 ] || exit 1
+	exit 0
+}
+
+# ---------- the command
+
+case ${1:-} in
+pair) shift; cmd_pair "$@" ;;
+list) cmd_list ;;
+status) cmd_status ;;
+unpair | forget) cmd_unpair ;;
+help | -h | --help) usage ;;
+version | --version) say "tonality-send $version${server:+ (server: $server)}" ;;
+send) shift; cmd_send "$@" ;;
+*) cmd_send "$@" ;;
+esac

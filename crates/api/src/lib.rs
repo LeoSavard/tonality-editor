@@ -57,6 +57,9 @@ pub mod presets;
 pub mod proof;
 #[cfg(all(feature = "devices", feature = "video"))]
 pub mod push;
+// The Send footage command-line tool, handed out by this server (docs/SEND.md).
+#[cfg(all(feature = "devices", feature = "video"))]
+pub mod send_tool;
 #[cfg(feature = "immich")]
 pub mod signin;
 #[cfg(feature = "film")]
@@ -1822,6 +1825,12 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
             "/api/device/assets/{key}/claim/answer",
             axum::routing::post(device_assets::answer),
         );
+    // The Send footage command-line tool and its installer, this server's address in each (docs/SEND.md): under the
+    // prefix without a token (`devices::layer`), as a computer has none before it pairs.
+    #[cfg(all(feature = "devices", feature = "video"))]
+    let api = api
+        .route(send_tool::SCRIPT_PATH, get(send_tool::script))
+        .route(send_tool::INSTALL_PATH, get(send_tool::install));
     // A proved photo's model masks, made by the server's models for the phone in place of its own (module `masks`):
     // as `/api/assets/{key}/masks` gives them.
     #[cfg(all(feature = "devices", feature = "masks"))]
