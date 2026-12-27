@@ -82,7 +82,7 @@ each (`Panoramas.svelte`). Mostly a computer's page, laid out phone first as eve
 						? 'Your Immich library'
 						: f.to === 'panoramas'
 							? `Panoramas · ${f.package ?? ''}`
-							: `${f.to === 'photos' ? 'Photos' : 'Videos'}${dir ? ` · ${dir}` : ''}`;
+							: `${f.folder ?? (f.to === 'photos' ? 'Photos' : 'Videos')}${dir ? ` · ${dir}` : ''}`;
 			} else label = f.state === 'skipped' ? 'Left out' : 'Not sent';
 			if (!out.has(label)) out.set(label, []);
 			out.get(label)!.push(f);
@@ -250,6 +250,7 @@ each (`Panoramas.svelte`). Mostly a computer's page, laid out phone first as eve
 		Send a folder from this computer to this server: a camera's card, your phone's library drive, or any folder. Photos go to the photo folder, filed by the day they were taken; films and the phone's takes go to the videos folder; the phone's panoramas are kept whole here and merged into one photo.
 		Then edit them here or on your phone.
 	</p>
+	<p class="mt-1 text-xs text-muted">Where each kind goes is set in <a class="underline" href="/settings#storage-heading">Settings → Storage</a>.</p>
 	{#if error}<p class="mt-3 text-sm text-danger" role="alert">{error}</p>{/if}
 
 	{#if phase === 'choose' || phase === 'reading' || phase === 'planning'}

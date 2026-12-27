@@ -26,6 +26,8 @@ export type Planned = {
 	name: string;
 	to?: To;
 	dest?: string;
+	/** That folder by the name the server gives it (`Library`, `Videos`): Settings → Storage's for the kind. */
+	folder?: string;
 	take?: string;
 	/** A panorama's file: its package (`pano-…`), and when it is merged. */
 	package?: string;
