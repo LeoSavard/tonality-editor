@@ -2,7 +2,7 @@
 Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 What the editor has to say about this photo's edit, above its tools: no WebGPU here, a newer Tonalité's edit, a folder it
 can't write in, changes restored from this device or left from before another device saved, a sidecar saved for
-another file, a save that branched. Each says what happened and what can be done about it. -->
+another file, a save that branched, values the server kept to their range. Each says what happened and what can be done about it. -->
 <script lang="ts">
 	import Button from '$lib/ui/kit/Button.svelte';
 	import type { Editor } from './editor.svelte';
@@ -49,6 +49,12 @@ another file, a save that branched. Each says what happened and what can be done
 			This photo was also saved somewhere else since you opened it. Its changes were added to yours —
 			<button type="button" class="underline" onclick={() => { ed.section = 'history'; ed.session.merged = false; }}>see History</button>.
 		</p>
+	{/if}
+	{#if ed.session.clamped.length}
+		<div class="{box} flex flex-wrap items-center justify-between gap-2">
+			<p>Kept to their sliders' range when saved: {ed.session.clamped.join(', ')}.</p>
+			<Button variant="quiet" onclick={() => (ed.session.clamped = [])}>OK</Button>
+		</div>
 	{/if}
 	{#if ed.session.forked}
 		<p class={box}>

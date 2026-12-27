@@ -1,0 +1,350 @@
+{
+  "ranges": {
+    "channels.background.hue": {
+      "max": 360.0,
+      "min": 0.0,
+      "period": 360.0
+    },
+    "channels.background.luminance": {
+      "max": 100.0,
+      "min": 0.0
+    },
+    "channels.background.saturation": {
+      "max": 100.0,
+      "min": 0.0
+    },
+    "colorGrading.*.hue": {
+      "max": 360.0,
+      "min": 0.0,
+      "period": 360.0
+    },
+    "colorGrading.*.luminance": {
+      "max": 100.0,
+      "min": -100.0
+    },
+    "colorGrading.*.saturation": {
+      "max": 100.0,
+      "min": 0.0
+    },
+    "colorGrading.balance": {
+      "max": 100.0,
+      "min": -100.0
+    },
+    "colorGrading.blending": {
+      "max": 100.0,
+      "min": 0.0
+    },
+    "defringe.green": {
+      "max": 100.0,
+      "min": 0.0
+    },
+    "defringe.greenHue[]": {
+      "max": 360.0,
+      "min": 0.0,
+      "period": 360.0
+    },
+    "defringe.purple": {
+      "max": 100.0,
+      "min": 0.0
+    },
+    "defringe.purpleHue[]": {
+      "max": 360.0,
+      "min": 0.0,
+      "period": 360.0
+    },
+    "detail.denoiseChroma": {
+      "max": 100.0,
+      "min": 0.0
+    },
+    "detail.denoiseLuminance": {
+      "max": 100.0,
+      "min": 0.0
+    },
+    "detail.sharpenAmount": {
+      "max": 100.0,
+      "min": 0.0
+    },
+    "detail.sharpenRadius": {
+      "max": 2.0,
+      "min": 0.5
+    },
+    "exposure.ev": {
+      "max": 5.0,
+      "min": -5.0
+    },
+    "film.amount": {
+      "max": 100.0,
+      "min": 0.0
+    },
+    "film.halation": {
+      "max": 100.0,
+      "min": 0.0
+    },
+    "film.interlayer": {
+      "max": 100.0,
+      "min": 0.0
+    },
+    "geometry.angle": {
+      "max": 45.0,
+      "min": -45.0
+    },
+    "geometry.aspect": {
+      "max": 100.0,
+      "min": -100.0
+    },
+    "geometry.horizontal": {
+      "max": 100.0,
+      "min": -100.0
+    },
+    "geometry.rotate": {
+      "max": 3.0,
+      "min": 0.0,
+      "period": 4.0
+    },
+    "geometry.vertical": {
+      "max": 100.0,
+      "min": -100.0
+    },
+    "grain.amount": {
+      "max": 100.0,
+      "min": 0.0
+    },
+    "grain.size": {
+      "max": 100.0,
+      "min": 0.0
+    },
+    "haze": {
+      "max": 100.0,
+      "min": -100.0
+    },
+    "lens.distortion": {
+      "max": 200.0,
+      "min": 0.0
+    },
+    "lens.lateralCa": {
+      "max": 200.0,
+      "min": 0.0
+    },
+    "lens.vignetting": {
+      "max": 200.0,
+      "min": 0.0
+    },
+    "lensBlur.amount": {
+      "max": 100.0,
+      "min": 0.0
+    },
+    "lensBlur.focus": {
+      "max": 100.0,
+      "min": 0.0
+    },
+    "lensBlur.range": {
+      "max": 100.0,
+      "min": 0.0
+    },
+    "lut.amount": {
+      "max": 100.0,
+      "min": 0.0
+    },
+    "masks[].amount": {
+      "max": 100.0,
+      "min": 0.0
+    },
+    "masks[].blacks": {
+      "max": 100.0,
+      "min": -100.0
+    },
+    "masks[].color.feather": {
+      "max": 40.0,
+      "min": 1.0
+    },
+    "masks[].color.hue": {
+      "max": 360.0,
+      "min": 0.0,
+      "period": 360.0
+    },
+    "masks[].color.saturation[]": {
+      "max": 100.0,
+      "min": 0.0
+    },
+    "masks[].color.uniformityHue": {
+      "max": 100.0,
+      "min": 0.0
+    },
+    "masks[].color.uniformitySaturation": {
+      "max": 100.0,
+      "min": 0.0
+    },
+    "masks[].color.width": {
+      "max": 180.0,
+      "min": 5.0
+    },
+    "masks[].contrast": {
+      "max": 100.0,
+      "min": -100.0
+    },
+    "masks[].edge.feather": {
+      "max": 100.0,
+      "min": 0.0
+    },
+    "masks[].edge.shift": {
+      "max": 100.0,
+      "min": -100.0
+    },
+    "masks[].edge.width": {
+      "max": 100.0,
+      "min": 0.0
+    },
+    "masks[].exposure": {
+      "max": 4.0,
+      "min": -4.0
+    },
+    "masks[].gradient.feather": {
+      "max": 100.0,
+      "min": 0.0
+    },
+    "masks[].mixer.*.hue": {
+      "max": 100.0,
+      "min": -100.0
+    },
+    "masks[].mixer.*.luminance": {
+      "max": 100.0,
+      "min": -100.0
+    },
+    "masks[].mixer.*.saturation": {
+      "max": 100.0,
+      "min": -100.0
+    },
+    "masks[].noise": {
+      "max": 100.0,
+      "min": -100.0
+    },
+    "masks[].range.feather": {
+      "max": 50.0,
+      "min": 0.0
+    },
+    "masks[].range.from": {
+      "max": 100.0,
+      "min": 0.0
+    },
+    "masks[].range.to": {
+      "max": 100.0,
+      "min": 0.0
+    },
+    "masks[].saturation": {
+      "max": 100.0,
+      "min": -100.0
+    },
+    "masks[].sharpness": {
+      "max": 100.0,
+      "min": -100.0
+    },
+    "masks[].temperature": {
+      "max": 100.0,
+      "min": -100.0
+    },
+    "masks[].tint": {
+      "max": 100.0,
+      "min": -100.0
+    },
+    "masks[].whites": {
+      "max": 100.0,
+      "min": -100.0
+    },
+    "mixer.*.hue": {
+      "max": 100.0,
+      "min": -100.0
+    },
+    "mixer.*.luminance": {
+      "max": 100.0,
+      "min": -100.0
+    },
+    "mixer.*.saturation": {
+      "max": 100.0,
+      "min": -100.0
+    },
+    "monochrome.development": {
+      "max": 2.0,
+      "min": -2.0
+    },
+    "negative.gamma": {
+      "max": 1.5,
+      "min": 0.3
+    },
+    "presence.clarity": {
+      "max": 100.0,
+      "min": -100.0
+    },
+    "presence.dehaze": {
+      "max": 100.0,
+      "min": -100.0
+    },
+    "presence.texture": {
+      "max": 100.0,
+      "min": -100.0
+    },
+    "primaries.*": {
+      "max": 100.0,
+      "min": -100.0
+    },
+    "saturation": {
+      "max": 100.0,
+      "min": -100.0
+    },
+    "spots[].feather": {
+      "max": 100.0,
+      "min": 0.0
+    },
+    "spots[].opacity": {
+      "max": 100.0,
+      "min": 0.0
+    },
+    "spots[].radius": {
+      "max": 0.1,
+      "min": 0.002
+    },
+    "tone.blackEv": {
+      "max": -5.0,
+      "min": -11.0
+    },
+    "tone.contrast": {
+      "max": 2.0,
+      "min": 0.3
+    },
+    "tone.gamutMap": {
+      "max": 100.0,
+      "min": 0.0
+    },
+    "tone.highlights": {
+      "max": 100.0,
+      "min": -100.0
+    },
+    "tone.perChannel": {
+      "max": 100.0,
+      "min": 0.0
+    },
+    "tone.shadows": {
+      "max": 100.0,
+      "min": -100.0
+    },
+    "tone.toWhite": {
+      "max": 100.0,
+      "min": 0.0
+    },
+    "tone.whiteEv": {
+      "max": 5.63,
+      "min": 1.63
+    },
+    "vibrance": {
+      "max": 100.0,
+      "min": -100.0
+    },
+    "whiteBalance.temperatureK": {
+      "max": 12000.0,
+      "min": 2000.0
+    },
+    "whiteBalance.tint": {
+      "max": 150.0,
+      "min": -150.0
+    }
+  }
+}

@@ -3,6 +3,7 @@ Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality
 A 3D LUT as a look (DESIGN.md §15, "3D LUTs"): one of the server's, or a .cube file uploaded now; how much of it;
 and the space it was built in, which the file itself doesn't say. -->
 <script lang="ts">
+	import { span } from '$lib/state/ranges';
 	import { chipLook } from '$lib/ui/kit/look';
 	import Help from '$lib/ui/kit/Help.svelte';
 	import Slider from '$lib/ui/Slider.svelte';
@@ -69,7 +70,7 @@ and the space it was built in, which the file itself doesn't say. -->
 {#if error}<p class="text-xs text-warning">{error}</p>{/if}
 {#if edit.lut}
 	{#if isMissing(edit.lut.id)}<p class="text-xs text-warning">“{edit.lut.name}” isn’t on this server: upload it, or edit without it.</p>{/if}
-	<Slider id="lut-amount" term="lut" label="Amount" value={edit.lut.amount} min={0} max={100} defaultValue={100} format={(v) => `${decimals(v)} %`} onchange={(v) => onchange((e) => { if (e.lut) e.lut.amount = v; })} {oncommit} />
+	<Slider id="lut-amount" term="lut" label="Amount" value={edit.lut.amount} {...span('lut.amount')} defaultValue={100} format={(v) => `${decimals(v)} %`} onchange={(v) => onchange((e) => { if (e.lut) e.lut.amount = v; })} {oncommit} />
 	<div class="flex flex-wrap items-center gap-1.5 text-xs" role="radiogroup" aria-label="Built for">
 		{#each SPACES as s (s.id)}
 			<button type="button" role="radio" aria-checked={space.id === s.id} class={choice(space.id === s.id)} onclick={() => { onchange((e) => { if (e.lut) e.lut.space = s.id; }); oncommit(); }}>{s.label}</button>

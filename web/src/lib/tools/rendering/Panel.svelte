@@ -7,6 +7,7 @@ On an upright phone the pad fills the tool sheet. -->
 	import TonePad from '$lib/ui/TonePad.svelte';
 	import Slider from '$lib/ui/Slider.svelte';
 	import Info from '$lib/ui/kit/Info.svelte';
+	import { span } from '$lib/state/ranges';
 	import type { Editor } from '$lib/editor/editor.svelte';
 
 	let { ed }: { ed: Editor } = $props();
@@ -51,8 +52,7 @@ On an upright phone the pad fills the tool sheet. -->
 					term="gamut-mapping"
 					label="Out-of-gamut colour"
 					value={gamut}
-					min={0}
-					max={100}
+					{...span('tone.gamutMap')}
 					defaultValue={0}
 					disabled={developed || ed.readOnly}
 					format={(v) => (v === 0 ? 'Clip' : `${Math.round(v)}`)}

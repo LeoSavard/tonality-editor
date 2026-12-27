@@ -5,6 +5,7 @@ colour, and one wheel for all of it, after the tone curve and the mixer. A wheel
 its luminance only lightness (the grade runs in OKLab). Blending is how much the three ranges overlap; Balance
 moves where the shadows give way to the highlights. Everything at rest is no grading, and no field in the edit. -->
 <script lang="ts">
+	import { span } from '$lib/state/ranges';
 	import Slider from '$lib/ui/Slider.svelte';
 	import ColorWheel from '$lib/ui/ColorWheel.svelte';
 	import { decimals, signed } from '$lib/ui/format';
@@ -39,6 +40,6 @@ moves where the shadows give way to the highlights. Everything at rest is no gra
 			<ColorWheel id="grade-{w.key}" label={w.label} wheel={g[w.key]} onchange={(next) => set({ [w.key]: next })} {oncommit} />
 		{/each}
 	</div>
-	<Slider id="grade-blending" term="colour-grading" label="Blending" value={g.blending} min={0} max={100} defaultValue={50} format={(v) => decimals(v)} onchange={(v) => set({ blending: v })} {oncommit} />
-	<Slider id="grade-balance" label="Balance" value={g.balance} min={-100} max={100} defaultValue={0} bipolar format={(v) => signed(v)} onchange={(v) => set({ balance: v })} {oncommit} />
+	<Slider id="grade-blending" term="colour-grading" label="Blending" value={g.blending} {...span('colorGrading.blending')} defaultValue={50} format={(v) => decimals(v)} onchange={(v) => set({ blending: v })} {oncommit} />
+	<Slider id="grade-balance" label="Balance" value={g.balance} {...span('colorGrading.balance')} defaultValue={0} bipolar format={(v) => signed(v)} onchange={(v) => set({ balance: v })} {oncommit} />
 </div>

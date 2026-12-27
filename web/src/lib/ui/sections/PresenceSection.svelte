@@ -3,6 +3,7 @@ Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality
 Texture, Clarity (DESIGN.md §7, "Local contrast") and Dehaze (§7, "Dehaze"): a tool of the Light group, beside Light
 and Curve (the owner's call, 2026-11-19). -->
 <script lang="ts">
+	import { span } from '$lib/state/ranges';
 	import Slider from '$lib/ui/Slider.svelte';
 	import { signed } from '$lib/ui/format';
 	import type { SectionProps } from './section';
@@ -20,7 +21,7 @@ and Curve (the owner's call, 2026-11-19). -->
 </script>
 
 <div class="grid gap-2">
-	<Slider id="texture" term="texture" label="Texture" value={edit.presence?.texture ?? 0} min={-100} max={100} defaultValue={0} bipolar format={(v) => signed(v)} onchange={(v) => presence('texture', v)} {oncommit} />
-	<Slider id="clarity" term="clarity" label="Clarity" value={edit.presence?.clarity ?? 0} min={-100} max={100} defaultValue={0} bipolar format={(v) => signed(v)} onchange={(v) => presence('clarity', v)} {oncommit} />
-	<Slider id="dehaze" term="dehaze" label="Dehaze" value={edit.presence?.dehaze ?? 0} min={-100} max={100} defaultValue={0} bipolar format={(v) => signed(v)} onchange={(v) => presence('dehaze', v)} {oncommit} />
+	<Slider id="texture" term="texture" label="Texture" value={edit.presence?.texture ?? 0} {...span('presence.texture')} defaultValue={0} bipolar format={(v) => signed(v)} onchange={(v) => presence('texture', v)} {oncommit} />
+	<Slider id="clarity" term="clarity" label="Clarity" value={edit.presence?.clarity ?? 0} {...span('presence.clarity')} defaultValue={0} bipolar format={(v) => signed(v)} onchange={(v) => presence('clarity', v)} {oncommit} />
+	<Slider id="dehaze" term="dehaze" label="Dehaze" value={edit.presence?.dehaze ?? 0} {...span('presence.dehaze')} defaultValue={0} bipolar format={(v) => signed(v)} onchange={(v) => presence('dehaze', v)} {oncommit} />
 </div>

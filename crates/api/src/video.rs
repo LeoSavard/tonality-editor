@@ -396,7 +396,14 @@ pub async fn still(
     let at = body.at.clamp(0.0, clip.duration.max(0.0));
     let edit = edit_of(&app, &clip).await;
     let start = match body.grade {
-        Some(grade) => grade.filter(|g| !tonality_video::edit::is_identity_grade(g)),
+        // A piece's grade sent with the frame, kept to its controls' ranges as a save keeps it: the still's edit starts
+        // there (`seed`), and the answer's `grade` is what was kept.
+        Some(grade) => grade
+            .map(|mut g| {
+                tonality_color::ranges::clamp(&mut g);
+                g
+            })
+            .filter(|g| !tonality_video::edit::is_identity_grade(g)),
         None => resolved(&app, edit.clone()).await.grade,
     };
     let stem = clip
@@ -497,17 +504,27 @@ fn starts_at(now: &tonality_color::EditParams, want: &tonality_color::EditParams
 }
 
 /// `PUT /api/video/clips/{key}/edit` (and the device library's): the clip's edit, whole, made sane and kept (a field
-/// left out is as it came; `saved_edit`); answered with what was kept. Before the clip's grade changes, each piece
+/// left out is as it came; `saved_edit`; the grade's values kept to their controls' ranges, `tonality_color::ranges`);
+/// answered with what was kept, and `clamped` naming the grade's fields that were outside (`grade.saturation`; DESIGN.md
+/// §4, "Values kept to their range") where any was. Before the clip's grade changes, each piece
 /// of the person's timelines that played it with no grade of its own keeps the one it played with
 /// (`timelines::keep_looks`), so a grade made in the library never changes a timeline.
 pub async fn put_edit(
     State(app): State<Arc<App>>,
     Path(key): Path<String>,
-    Json(edit): Json<ClipEdit>,
+    Json(mut edit): Json<ClipEdit>,
 ) -> Response {
     let Some(clip) = clip_for(&app, &key).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
+    let clamped: Vec<String> = edit
+        .grade
+        .as_mut()
+        .map(tonality_color::ranges::clamp)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|f| format!("grade.{f}"))
+        .collect();
     let before = edit_of(&app, &clip).await;
     let edit = saved_edit(&before, edit.clamped(clip.duration));
     #[cfg(feature = "video-editor")]
@@ -528,7 +545,12 @@ pub async fn put_edit(
         app.store.put(EDITS, &id, &edit).await
     };
     match saved {
-        Ok(()) => Json(edit).into_response(),
+        Ok(()) if clamped.is_empty() => Json(edit).into_response(),
+        Ok(()) => {
+            let mut answer = serde_json::to_value(&edit).unwrap_or_default();
+            answer["clamped"] = clamped.into();
+            Json(answer).into_response()
+        }
         Err(e) => crate::internal(e),
     }
 }

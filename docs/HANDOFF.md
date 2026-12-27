@@ -3,7 +3,7 @@
 *Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
 Where the work stands, what waits on the owner, and what comes next. Read this first, then ARCHITECTURE.md (the
-code map) and DESIGN.md (the specification). The sections below are dated, newest first. Last updated 2026-12-26.
+code map) and DESIGN.md (the specification). The sections below are dated, newest first. Last updated 2026-12-27.
 
 ## What this repository is
 
@@ -34,6 +34,19 @@ machine without a GPU encoder catches the contract's machine-dependent values (b
 2026-12-22).
 
 **Landed since 2026-12-21** (newest first; PEER.md has the details the phone needs):
+- **Hardening and three bugs** (branch `s5-hardening`, from main, not merged; the owner's 2.1, 2.2 and 2.6–2.8 of
+  2026-12-22; PEER S-75). (1) A saved edit's values are kept to their sliders' ranges and the save's answer names each
+  (`clamped`), on every route that saves an edit (DESIGN.md §4, "Values kept to their range"): one table,
+  `tonality_color::ranges::RANGES`, which the web's sliders read (`generated/edit/ranges.ts`, `state/ranges.ts`;
+  `scripts/ranges.test.mjs` fails on a slider with ends of its own) and the phone copies
+  (`contract/server/edit-ranges.json`). A saturation of 1e308 is kept at 100; nothing is clamped on read. (2)
+  `geometry.rotate` counts quarter turns: a 90 is brought back to the 2 it rendered as, and named, rather than refused
+  (a refusal would lose the rest of the save). (3) The installer's compose sets `MALLOC_ARENA_MAX=2` (glibc's arenas
+  made the server's memory creep), as does the hand-written example. (4) A clip's Most enlargement is kept in its edit
+  (`steadyBudget`) whether or not it is steadied: it went back to 10 % on reload. (5) A folded help's links and ⓘ past
+  its line are `inert` until it is opened (`kit/Help.svelte`): Tab reached links no one could see. Smokes:
+  `editor-wide`/`-narrow` (the folded help), `video-steady` (Most enlargement after a reload), `video-grades` (a grade
+  kept to its ranges).
 - **A clip's grade is its settings, not a frame** (branch `clip-grades`, from main, not merged; PEER S-73, answering
   P-85; the owner, 2026-12-26: "just save the settings that made the grade and apply them to the clip and any later
   frame that's used for grading"; VIDEO.md, "A clip's grade"). Grade this frame opens the frame at the clip's grade
@@ -2246,14 +2259,15 @@ stand-ins inside `tonality-dev parity fixtures`, so they need no files.
 ## Next, in order
 
 1. The owner's decisions of 2026-12-22, in this order (the owner, 2026-12-23):
-   - clamp an edit's values to their sliders' ranges when saved, as `gain_db` is;
-   - `MALLOC_ARENA_MAX=2` in the installer (glibc's arenas make the server's memory creep; it isn't a leak);
+   - ~~clamp an edit's values to their sliders' ranges when saved, as `gain_db` is~~ (branch `s5-hardening`);
+   - ~~`MALLOC_ARENA_MAX=2` in the installer (glibc's arenas make the server's memory creep; it isn't a leak)~~
+     (branch `s5-hardening`);
    - Upright in the no-WebGPU editor, the server finding the lines;
    - one session for both sides of before/after on a ProRAW in the no-WebGPU editor;
    - the Send footage command-line tool (the device push routes, written and not mounted; the card picked by number;
      `--dry-run`);
-   - bugs: "Most enlargement" on a clip page resets on reload; hidden help links are reachable by keyboard; a
-     `geometry.rotate` of 90 is taken silently;
+   - ~~bugs: "Most enlargement" on a clip page resets on reload; hidden help links are reachable by keyboard; a
+     `geometry.rotate` of 90 is taken silently~~ (branch `s5-hardening`);
    - the icon's H raised toward 1.98 (`docs/icon/munsell_solid.py`; colour kept within 1/255).
 2. Pull requests #58 to #60 (another session's), reviewed before any merge.
 3. Tiled full-resolution develop (PORTABILITY.md, step 1) — it is also what the browser-alone export needs.

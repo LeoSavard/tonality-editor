@@ -6,6 +6,7 @@ look beside black and white, and a scanned negative's inversion. One menu, Mediu
 2026-12-21, from the phone: docs/PEER.md P-32): No film, Colour film, Black & white, Film negative. A negative is
 apart from the look in the edit, so it keeps one: under Film negative, its own controls and what it is rendered as. -->
 <script lang="ts">
+	import { span } from '$lib/state/ranges';
 	import { CHOSEN, IDLE, QUIET, chipLook } from '$lib/ui/kit/look';
 	import Help from '$lib/ui/kit/Help.svelte';
 	import Info from '$lib/ui/kit/Info.svelte';
@@ -197,8 +198,8 @@ apart from the look in the edit, so it keeps one: under Film negative, its own c
 		{@render colour?.()}
 	{/if}
 	<p class="pt-1 text-xs font-medium tracking-wide text-muted uppercase">Grain</p>
-	<Slider id="grain-amount" term="grain" label="Amount" value={edit.grain?.amount ?? 0} min={0} max={100} defaultValue={0} format={(v) => decimals(v)} onchange={(v) => setGrain('amount', v)} {oncommit} />
-	<Slider id="grain-size" label="Size" value={edit.grain?.size ?? 50} min={0} max={100} defaultValue={50} format={(v) => `${Math.round(grainMicrons(v))} µm`} onchange={(v) => setGrain('size', v)} {oncommit} />
+	<Slider id="grain-amount" term="grain" label="Amount" value={edit.grain?.amount ?? 0} {...span('grain.amount')} defaultValue={0} format={(v) => decimals(v)} onchange={(v) => setGrain('amount', v)} {oncommit} />
+	<Slider id="grain-size" label="Size" value={edit.grain?.size ?? 50} {...span('grain.size')} defaultValue={50} format={(v) => `${Math.round(grainMicrons(v))} µm`} onchange={(v) => setGrain('size', v)} {oncommit} />
 	{@render layers?.()}
 	<Help>Zoom in to see grain as exported; the preview softens it.</Help>
 </div>

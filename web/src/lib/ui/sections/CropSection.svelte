@@ -3,6 +3,7 @@ Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality
 Crop and straighten (DESIGN.md §15). The geometry is fitted by the page — it needs the picture's size and the
 colour packer — so this section only asks for changes; the crop itself is drawn on the photo (CropOverlay). -->
 <script lang="ts">
+	import { span } from '$lib/state/ranges';
 	import { chipLook } from '$lib/ui/kit/look';
 	import Help from '$lib/ui/kit/Help.svelte';
 	import Slider from '$lib/ui/Slider.svelte';
@@ -89,9 +90,9 @@ colour packer — so this section only asks for changes; the crop itself is draw
 		</div>
 		{#if uprightNote}<p class="text-xs text-muted">{uprightNote}</p>{/if}
 	{/if}
-	<Slider id="geo-angle" term="crop" label="Straighten" value={g.angle} min={-45} max={45} step={0.1} defaultValue={0} bipolar disabled={readOnly} format={(v) => `${signed(v, 1)}°`} onchange={(v) => ongeometry({ angle: v })} {oncommit} />
-	<Slider id="geo-vertical" term="keystone" label="Vertical" value={g.vertical} min={-100} max={100} defaultValue={0} bipolar disabled={readOnly} format={(v) => signed(v)} onchange={(v) => ongeometry({ vertical: v })} {oncommit} />
-	<Slider id="geo-horizontal" label="Horizontal" value={g.horizontal} min={-100} max={100} defaultValue={0} bipolar disabled={readOnly} format={(v) => signed(v)} onchange={(v) => ongeometry({ horizontal: v })} {oncommit} />
-	<Slider id="geo-aspect" label="Aspect" value={g.aspect} min={-100} max={100} defaultValue={0} bipolar disabled={readOnly} format={(v) => signed(v)} onchange={(v) => ongeometry({ aspect: v })} {oncommit} />
+	<Slider id="geo-angle" term="crop" label="Straighten" value={g.angle} {...span('geometry.angle')} step={0.1} defaultValue={0} bipolar disabled={readOnly} format={(v) => `${signed(v, 1)}°`} onchange={(v) => ongeometry({ angle: v })} {oncommit} />
+	<Slider id="geo-vertical" term="keystone" label="Vertical" value={g.vertical} {...span('geometry.vertical')} defaultValue={0} bipolar disabled={readOnly} format={(v) => signed(v)} onchange={(v) => ongeometry({ vertical: v })} {oncommit} />
+	<Slider id="geo-horizontal" label="Horizontal" value={g.horizontal} {...span('geometry.horizontal')} defaultValue={0} bipolar disabled={readOnly} format={(v) => signed(v)} onchange={(v) => ongeometry({ horizontal: v })} {oncommit} />
+	<Slider id="geo-aspect" label="Aspect" value={g.aspect} {...span('geometry.aspect')} defaultValue={0} bipolar disabled={readOnly} format={(v) => signed(v)} onchange={(v) => ongeometry({ aspect: v })} {oncommit} />
 	<Help>Drag corners or edges to crop, inside to move.</Help>
 </div>

@@ -1085,6 +1085,11 @@ struct EditState {
     /// The virtual copy this is, when it is one (module `copies`).
     #[serde(skip_serializing_if = "Option::is_none")]
     copy: Option<tonality_xmp::VirtualCopy>,
+    /// The fields of the edit sent that were outside the range their control offers, by their paths in the edit
+    /// (`saturation`, `geometry.rotate`, `masks[1].exposure`), kept to it before it was saved (`tonality_color::ranges`;
+    /// DESIGN.md §4, "Values kept to their range"): `edit` holds what was kept. Left out when none was.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    clamped: Vec<String>,
     /// The photo's virtual copies, so the editor can list them and move between them. A build without the
     /// module still reads them from the sidecar, and keeps them there.
     copies: Vec<tonality_xmp::VirtualCopy>,
@@ -1129,6 +1134,7 @@ impl EditState {
             saved_for,
             copy: this,
             copies: history.copies,
+            clamped: Vec::new(),
         })
     }
 
@@ -1171,12 +1177,14 @@ async fn get_edit(State(app): State<Arc<App>>, Path(key): Path<String>) -> Respo
 #[error("the edit changed since it was loaded")]
 struct Stale;
 
-/// What a change to a sidecar did to its history, beyond the edit it leaves: a save forked, merged, or clashed.
+/// What a change to a sidecar did to its history, beyond the edit it leaves: a save forked, merged, or clashed, and
+/// the fields of the edit sent that were kept to their range before it was saved.
 #[derive(Default)]
 struct Outcome {
     forked: bool,
     merged: Option<tonality_xmp::Merged>,
     conflict: Option<tonality_xmp::Conflict>,
+    clamped: Vec<String>,
 }
 
 impl From<bool> for Outcome {
@@ -1194,6 +1202,7 @@ impl From<tonality_xmp::Committed> for Outcome {
             forked: c.forked,
             merged: c.merged,
             conflict: c.conflict,
+            clamped: Vec::new(),
         }
     }
 }
@@ -1221,7 +1230,7 @@ async fn write_sidecar<O: Into<Outcome>>(
         let saved = tonality_xmp::update(&path, &roots, |doc| {
             let done: Outcome = change(doc)?.into();
             let mut s = EditState::of(doc, &key, copy.as_deref(), write, done.forked)?;
-            (s.merged, s.conflict) = (done.merged, done.conflict);
+            (s.merged, s.conflict, s.clamped) = (done.merged, done.conflict, done.clamped);
             state = Some(s);
             Ok(())
         });
@@ -1328,7 +1337,8 @@ async fn put_edit(
             )
                 .into_response();
         }
-        SaveBody::Bare(edit) => {
+        SaveBody::Bare(mut edit) => {
+            let clamped = tonality_color::ranges::clamp(&mut edit);
             let Some(if_match) = if_match else {
                 return (
                     StatusCode::PRECONDITION_REQUIRED,
@@ -1354,10 +1364,17 @@ async fn put_edit(
                     },
                     &key,
                 )
+                .map(|c| Outcome {
+                    clamped: clamped.clone(),
+                    ..Outcome::from(c)
+                })
             })
             .await;
         }
     };
+    let mut save = save;
+    // Each value kept to the range its control offers (DESIGN.md §4, "Values kept to their range"), and named.
+    let clamped = tonality_color::ranges::clamp(&mut save.edit);
     let into = copy.clone();
     write_sidecar(&app, &key.clone(), copy, &rec, move |doc| {
         let c = Commit {
@@ -1369,7 +1386,10 @@ async fn put_edit(
             by: Some(&by),
             resolves: save.resolves.as_deref(),
         };
-        doc.commit_to(into.as_deref(), &c, &key)
+        doc.commit_to(into.as_deref(), &c, &key).map(|c| Outcome {
+            clamped: clamped.clone(),
+            ..Outcome::from(c)
+        })
     })
     .await
 }

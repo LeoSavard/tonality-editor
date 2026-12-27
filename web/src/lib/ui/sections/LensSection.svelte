@@ -2,6 +2,7 @@
 Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 Lens correction (DESIGN.md §15): the file's own profile or lensfun's, a switch, and each correction's strength. -->
 <script lang="ts">
+	import { span } from '$lib/state/ranges';
 	import Chip from '$lib/ui/kit/Chip.svelte';
 	import More from '$lib/ui/kit/More.svelte';
 	import Help from '$lib/ui/kit/Help.svelte';
@@ -59,26 +60,26 @@ Lens correction (DESIGN.md §15): the file's own profile or lensfun's, a switch,
 		{/if}
 		{#if edit.lens}
 			{#if profile.distortion}
-				<Slider id="lens-distortion" term="lens-distortion" label="Distortion" value={edit.lens.distortion} min={0} max={200} defaultValue={100} format={(v) => `${decimals(v)} %`} onchange={(v) => setStrength('distortion', v)} {oncommit} />
+				<Slider id="lens-distortion" term="lens-distortion" label="Distortion" value={edit.lens.distortion} {...span('lens.distortion')} defaultValue={100} format={(v) => `${decimals(v)} %`} onchange={(v) => setStrength('distortion', v)} {oncommit} />
 			{/if}
 			{#if profile.caRed || profile.caBlue}
-				<Slider id="lens-ca" term="chromatic-aberration" label="Chromatic aberration" value={edit.lens.lateralCa} min={0} max={200} defaultValue={100} format={(v) => `${decimals(v)} %`} onchange={(v) => setStrength('lateralCa', v)} {oncommit} />
+				<Slider id="lens-ca" term="chromatic-aberration" label="Chromatic aberration" value={edit.lens.lateralCa} {...span('lens.lateralCa')} defaultValue={100} format={(v) => `${decimals(v)} %`} onchange={(v) => setStrength('lateralCa', v)} {oncommit} />
 			{/if}
 			{#if profile.vignetting}
-				<Slider id="lens-vignetting" term="vignetting" label="Vignetting" value={edit.lens.vignetting} min={0} max={200} defaultValue={100} format={(v) => `${decimals(v)} %`} onchange={(v) => setStrength('vignetting', v)} {oncommit} />
+				<Slider id="lens-vignetting" term="vignetting" label="Vignetting" value={edit.lens.vignetting} {...span('lens.vignetting')} defaultValue={100} format={(v) => `${decimals(v)} %`} onchange={(v) => setStrength('vignetting', v)} {oncommit} />
 			{/if}
 		{/if}
 	{/if}
 	<More name="lens" label="Defringe">
-		<Slider id="fringe-purple" label="Purple" value={fringe.purple} min={0} max={100} defaultValue={0} format={(v) => decimals(v)} onchange={(v) => setFringe({ purple: v })} {oncommit} />
+		<Slider id="fringe-purple" label="Purple" value={fringe.purple} {...span('defringe.purple')} defaultValue={0} format={(v) => decimals(v)} onchange={(v) => setFringe({ purple: v })} {oncommit} />
 		{#if fringe.purple > 0}
-			<Slider id="fringe-purple-from" label="Purple hues from" value={fringe.purpleHue[0]} min={0} max={360} defaultValue={280} format={(v) => `${decimals(v)}°`} onchange={(v) => setFringe({ purpleHue: [v, fringe.purpleHue[1]] })} {oncommit} />
-			<Slider id="fringe-purple-to" label="to" value={fringe.purpleHue[1]} min={0} max={360} defaultValue={345} format={(v) => `${decimals(v)}°`} onchange={(v) => setFringe({ purpleHue: [fringe.purpleHue[0], v] })} {oncommit} />
+			<Slider id="fringe-purple-from" label="Purple hues from" value={fringe.purpleHue[0]} {...span('defringe.purpleHue[]')} defaultValue={280} format={(v) => `${decimals(v)}°`} onchange={(v) => setFringe({ purpleHue: [v, fringe.purpleHue[1]] })} {oncommit} />
+			<Slider id="fringe-purple-to" label="to" value={fringe.purpleHue[1]} {...span('defringe.purpleHue[]')} defaultValue={345} format={(v) => `${decimals(v)}°`} onchange={(v) => setFringe({ purpleHue: [fringe.purpleHue[0], v] })} {oncommit} />
 		{/if}
-		<Slider id="fringe-green" label="Green" value={fringe.green} min={0} max={100} defaultValue={0} format={(v) => decimals(v)} onchange={(v) => setFringe({ green: v })} {oncommit} />
+		<Slider id="fringe-green" label="Green" value={fringe.green} {...span('defringe.green')} defaultValue={0} format={(v) => decimals(v)} onchange={(v) => setFringe({ green: v })} {oncommit} />
 		{#if fringe.green > 0}
-			<Slider id="fringe-green-from" label="Green hues from" value={fringe.greenHue[0]} min={0} max={360} defaultValue={120} format={(v) => `${decimals(v)}°`} onchange={(v) => setFringe({ greenHue: [v, fringe.greenHue[1]] })} {oncommit} />
-			<Slider id="fringe-green-to" label="to" value={fringe.greenHue[1]} min={0} max={360} defaultValue={165} format={(v) => `${decimals(v)}°`} onchange={(v) => setFringe({ greenHue: [fringe.greenHue[0], v] })} {oncommit} />
+			<Slider id="fringe-green-from" label="Green hues from" value={fringe.greenHue[0]} {...span('defringe.greenHue[]')} defaultValue={120} format={(v) => `${decimals(v)}°`} onchange={(v) => setFringe({ greenHue: [v, fringe.greenHue[1]] })} {oncommit} />
+			<Slider id="fringe-green-to" label="to" value={fringe.greenHue[1]} {...span('defringe.greenHue[]')} defaultValue={165} format={(v) => `${decimals(v)}°`} onchange={(v) => setFringe({ greenHue: [fringe.greenHue[0], v] })} {oncommit} />
 		{/if}
 		<Help>Removes purple and green fringes on contrasty edges, not purple or green things. <Info term="chromatic-aberration" label="a colour fringe" /></Help>
 	</More>

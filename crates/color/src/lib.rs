@@ -28,6 +28,7 @@ pub mod noise;
 pub mod params;
 pub mod parity;
 pub mod process;
+pub mod ranges;
 pub mod slide;
 pub mod spectral;
 mod spectral_data;
