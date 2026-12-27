@@ -28,7 +28,9 @@ VALUES = range(1, 10)                      # Munsell values 1..9 (N1..N9)
 CHROMA_STEP = 2
 CHROMA_MAX = 40                            # search limit; the gamut stops far below
 
-H = 1.75                                   # height of one value step
+# Height of one value step, per gamut: the server's sRGB icon keeps its proportions (1.75); the phone's Display P3
+# icon stands taller (1.98, the owner's pick of 2026-12-27).
+H = {"sRGB": 1.75, "Display P3": 1.98}[GAMUT]
 K = 0.42                                   # radius per chroma unit
 CYL_RADIUS = 0.9                           # neutral cylinder radius
 GAP = 0.02                                 # gap between blocks

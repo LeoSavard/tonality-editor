@@ -57,6 +57,9 @@ pub mod presets;
 pub mod proof;
 #[cfg(all(feature = "devices", feature = "video"))]
 pub mod push;
+// The Send footage command-line tool, handed out by this server (docs/SEND.md).
+#[cfg(all(feature = "devices", feature = "video"))]
+pub mod send_tool;
 #[cfg(feature = "immich")]
 pub mod signin;
 #[cfg(feature = "film")]
@@ -1634,6 +1637,55 @@ async fn sample(
     .await
 }
 
+/// `POST /api/assets/{key}/upright` — Upright for an editor without WebGPU: the proxy WebGPU would have on this screen
+/// developed with the edit, its lines found and the geometry stood up as the browser does it
+/// (`tonality_worker::UprightRequest`, without the key and path; `proof` as for the preview). `{ geometry }`, null
+/// when the photo hasn't the lines the mode needs.
+async fn upright(
+    State(app): State<Arc<App>>,
+    Path(key): Path<String>,
+    Json(mut body): Json<serde_json::Value>,
+) -> Response {
+    let Some(rec) = asset_for(&app, &key).await else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let Some(fields) = body.as_object_mut() else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    fields.insert("key".into(), key.into());
+    fields.insert("path".into(), serde_json::json!(rec.path));
+    let display = fields
+        .get("colorSpace")
+        .and_then(|d| serde_json::from_value(d.clone()).ok())
+        .unwrap_or_default();
+    let proof = proof_for_worker(&app, fields.get("proof"), display).await;
+    fields.insert("proof".into(), proof);
+    relay(
+        app.http
+            .post(app.worker("/v1/upright"))
+            .json(&body)
+            .send()
+            .await,
+    )
+    .await
+}
+
+/// `GET /api/assets/{key}/sessions` — what the worker holds of a photo and how often it decoded it whole since it
+/// started: `{ held: [{ toneMap, megabytes }], opening, decodes: { sessions, proxies } }` (`tonality_worker::Decodes`).
+/// For a test, or a person looking into the server's memory.
+async fn sessions(State(app): State<Arc<App>>, Path(key): Path<String>) -> Response {
+    if asset_for(&app, &key).await.is_none() {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    relay(
+        app.http
+            .get(app.worker(&format!("/v1/assets/{key}/sessions")))
+            .send()
+            .await,
+    )
+    .await
+}
+
 /// `POST /api/assets/{key}/spot-source` — where a new heal or clone takes its patch from, chosen on the server for an
 /// editor without WebGPU as the browser chooses it (`tonality_worker::SpotSourceRequest`, without the key and path).
 async fn spot_source(
@@ -1822,6 +1874,12 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
             "/api/device/assets/{key}/claim/answer",
             axum::routing::post(device_assets::answer),
         );
+    // The Send footage command-line tool and its installer, this server's address in each (docs/SEND.md): under the
+    // prefix without a token (`devices::layer`), as a computer has none before it pairs.
+    #[cfg(all(feature = "devices", feature = "video"))]
+    let api = api
+        .route(send_tool::SCRIPT_PATH, get(send_tool::script))
+        .route(send_tool::INSTALL_PATH, get(send_tool::install));
     // A proved photo's model masks, made by the server's models for the phone in place of its own (module `masks`):
     // as `/api/assets/{key}/masks` gives them.
     #[cfg(all(feature = "devices", feature = "masks"))]
@@ -2069,6 +2127,8 @@ pub fn router(app: Arc<App>, web: Router<()>) -> Router {
             "/api/assets/{key}/spot-source",
             axum::routing::post(spot_source),
         )
+        .route("/api/assets/{key}/upright", axum::routing::post(upright))
+        .route("/api/assets/{key}/sessions", get(sessions))
         .route("/api/exports", axum::routing::post(export::create))
         .route("/api/exports/{id}", get(export::status))
         .route("/api/exports/{id}/events", get(export::events))

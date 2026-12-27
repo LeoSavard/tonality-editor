@@ -396,6 +396,17 @@ fn bearer(headers: &HeaderMap) -> Option<&str> {
         .filter(|t| !t.is_empty())
 }
 
+/// The Send footage tool's files (`send_tool`), served under the prefix without a token.
+#[cfg(feature = "video")]
+fn tool_file(path: &str) -> bool {
+    crate::send_tool::open(path)
+}
+
+#[cfg(not(feature = "video"))]
+fn tool_file(_path: &str) -> bool {
+    false
+}
+
 fn unauthorized() -> Response {
     (
         StatusCode::UNAUTHORIZED,
@@ -436,7 +447,7 @@ pub async fn layer(State(app): State<Arc<App>>, mut req: Request, next: Next) ->
             .into_response();
     }
     req.extensions_mut().insert(Client(addr.clone()));
-    if req.uri().path() == PAIR {
+    if req.uri().path() == PAIR || tool_file(req.uri().path()) {
         return next.run(req).await;
     }
     let found = match bearer(req.headers()) {
@@ -493,10 +504,14 @@ pub struct PairingCode {
     /// The QR code, as an SVG.
     qr: String,
     expires_in: u64,
+    /// For a computer: the line its Terminal runs to install the Send footage tool and pair with this code
+    /// (`send_tool`); absent without module `video`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    install: Option<String>,
 }
 
 /// The address a phone reaches this server at: `[devices] public_url`, else the one this request came to.
-fn server_url(app: &App, headers: &HeaderMap) -> String {
+pub(crate) fn server_url(app: &App, headers: &HeaderMap) -> String {
     if let Some(url) = &app.config.devices.public_url {
         return url.trim_end_matches('/').to_string();
     }
@@ -545,8 +560,9 @@ fn qr_svg(text: &str) -> String {
     )
 }
 
-/// `POST /api/devices/pairings` — a code to pair a phone with, for whoever is asking. It works once, for ten
-/// minutes.
+/// `POST /api/devices/pairings` — a code to pair a phone or a computer with, for whoever is asking. It works once,
+/// for ten minutes. The device it pairs may not open the library until its person allows it in Settings → Devices
+/// (the owner, 2026-12-27: a computer set up on the Send footage page too, exactly as a phone).
 pub async fn make_pairing(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
     app.store.sweep(PAIRINGS, CODE_LIFE).await;
     let code = random_hex(16);
@@ -566,12 +582,17 @@ pub async fn make_pairing(State(app): State<Arc<App>>, headers: HeaderMap) -> Re
     }
     let server = server_url(&app, &headers);
     let link = format!("tonalite://pair?server={}&code={code}", encode(&server));
+    #[cfg(feature = "video")]
+    let install = Some(crate::send_tool::install_line(&server, &code));
+    #[cfg(not(feature = "video"))]
+    let install = None;
     Json(PairingCode {
         qr: qr_svg(&link),
         code,
         server,
         link,
         expires_in: CODE_LIFE.as_secs(),
+        install,
     })
     .into_response()
 }
@@ -1104,7 +1125,24 @@ pub(crate) mod tests {
             ("POST", "/api/device/push/plan"),
             ("POST", "/api/device/push/uploads"),
             ("GET", "/api/device/push/uploads/nothing"),
+            ("PATCH", "/api/device/push/uploads/nothing"),
+            ("DELETE", "/api/device/push/uploads/nothing"),
         ];
+        // Without a token, or with one no device holds: refused before anything else (from another address, which
+        // these failures send waiting for an hour).
+        for (method, uri) in &asks {
+            for t in [None, Some("0".repeat(64))] {
+                let mut r = request(method, uri, t.as_deref(), Some(serde_json::json!({})));
+                r.headers_mut()
+                    .insert("x-forwarded-for", "198.51.100.9".parse().unwrap());
+                let resp = routes.clone().oneshot(r).await.unwrap();
+                assert_eq!(
+                    resp.status(),
+                    StatusCode::UNAUTHORIZED,
+                    "{method} {uri} with token {t:?}"
+                );
+            }
+        }
         for (method, uri) in &asks {
             let resp = routes
                 .clone()
@@ -1146,6 +1184,152 @@ pub(crate) mod tests {
                 "{method} {uri} once the library is open"
             );
         }
+    }
+
+    /// A computer set up on the Send footage page pairs as a phone does (the owner, 2026-12-27): the code's answer
+    /// carries the line that installs the tool, the device may not send until its person gives it library access in
+    /// Settings → Devices, and may once they have.
+    #[cfg(feature = "video")]
+    #[tokio::test]
+    async fn a_computer_pairs_as_a_phone_does() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = app(tmp.path());
+        let routes = routes(&app);
+        let resp = routes
+            .clone()
+            .oneshot(request("POST", "/api/devices/pairings", None, None))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let made = json(resp).await;
+        let computer = made["code"].as_str().unwrap();
+        assert_eq!(
+            made["install"],
+            serde_json::json!(format!(
+                "curl -fsSL https://localhost{} | sh -s -- {computer}",
+                crate::send_tool::INSTALL_PATH
+            ))
+        );
+        let v = json(paired(&routes, computer).await).await;
+        let (token, id) = (
+            v["token"].as_str().unwrap().to_string(),
+            v["deviceId"].as_str().unwrap().to_string(),
+        );
+        let caps = json(
+            routes
+                .clone()
+                .oneshot(request(
+                    "GET",
+                    "/api/device/capabilities",
+                    Some(&token),
+                    None,
+                ))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(caps["device"]["grants"], serde_json::json!(["helper"]));
+        let plan = || {
+            request(
+                "POST",
+                "/api/device/push/plan",
+                Some(&token),
+                Some(serde_json::json!({ "files": [] })),
+            )
+        };
+        let resp = routes.clone().oneshot(plan()).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+        let body = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        // The sentence the tool tells apart from any other refusal.
+        assert!(
+            String::from_utf8_lossy(&body)
+                .starts_with("This device may not open the server's library."),
+            "{body:?}"
+        );
+        routes
+            .clone()
+            .oneshot(request(
+                "PUT",
+                &format!("/api/devices/{id}/grants"),
+                None,
+                Some(serde_json::json!({ "library": true })),
+            ))
+            .await
+            .unwrap();
+        let resp = routes.clone().oneshot(plan()).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+    }
+
+    /// The Send footage tool and its installer are served under the prefix without a token, this server's address in
+    /// each, and over HTTPS only, as everything there is; nothing else beside them is open.
+    #[cfg(feature = "video")]
+    #[tokio::test]
+    async fn the_tools_files_need_no_token() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = app(tmp.path());
+        let routes = Router::new()
+            .route(crate::send_tool::SCRIPT_PATH, get(crate::send_tool::script))
+            .route(
+                crate::send_tool::INSTALL_PATH,
+                get(crate::send_tool::install),
+            )
+            .route("/api/device/capabilities", get(capabilities))
+            .layer(axum::middleware::from_fn_with_state(app.clone(), layer))
+            .with_state(app.clone());
+        for path in [
+            crate::send_tool::SCRIPT_PATH,
+            crate::send_tool::INSTALL_PATH,
+        ] {
+            let resp = routes
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .uri(path)
+                        .header("x-forwarded-proto", "https")
+                        .header("x-forwarded-for", "203.0.113.7")
+                        .header("x-forwarded-host", "photos.example.com")
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(resp.status(), StatusCode::OK, "{path}");
+            assert!(
+                resp.headers()[header::CONTENT_TYPE]
+                    .to_str()
+                    .unwrap()
+                    .starts_with("text/x-shellscript")
+            );
+            let body = axum::body::to_bytes(resp.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            let text = String::from_utf8(body.to_vec()).unwrap();
+            assert!(
+                text.contains("\nbaked_server='https://photos.example.com'\n"),
+                "{path}"
+            );
+            // Straight from the internet over plain HTTP: refused, as every device route is.
+            let mut plain = Request::builder().uri(path).body(Body::empty()).unwrap();
+            plain
+                .extensions_mut()
+                .insert(ConnectInfo(SocketAddr::from(([203, 0, 113, 7], 40000))));
+            let resp = routes.clone().oneshot(plain).await.unwrap();
+            assert_eq!(resp.status(), StatusCode::FORBIDDEN, "{path}");
+        }
+        let resp = routes
+            .clone()
+            .oneshot(request("GET", "/api/device/send/other", None, None))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+        let resp = routes
+            .clone()
+            .oneshot(request("GET", "/api/device/capabilities", None, None))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
     }
 
     /// A photo's model masks are open to the phone only with the library, as the rest of it is.

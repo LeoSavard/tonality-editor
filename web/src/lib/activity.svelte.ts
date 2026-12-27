@@ -99,7 +99,7 @@ export function track<T>(work: Promise<T>, label = 'Processing', models = false)
 }
 
 /** The requests that are work on a photo, as opposed to saving, listing or settings, and what each is doing. */
-const PHOTO_WORK = /^\/api\/assets\/[^/]+\/(preview|proxy|masks|loupe|tile|depth|camera|focus)\b/;
+const PHOTO_WORK = /^\/api\/assets\/[^/]+\/(preview|proxy|masks|loupe|tile|depth|camera|focus|upright)\b/;
 const LABELS: Record<string, string> = {
 	preview: 'Developing the preview',
 	proxy: 'Decoding the photo',
@@ -108,7 +108,8 @@ const LABELS: Record<string, string> = {
 	tile: 'Developing the loupe',
 	depth: 'Estimating the distance',
 	camera: 'Reading the camera',
-	focus: 'Finding the focus'
+	focus: 'Finding the focus',
+	upright: 'Finding the lines'
 };
 
 export function isPhotoWork(path: string): boolean {

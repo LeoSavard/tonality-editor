@@ -338,6 +338,12 @@ should use:
 public_url = "https://photos.example.com"
 ```
 
+**Sending footage from a computer's Terminal.** The same path serves `tonality-send`, the command-line tool that sends
+a camera's card or a folder from a Mac or a Linux computer as the Send footage page does: the page's *From a
+computer's Terminal* → *Set up a computer…* shows the line to paste into that computer's Terminal (`curl -fsSL
+https://photos.example.com/api/device/send/install | sh -s -- <code>`), which installs it and pairs the computer.
+Nothing to add to the proxy: the tool and its installer are under `/api/device/`. How to use it: [SEND.md](SEND.md).
+
 **Footage from the phone.** Tonalité NLE's camera can send its takes to a folder of their own on this server, the
 videos folder, filed by day and take (`<videos>/2026/2026-12-12/<take>/mosaic.mov`). Give the container a folder for
 them, read-write, and name it:
