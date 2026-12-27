@@ -256,6 +256,34 @@ try {
 		const toggle = await visible(page.getByRole('button', { name: 'Lens correction', exact: true }));
 		if (toggle && (await toggle.getAttribute('aria-pressed')) === 'true') await set('lens-distortion', 80).catch(() => {});
 	});
+	await step('a folded help keeps its links out of the tab order', async () => {
+		// Defringe's help is longer than its line: folded, its ⓘ past the line can't be reached by keyboard (`inert`),
+		// as the eye can't see it; opened, it can; folded again, it can't (the bug: Tab reached links no one could see).
+		const fold = await visible(page.locator('details', { has: page.locator('summary', { hasText: /^Defringe$/ }) }));
+		if (!fold) throw new Error('no Defringe fold in Lens');
+		if (!(await fold.evaluate((d) => d.open))) await fold.locator('summary').click();
+		const reach = () =>
+			fold.evaluate((d) => {
+				const b = d.querySelector('button[aria-label="What is a colour fringe?"]');
+				if (!b) return null;
+				b.focus();
+				const focused = document.activeElement === b;
+				b.blur();
+				const p = b.closest('p');
+				return { focused, inert: !!b.closest('[inert]'), clipped: p.scrollHeight > p.clientHeight + 1 };
+			});
+		const toggle = fold.locator('button[aria-expanded]').last();
+		const folded = await reach();
+		if (!folded) throw new Error("no ⓘ in Defringe's help");
+		if (!folded.clipped) throw new Error("Defringe's help fits its line: nothing is folded to check");
+		if (folded.focused || !folded.inert) throw new Error(`a folded help's ⓘ is reachable by keyboard (${JSON.stringify(folded)})`);
+		await toggle.click();
+		const open = await reach();
+		if (!open.focused || open.inert) throw new Error(`an opened help's ⓘ can't be reached (${JSON.stringify(open)})`);
+		await toggle.click();
+		const again = await reach();
+		if (again.focused || !again.inert) throw new Error(`folded again, its ⓘ is still reachable (${JSON.stringify(again)})`);
+	});
 	await step('undo and redo', async () => {
 		await click('Undo');
 		await click('Redo');
