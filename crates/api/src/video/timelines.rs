@@ -265,6 +265,50 @@ async fn keep(app: &App, t: &Timeline) -> anyhow::Result<()> {
         .map(|_| ())
 }
 
+/// Before clip `key`'s grade in the library changes from `old` (`None`: as it came): each piece of the person's
+/// timelines that plays the clip with no grade of its own is given `old` (an identity grade for none), so no
+/// timeline's look changes under the person (docs/VIDEO.md, "A clip's grade"; the phone's P-85, 4; PEER S-73). The
+/// server does it wherever a library grade is saved (`video::put_edit`, for the browser and the devices), so a
+/// client that forgets can't change a timeline; one that does it first finds nothing left to do. Each timeline
+/// changed is a version of its own, made from its head, and heard on the event stream. How many were changed.
+pub(crate) async fn keep_looks(
+    app: &App,
+    key: &str,
+    old: Option<&tonality_color::EditParams>,
+) -> anyhow::Result<usize> {
+    let grade = old.cloned().unwrap_or_default();
+    let _writing = WRITES.lock().await;
+    let mut changed = 0;
+    for (id, before) in kept(app).await {
+        let mut t = before.clone();
+        if !t.keep_grade(key, &grade) {
+            continue;
+        }
+        let now = now_ms();
+        let begun = Versions::begin(&content(&before), before.updated);
+        let sent = content(&t);
+        let mut outcome = None;
+        app.store
+            .update::<Versions>(VERSIONS, &versions_id(&id), |v| {
+                let mut v = v.unwrap_or(begun);
+                outcome = v
+                    .save(&sent, None, None, now)
+                    .map(|s| (s, v.content_of(&v.head)));
+                v
+            })
+            .await?;
+        let Some((saved, Some(now_is))) = outcome else {
+            anyhow::bail!("timeline {id}: its head isn't among its versions");
+        };
+        let mut t: Timeline = serde_json::from_value(now_is)?;
+        t.updated = now;
+        keep(app, &t).await?;
+        crate::events::timeline(app, &id, &saved.head, t.updated, false);
+        changed += 1;
+    }
+    Ok(changed)
+}
+
 /// `PUT /api/video/timelines/{id}`: the timeline, checked as the prototype checks it against the clips here, and
 /// kept as a version; answered with what was kept (stamped now), with `head`, and `merged` or `conflict` and
 /// `forked` where it was made from a version since moved past (`If-Match`). A save from a version not here (deleted)
@@ -969,9 +1013,10 @@ pub(crate) fn prepare(
         })
         .collect();
     // Each overlay (left out where there are none): where and how it lies, with a video's clip and the clip's own
-    // edit (its grade, turn, steadying, level and mute), which the worker cuts by the overlay's in and out; or a
-    // picture's file (brought in from the phone: `footage::picture`); or a title's words and look, which the worker
-    // draws. A picture has no edit yet: the worker takes one (`edit`, its grade) where one comes.
+    // edit (its turn, steadying, level and mute) with the overlay's own grade where it has one, else the clip's
+    // (`Overlay::edit`, as an item's), which the worker cuts by the overlay's in and out; or a picture's file (brought
+    // in from the phone: `footage::picture`); or a title's words and look, which the worker draws. A picture has no
+    // edit yet: the worker takes one (`edit`, its grade) where one comes.
     let mut overlays = Vec::new();
     for (i, o) in overlay::of(t).iter().enumerate() {
         // A title: its words and look (the phone's defaults where a field is missing), no file, no clip.
@@ -1014,7 +1059,7 @@ pub(crate) fn prepare(
         if let Err(e) = o.check(i, Some(clip.duration)) {
             return Err((StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")));
         }
-        let edit = edits.get(&o.key).cloned().unwrap_or_default();
+        let edit = o.edit(&edits.get(&o.key).cloned().unwrap_or_default());
         overlays.push(with_fades(
             json!({
                 "path": app.video.source_path(clip), "clip": clip, "edit": edit.of_stored(clip),
@@ -1122,6 +1167,142 @@ fn fail(job: &crate::export::Job, why: &str, retryable: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A clip of four seconds in the first folder of footage, and an app whose first folder that is.
+    fn graded_app(tmp: &std::path::Path) -> (Arc<App>, Clip) {
+        let films = tmp.join("films");
+        std::fs::create_dir_all(&films).unwrap();
+        let mut config = crate::config::Config::default();
+        config.server.state_dir = tmp.join("state");
+        config.video.folders = vec![films];
+        let clip: Clip = serde_json::from_value(json!({
+            "key": "a".repeat(40), "rel": "red.mp4", "root": 0, "name": "red.mp4", "size": 1, "duration": 4.0,
+            "width": 1920, "height": 1080, "fpsNum": 30, "fpsDen": 1, "codec": "hevc", "codecTag": "hvc1",
+            "bits": 10, "fullRange": false, "colour": "hlg", "rotation": 0, "hasAudio": false, "timecode": null,
+            "created": null, "camera": null,
+        }))
+        .unwrap();
+        (App::new(config).unwrap(), clip)
+    }
+
+    /// What the export sends the worker of each piece's grade (PEER S-73): a storyline clip's own and a video
+    /// overlay's own over their clip's, an identity one as none (nothing is developed for it), the clip's where a
+    /// piece has none.
+    #[tokio::test]
+    async fn each_pieces_grade_goes_to_the_worker() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (app, clip) = graded_app(tmp.path());
+        let k = clip.key.clone();
+        let mut t = Timeline::create("Grades", 1);
+        t.items = serde_json::from_value(json!([
+            { "id": "a", "key": k, "in_s": 0.0, "out_s": 1.0 },
+            { "id": "b", "key": k, "in_s": 1.0, "out_s": 2.0, "grade": { "exposure": { "ev": -1.0 } } },
+            { "id": "c", "key": k, "in_s": 2.0, "out_s": 3.0, "grade": { "processVersion": 12 } }
+        ]))
+        .unwrap();
+        t.other.insert(
+            "overlays".into(),
+            json!([
+                { "id": "o1", "key": k, "out_s": 1, "lane": 0, "grade": { "saturation": -50 } },
+                { "id": "o2", "key": k, "out_s": 1, "at_s": 1.5, "lane": 0 },
+                { "id": "o3", "key": k, "out_s": 1, "lane": 1, "grade": {} }
+            ]),
+        );
+        let mut library = tonality_color::EditParams::default();
+        library.exposure.ev = 0.6;
+        let edits = BTreeMap::from([(
+            k.clone(),
+            ClipEdit {
+                grade: Some(library),
+                ..ClipEdit::default()
+            },
+        )]);
+        let clips = BTreeMap::from([(k, clip)]);
+        let body = prepare(&app, &t, &clips, &edits, &BTreeMap::new(), Codec::Av1).unwrap();
+        let ev = |e: &serde_json::Value| e["edit"]["grade"]["exposure"]["ev"].as_f64();
+        let (items, lanes) = (&body["clips"], &body["overlays"]);
+        assert_eq!(ev(&items[0]), Some(0.6), "the clip's: {}", items[0]);
+        assert_eq!(ev(&items[1]), Some(-1.0), "its own");
+        assert!(
+            items[2]["edit"]["grade"].is_null(),
+            "its own identity: none"
+        );
+        assert_eq!(
+            lanes[0]["edit"]["grade"]["saturation"], -50.0,
+            "a lane's own"
+        );
+        assert_eq!(ev(&lanes[1]), Some(0.6), "a lane's clip's");
+        assert!(
+            lanes[2]["edit"]["grade"].is_null(),
+            "a lane's identity: none"
+        );
+
+        // A lane grade that can't be read is refused, not left out.
+        let mut bad = t.clone();
+        bad.other["overlays"][0]["grade"] = json!({ "exposure": "bright" });
+        let (status, why) =
+            prepare(&app, &bad, &clips, &edits, &BTreeMap::new(), Codec::Av1).unwrap_err();
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert!(why.contains("grade"), "{why}");
+    }
+
+    /// Before a clip's library grade changes, every piece of the person's timelines that played it with none of
+    /// its own keeps the one it played with (an identity grade for none), a version of its own; a timeline without
+    /// the clip, or whose pieces have their own, is left alone (PEER S-73).
+    #[tokio::test]
+    async fn a_library_grade_change_keeps_each_timelines_look() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (app, clip) = graded_app(tmp.path());
+        let k = clip.key.clone();
+        let mut uses = Timeline::create("Uses it", 1);
+        uses.items = serde_json::from_value(json!([
+            { "id": "a", "key": k, "in_s": 0.0, "out_s": 1.0 },
+            { "id": "b", "key": k, "in_s": 1.0, "out_s": 2.0, "grade": { "saturation": 30 } }
+        ]))
+        .unwrap();
+        uses.other.insert(
+            "overlays".into(),
+            json!([{ "id": "o", "key": k, "out_s": 1, "lane": 0 }]),
+        );
+        let mut other = Timeline::create("Another clip", 2);
+        other.items = serde_json::from_value(
+            json!([{ "id": "x", "key": "b".repeat(40), "in_s": 0.0, "out_s": 1.0 }]),
+        )
+        .unwrap();
+        for t in [&uses, &other] {
+            keep(&app, t).await.unwrap();
+        }
+        let head = versions_of(&app, &uses).await.head;
+
+        let mut old = tonality_color::EditParams::default();
+        old.exposure.ev = 0.6;
+        assert_eq!(keep_looks(&app, &k, Some(&old)).await.unwrap(), 1);
+        let now = kept(&app).await;
+        let t = &now[&uses.id];
+        assert_eq!(t.items[0].grade.as_ref().map(|g| g.exposure.ev), Some(0.6));
+        assert_eq!(t.items[1].grade.as_ref().map(|g| g.saturation), Some(30.0));
+        assert_eq!(
+            overlay::of(t)[0].grade().unwrap().map(|g| g.exposure.ev),
+            Some(0.6)
+        );
+        assert_eq!(
+            now[&other.id], other,
+            "a timeline without the clip is left alone"
+        );
+        let versions = versions_of(&app, t).await;
+        assert_ne!(versions.head, head, "kept as a version of its own");
+
+        // Every piece has its own now: nothing more to keep. A clip with none gives an identity grade.
+        assert_eq!(keep_looks(&app, &k, None).await.unwrap(), 0);
+        let mut fresh = Timeline::create("Fresh", 3);
+        fresh.items =
+            serde_json::from_value(json!([{ "id": "f", "key": k, "in_s": 0.0, "out_s": 1.0 }]))
+                .unwrap();
+        keep(&app, &fresh).await.unwrap();
+        assert_eq!(keep_looks(&app, &k, None).await.unwrap(), 1);
+        let g = kept(&app).await[&fresh.id].items[0].grade.clone().unwrap();
+        assert!(tonality_video::edit::is_identity_grade(&g));
+    }
 
     #[test]
     fn a_films_name_is_the_timelines() {

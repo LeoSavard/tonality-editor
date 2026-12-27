@@ -75,9 +75,10 @@ pub struct PictureRequest {
 
 /// An overlay as the api sends it: the timeline's (`kind`, `key`, `in_s`, `out_s`, `at_s`, `lane`, `opacity`,
 /// `transform`, and where it has them `fade_in`, `fade_out`, a video's `speed` and `sound_apart`), with a video's
-/// clip (`path`, `clip`) and the clip's own edit (its grade, turn, steadying, level and mute), which the overlay cuts
-/// by its `in_s` and `out_s`; or a picture's file (`path`, no clip); or a title's words and look (`title`, in the
-/// overlay's own fields; no path, no clip).
+/// clip (`path`, `clip`) and its edit: the clip's own (its turn, steadying, level and mute) with the overlay's own
+/// grade where it has one, else the clip's (`overlay::Overlay::edit`, as a storyline item's `Item::edit`), which the
+/// overlay cuts by its `in_s` and `out_s`; or a picture's file (`path`, no clip); or a title's words and look (`title`,
+/// in the overlay's own fields; no path, no clip).
 #[derive(Debug, Deserialize)]
 pub struct OverlayRequest {
     /// A video's file, or a picture's; none for a title.
@@ -86,7 +87,8 @@ pub struct OverlayRequest {
     /// A video's clip; none for a picture.
     #[serde(default)]
     pub clip: Option<Clip>,
-    /// A video's clip's own edit; a picture's grade, where one comes (none yet: the picture is as it is).
+    /// A video's edit, graded as the overlay is (its own grade, else its clip's); a picture's grade, where one comes
+    /// (none yet: the picture is as it is).
     #[serde(default)]
     pub edit: ClipEdit,
     #[serde(flatten)]
@@ -1271,6 +1273,15 @@ pub async fn export_handler(
         return crate::video::no_gpu();
     };
     let mut req = req;
+    // An identity grade develops nothing, a storyline clip's or a video overlay's: as it came (PEER S-73).
+    for edit in req
+        .clips
+        .iter_mut()
+        .map(|c| &mut c.edit)
+        .chain(req.overlays.iter_mut().map(|o| &mut o.edit))
+    {
+        *edit = std::mem::take(edit).settled();
+    }
     for clip in &mut req.clips {
         if let Err(e) = crate::video::as_developed(&w, &mut clip.path, &mut clip.clip) {
             return (

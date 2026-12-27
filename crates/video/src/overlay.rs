@@ -15,9 +15,11 @@
 //! Nothing is cut at the storyline's end: the timeline lasts until the last overlay ends (`Timeline::length_frames`).
 
 use serde::{Deserialize, Serialize};
+use tonality_color::EditParams;
 
 use anyhow::{Result, ensure};
 
+use crate::edit::ClipEdit;
 use crate::timeline::{Fades, Gain, SeparatedSound, Timeline, speed_of};
 use crate::transform::Transform;
 
@@ -168,6 +170,29 @@ impl Overlay {
         Gain::of(&self.other)
     }
 
+    /// A video's own grade (`grade`, an `EditParams` as a storyline item's; agreed with the phone, docs/PEER.md
+    /// S-73), kept among its own fields as it was written: `None` where it has none (or a picture's, a title's).
+    /// `Err` where one is written that can't be read (`check` refuses it).
+    pub fn grade(&self) -> Result<Option<EditParams>> {
+        match self.other.get("grade") {
+            Some(g) if self.kind == Kind::Video && !g.is_null() => {
+                Ok(Some(serde_json::from_value(g.clone())?))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// A video's clip's own edit, with this overlay's grade where it has one (an identity grade its own too: as it
+    /// came), its clip's where it has none, settled: the same rule as a storyline item's (`timeline::Item::edit`).
+    /// The overlay's in and out cut it where it is read.
+    pub fn edit(&self, clip: &ClipEdit) -> ClipEdit {
+        ClipEdit {
+            grade: self.grade().ok().flatten().or_else(|| clip.grade.clone()),
+            ..clip.clone()
+        }
+        .settled()
+    }
+
     /// A video's sound, mixed in as a separated sound is (`timeline::sound_args`, `Laid`): its cut of its clip,
     /// laid where the overlay starts, at its clip's level and mute with its own on top, at its speed keeping its
     /// pitch, with the overlay's fades, heard to its end (past the storyline's too). None is heard where it is apart
@@ -209,6 +234,9 @@ impl Overlay {
                 self.out_s <= d + 0.05,
                 "overlay {i}: in and out must lie in the clip ({d:.3} s)"
             );
+        }
+        if let Err(e) = self.grade() {
+            anyhow::bail!("overlay {i}: its grade can't be read ({e})");
         }
         Ok(())
     }
@@ -289,6 +317,51 @@ mod tests {
         // Kept as written: the timeline writes its overlays back unchanged.
         let back = serde_json::to_value(&t).unwrap();
         assert_eq!(back["overlays"][2], serde_json::json!({ "id": "c" }));
+    }
+
+    /// A video on a lane is graded as a storyline clip is: its own grade where it has one, an identity one as it
+    /// came, its clip's where it has none (PEER S-73). A grade that can't be read is refused by the export's checks.
+    #[test]
+    fn an_overlays_own_grade_is_over_its_clips() {
+        let t: Timeline = serde_json::from_value(serde_json::json!({
+            "id": "p1", "name": "x", "items": [],
+            "overlays": [
+                { "key": "k", "out_s": 1, "grade": { "exposure": { "ev": -0.5 } } },
+                { "key": "k", "out_s": 1, "lane": 1 },
+                { "key": "k", "out_s": 1, "lane": 2, "grade": { "processVersion": 12 } },
+                { "key": "k", "out_s": 1, "lane": 3, "grade": null },
+                { "kind": "picture", "key": "p", "out_s": 1, "lane": 4, "grade": { "exposure": { "ev": 1.0 } } },
+                { "key": "k", "out_s": 1, "lane": 5, "grade": { "exposure": "bright" } }
+            ]
+        }))
+        .unwrap();
+        let o = of(&t);
+        let mut library = EditParams::default();
+        library.exposure.ev = 0.8;
+        let clip = ClipEdit {
+            grade: Some(library.clone()),
+            turns: 1,
+            ..ClipEdit::default()
+        };
+        let own = o[0].edit(&clip);
+        assert_eq!(
+            (own.grade.as_ref().map(|g| g.exposure.ev), own.turns),
+            (Some(-0.5), 1),
+            "its own grade, the clip's turn"
+        );
+        assert_eq!(o[1].edit(&clip).grade, Some(library.clone()), "its clip's");
+        assert_eq!(o[2].edit(&clip).grade, None, "its own identity: as it came");
+        assert_eq!(o[3].edit(&clip).grade, Some(library), "null is none");
+        assert_eq!(o[4].grade().unwrap(), None, "a picture's isn't read yet");
+        assert!(o[5].grade().is_err());
+        assert!(o[5].check(5, Some(2.0)).is_err());
+        assert!(o[0].check(0, Some(2.0)).is_ok());
+        // Kept as the phone wrote it.
+        let back = serde_json::to_value(&t).unwrap();
+        assert_eq!(
+            back["overlays"][2]["grade"],
+            serde_json::json!({ "processVersion": 12 })
+        );
     }
 
     /// The clips an export needs include its overlays': a video's clip and a picture's key are named as missing
