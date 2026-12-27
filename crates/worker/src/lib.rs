@@ -2097,11 +2097,18 @@ async fn proxy_handler(
     State(w): State<Arc<Worker>>,
     Path(key): Path<String>,
     Query(q): Query<ProxyQuery>,
+    headers: HeaderMap,
 ) -> Response {
     let edge = q.long_edge.unwrap_or(DEFAULT_EDGE).clamp(256, 8192);
-    match w.proxy(&key, edge, q.camera_tone_map.unwrap_or(true)).await {
+    let tone_map = q.camera_tone_map.unwrap_or(true);
+    let tag = validator("proxy", &key, edge, tone_map, &cache_generation());
+    if holds(&headers, &tag) {
+        return not_modified(&tag);
+    }
+    match w.proxy(&key, edge, tone_map).await {
         Ok((width, height, bytes)) => {
             let mut h = HeaderMap::new();
+            h.insert("etag", HeaderValue::from_str(&tag).unwrap());
             h.insert(
                 "content-type",
                 HeaderValue::from_static("application/x-tonality-rgba16f"),
@@ -2121,13 +2128,18 @@ struct FocusQuery {
     camera_tone_map: Option<bool>,
 }
 
-async fn camera_handler(State(w): State<Arc<Worker>>, Path(key): Path<String>) -> Response {
+async fn camera_handler(
+    State(w): State<Arc<Worker>>,
+    Path(key): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let tag = validator("camera", &key, 0, true, &format!("c{CAMERA_GENERATION}"));
+    if holds(&headers, &tag) {
+        return not_modified(&tag);
+    }
     match w.camera_jpeg(&key).await {
         Ok(Some(jpeg)) => (
-            [
-                ("content-type", "image/jpeg"),
-                ("cache-control", "private, max-age=86400"),
-            ],
+            [("content-type", "image/jpeg"), ("etag", tag.as_str())],
             jpeg,
         )
             .into_response(),
@@ -2140,12 +2152,46 @@ async fn focus_handler(
     State(w): State<Arc<Worker>>,
     Path(key): Path<String>,
     Query(q): Query<FocusQuery>,
+    headers: HeaderMap,
 ) -> Response {
     let edge = q.edge.unwrap_or(DEFAULT_EDGE).clamp(256, 8192);
-    match w.focus(&key, edge, q.camera_tone_map.unwrap_or(true)).await {
-        Ok(bytes) => ([("content-type", "image/png")], bytes).into_response(),
+    let tone_map = q.camera_tone_map.unwrap_or(true);
+    let tag = validator("focus", &key, edge, tone_map, &cache_generation());
+    if holds(&headers, &tag) {
+        return not_modified(&tag);
+    }
+    match w.focus(&key, edge, tone_map).await {
+        Ok(bytes) => (
+            [("content-type", "image/png"), ("etag", tag.as_str())],
+            bytes,
+        )
+            .into_response(),
         Err(e) => internal(e),
     }
+}
+
+/// What a proxy, a focus mask or a camera's JPEG is, as a validator (an `ETag`): the photo's content hash, what was asked
+/// of it, and the generation of the code that made it (`cache_generation`, `CAMERA_GENERATION`), which is also what its
+/// cached file's name holds. A client keeps its copy and asks again each time it shows the photo (the API's
+/// `Cache-Control: no-cache`): the same validator is answered 304 at once, nothing built or sent, and a generation moved
+/// is the new picture at the next look rather than a day later, as a copy held for a day by its address alone was.
+fn validator(kind: &str, key: &str, edge: u32, tone_map: bool, generation: &str) -> String {
+    format!("\"{key}-{kind}-{edge}{}-{generation}\"", plain(tone_map))
+}
+
+/// The client's `If-None-Match` names `tag` (or `*`).
+fn holds(headers: &HeaderMap, tag: &str) -> bool {
+    headers
+        .get_all("if-none-match")
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(','))
+        .map(|t| t.trim().trim_start_matches("W/"))
+        .any(|t| t == tag || t == "*")
+}
+
+fn not_modified(tag: &str) -> Response {
+    (StatusCode::NOT_MODIFIED, [("etag", tag)]).into_response()
 }
 
 /// The pipeline's contract with the phone: `contract/server/pipeline.json`, written from the constants.
@@ -2155,6 +2201,37 @@ mod contract;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A proxy's validator names what made it, so a generation moved is another validator; `If-None-Match` is read as
+    /// a client sends it (several, weak, or `*`).
+    #[test]
+    fn a_proxys_validator_moves_with_the_generation() {
+        let now = validator("proxy", "abc", 2560, true, &cache_generation());
+        let before = validator("proxy", "abc", 2560, true, "pv0-g0");
+        assert_ne!(now, before);
+        assert_ne!(
+            now,
+            validator("proxy", "abc", 768, true, &cache_generation())
+        );
+        assert_ne!(
+            now,
+            validator("proxy", "abc", 2560, false, &cache_generation())
+        );
+        assert_ne!(
+            now,
+            validator("focus", "abc", 2560, true, &cache_generation())
+        );
+        let asked = |v: &str| {
+            let mut h = HeaderMap::new();
+            h.insert("if-none-match", HeaderValue::from_str(v).unwrap());
+            h
+        };
+        assert!(holds(&asked(&now), &now));
+        assert!(holds(&asked(&format!("\"x\", W/{now}")), &now));
+        assert!(holds(&asked("*"), &now));
+        assert!(!holds(&asked(&before), &now));
+        assert!(!holds(&HeaderMap::new(), &now));
+    }
 
     /// A photo LibRaw can't read (damaged, cut short) is refused with 422 and a sentence; short of memory, and anything
     /// else, is still the server's 500.
