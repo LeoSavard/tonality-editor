@@ -320,7 +320,9 @@ run "$addon" '' --all "${answers[@]}" --set heif=0 --set project=t-addon --add-o
 check "add-on: exported by its recipe" \
   grep -q -- "docker build -f $here/addons/depth-da3/Dockerfile --output type=local,dest=$addon/.addons-export/depth-da3 $here" "$STUB_LOG"
 check "add-on: then compiled into one program, into the install's addons/" \
-  grep -q -- "docker build -f $here/addons/Dockerfile --build-context onnx=$addon/.addons-export --build-arg ADD_ONS=depth-da3 --output type=local,dest=$addon/addons.new $here" "$STUB_LOG"
+  grep -q -- "docker build -f $here/addons/Dockerfile --build-context onnx=$addon/.addons-export --build-arg ADD_ONS=depth-da3 --build-arg TARGET_CACHE=install-$(printf '%s' "$here" | sha256sum | cut -c1-12) --output type=local,dest=$addon/addons.new $here" "$STUB_LOG"
+check "the image and the add-ons build into this checkout's own Cargo target" \
+  bash -c '[ "$(grep "^docker build" "$1" | grep -c -- "--build-arg TARGET_CACHE=install-$2")" = "$(grep -c "^docker build.*\(--target\|addons/Dockerfile --build-context\)" "$1")" ]' _ "$STUB_LOG" "$(printf '%s' "$here" | sha256sum | cut -c1-12)"
 check "add-on: after the image" bash -c '[ "$(grep "^docker build" "$1" | head -1 | grep -c addons/)" = 0 ]' _ "$STUB_LOG"
 check "add-on: the program in place" [ -f "$addon/addons/tonality-ml" ]
 check "add-on: its recipe's references kept beside it" [ -f "$addon/addons/references/depth-da3-synthetic.parity.json" ]
