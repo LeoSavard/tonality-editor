@@ -1238,7 +1238,7 @@ page that server publishes, and push the footage to the server that way and edit
 laptop, that would be ideal." The page first; a command-line tool later, on the same routes. Built:
 `crates/api/src/push.rs`, `web/src/lib/modules/push/`, the page at `/send`.*
 
-**Send footage** (modules `devices` and `video`, photos with `intake`, into the root `[push] photos` names or else the editing folder; `/api/capabilities`' `push`, linked from Home)
+**Send footage** (modules `devices` and `video`, photos with `intake`, into the photo folder Settings → Storage chooses, at first the root `[push] photos` names or else the editing folder; `/api/capabilities`' `push`, linked from Home)
 takes a folder from a computer — a camera's card, the phone's library drive, any folder — dropped on the page or
 picked with a folder picker. It asks the server first what it already has and shows a plan ("2 photos, 1 video, 1
 phone take to send · 4 already here · 1 not readable here · 2 left out"), with each file's place in a list that
@@ -1247,13 +1247,14 @@ then the sidecars that go beside them), with each file's share and the whole's; 
 where each file stopped, even after the page was closed and the folder chosen again. At the end it says what was
 sent, what was already here, and what was refused and why.
 
-**Where each file goes** (the server decides, from the list alone; the client never names a folder):
+**Where each file goes** (the server decides, from the list alone and the storage settings, "Storage settings" below;
+the client never names a folder). The examples are the configuration's, which stand until a scheme is saved:
 
 | What | Told by | Filed |
 |---|---|---|
-| A photo (a RAW, JPEG, HEIC, PNG, TIFF: what the editor opens), anywhere but the phone's `Pictures/` | its name (`tonality_raw::formats::is_editable`) | the photo folder: the root `[push] photos` names, else the editing folder (`intake`), by that root's storage template on the day it was taken: `2026/12.December/2026-12-17/DSC_1234.NEF` with `{{y}}/{{MM}}.{{MMMM}}/{{y}}-{{MM}}-{{dd}}/{{filename}}` |
+| A photo (a RAW, JPEG, HEIC, PNG, TIFF: what the editor opens), anywhere but the phone's `Pictures/` | its name (`tonality_raw::formats::is_editable`) | the photos' folder (`photos`: at first the root `[push] photos` names, else the editing folder, `intake`), by its scheme on the day it was taken: `2026/12.December/2026-12-17/DSC_1234.NEF` with `{{y}}/{{MM}}.{{MMMM}}/{{y}}-{{MM}}-{{dd}}/{{filename}}` |
 | Its `.xmp` (`DSC_1234.XMP`, `DSC_1234.NEF.xmp`) | the photo of that name in the same folder | beside the photo, named after it where the photo was renamed (`DSC_1234-1.XMP`) |
-| A camera's clip (`.mov`, `.mp4`, `.m4v`, `.mts`, `.m2ts`, `.mkv`; ProRes RAW in a `.mov`) | its name (`library::is_film`) | the videos folder, in the day's own folder (`[devices] videos_template`), by its own name: `2026/12.December/2026-12-17/C0001.MP4` (the owner's script's layout: no take folder) |
+| A camera's clip (`.mov`, `.mp4`, `.m4v`, `.mts`, `.m2ts`, `.mkv`; ProRes RAW in a `.mov`) | its name (`library::is_film`) | the videos folder, in the day's own folder (`clips`: at first `[devices] videos_template`), by its own name: `2026/12.December/2026-12-17/C0001.MP4` (the owner's script's layout: no take folder) |
 | Sony's clip sidecar (`C0001M01.XML`) | the clip whose name it starts with, in the same folder | beside the clip |
 | The phone's take: a folder with a `mosaic.json` (`Takes/run-<yyyyMMdd-HHmmss>-<name>/take-NN/`), every file in it, `ref/` and all | the `mosaic.json` | as the phone's own take uploads file it (DEVICES.md, "Footage"): `<the run's day>/<run>/<take>/…`, on the day the run's name says; a take's `developed….mp4` goes to Immich where footage goes there |
 | The phone's films (`Videos/…`) and pictures (`Pictures/…`, named by their keys) | the phone's library: a folder holding `Takes`, `Shots`, `Pictures` or `Exports`, at the top of what was chosen or one down | as the phone's imports are: the day's `imported` folder (a picture known by its key, `device-pictures`, so a timeline naming it finds it), or the person's Immich where footage goes there |
@@ -1280,9 +1281,12 @@ sent, what was already here, and what was refused and why.
   page's single upload removes the oldest exported photo; a folder sent at once would empty it). Each is said with a
   sentence ("There isn't room for it in the videos folder: it needs 3.1 GB, and 1.2 GB is left there, with 20 GB kept
   free.").
-- **A photo folder a library keeps** (`[push] photos`, a root Immich scans): new files are only added, by its
+- **A photo folder a library keeps** (`[push] photos`, or chosen in Settings → Storage: a root Immich scans): new files are only added, by its
   template, never one there moved, renamed or replaced, and a folder the template names that isn't there yet is made.
 - **Read-only footage.** `[video] folders` stay read only: everything goes to the videos folder, `[devices] videos`.
+- **What a plan says** is where a file goes: each file's `folder` (the folder by the name the server gives it:
+  `Library`, `Videos`) and `dest` inside it; a photo's upload keeps its plan's folder even if the settings change before
+  it arrives. Its own date, read once it has arrived, may still move it to another day's folder.
 - **Streamed, resumable.** Each file is sent in pieces (64 MB) appended where the file stands, as the phone's footage
   is (`footage.rs`), never held whole. Until its last piece it waits beside where it goes, on the same disk
   (`<videos>/.incoming/<id>.push.part`, `<photo folder>/.incoming/<id>.push.part`: no extension a library's scan such as
@@ -1342,13 +1346,14 @@ sent, what was already here, and what was refused and why.
 | DELETE | `/api/panoramas/{id}/merge` | Give the merge up, `?way=`'s or every one under way: the package (`cancelled`); `409` when none is under way |
 | GET | `/api/panoramas/{id}/files/{name}` | A file of the package as it arrived (`name` may hold its folder inside the package), with one range where asked for (`206`, `416`), `ETag` its size and time |
 
-A file of the plan: `{ path, size, modified, kind, state, ticked, day, name, to?, dest?, take?, package?, merge?,
-within?, of?, imported, why? }`:
+A file of the plan: `{ path, size, modified, kind, state, ticked, day, name, to?, dest?, folder?, take?, package?,
+merge?, within?, of?, imported, why? }`:
 - `kind` `photo`, `video`, `picture`, `export`, `take`, `panorama`, `sidecar`, `unknown` or `skipped`;
 - `state` `send`, `here`, `refused` (with `why`), `unreadable` or `skipped`; `ticked` whether it goes unless the person
   says otherwise (every `send` but the phone's exports, and their sidecars);
 - `to` `photos`, `videos`, `immich` or `panoramas`, `dest` the path inside that folder (for Immich, the name it is sent
-  as; for `panoramas`, `<package>/<name>`);
+  as; for `panoramas`, `<package>/<name>`), `folder` that folder by its name here for `photos` and `videos` (`Library`,
+  `Videos`; since 2026-12-26, "Storage settings");
 - a take's file: `take` (`run-…/take-01`) and `within` (`ref`); a panorama's: `package` (`pano-…`), `within` (empty
   for the package's own files) and `merge` (`arrival` or `later`); a sidecar: `of`, the path of its photo or clip;
 - `imported`: filed in the day's `imported` folder, as the phone's imports.
@@ -1371,6 +1376,55 @@ computer"), mounted since 2026-12-22 for the phone's panoramas: its uploads are 
 A package is seen and steered by whoever sent it and by their person, in the browser (`/api/panoramas`) and in
 library mode (`/api/device/library/panoramas`) alike. The tool gives `sha256` for each file, which is checked before the file is filed; the page doesn't, so as
 not to read a file of tens of gigabytes twice.
+
+### Storage settings
+
+*Asked by the owner on 2026-12-26: a page in the server's settings where a user configures their destination folder
+and storage scheme, kept for the phone to refer to, since "different servers will have different storage
+configurations, and the clients must respect them". Their answers: per kind, each starting from what the server did
+before; new arrivals only; the phone shows where files go, and filing stays the server's; Immich's administrator
+alone changes them where there is sign-in. Built: `crates/api/src/storage.rs`, `web/src/lib/storage/`, Settings →
+Storage (docs/UI.md, "Storage"); the phone's side is DEVICES.md, "Where files go".*
+
+Where each kind is filed comes from the **storage settings** now, never from the configuration directly:
+
+| Kind | Its folder may be | Until a scheme is saved |
+|---|---|---|
+| Photos (Send footage's, the editing folder's uploads, a panorama's merged DNG) | any photo folder but the clips' stills; one Immich files itself (`moves_files`) only where the configuration sends photos there already | `[push] photos`, else the editing folder; its `template` and `month_locale` |
+| A camera's clips | the videos folder | `[devices] videos_template`, `videos_month_locale` |
+| The phone's takes | the videos folder | the same |
+| The phone's films and pictures | the videos folder (then `imported/`), or the person's Immich ("Footage in Immich") | the same |
+
+- **What is saved:** for each kind set, its folder (by name), its scheme (a storage template ending in
+  `{{filename}}`, as `tonality_template` writes it) and its months' language, in `<state_dir>/settings/storage.json`,
+  written to a temporary file and renamed over the last (`store::write_atomic`), with a `revision` that counts the
+  saves and, for each kind, the schemes it had before. A kind not set is the configuration's; `null` sets it back.
+- **Read at every arrival.** `push` (photos and their plan's folder, clips, takes, the phone's films and pictures, a
+  panorama's merged DNG), `footage` (the phone's takes and imports, `/api/device/footage`), `intake` (an upload into
+  the editing folder: the photos' scheme where they go there, else the folder's own template) and the browser's
+  imports (`/api/video/imports`) all ask `storage::scheme`. A change applies to the next file that arrives.
+- **Nothing moves.** What was filed stays where it is: a photo sent before is still *already here* where it went (its
+  record keeps its folder); a take begun under an earlier scheme goes on filling its own folder and is found there by
+  its day and name (`footage::place` looks under each earlier scheme for its run's folder); a file of the phone's
+  imports sent again is known where it was filed. Finding a shared photo by its date (`immich_source`) searches with
+  the photos' scheme too.
+- **Checked before it is saved** (`422`, a sentence, nothing saved): the folder is one of this server's for that kind;
+  the scheme ends with `{{filename}}`, its folders hold only plain text and the date's tokens (`{{y}}`, `{{yyyy}}`,
+  `{{yy}}`, `{{MMMM}}`, `{{MMM}}`, `{{MM}}`, `{{M}}`, `{{WW}}`, `{{W}}`, `{{dd}}`, `{{d}}`, `{{filetype}}`,
+  `{{filetypefull}}`), and none leads outside the folder or into a hidden one (`tonality_template::check`); the
+  language is one the months can be named in (`en`, `fr`, `de`, `es`, `it`, `pt`, `nl`). A folder Immich files keeps
+  Immich's template; while the phone's films and pictures go to Immich, theirs isn't changed here.
+- **Who:** anyone who can use the editor, and every paired device, reads them; the server's administrator saves them
+  (an Immich administrator; anyone, without sign-in): `403` with a sentence otherwise.
+- **Not set here:** panoramas' packages stay in this server's own storage (`<state_dir>/panoramas`), outside every
+  library's scan.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/settings/storage` | `{ revision, day, kinds, languages, mayChange, who }`: each kind this server takes as the device route has it (`kind`, `label`, `folder`, `template`, `monthLocale`, `path`, `example`, `immich`), with `setHere`, `configured` (the configuration's `{ folder, template, monthLocale }`), `folders` (`[{ name, immich, own }]`, `own` Immich's scheme where it files the folder) and `presets` (`[{ name, template, path, example }]`: By day `{{y}}/{{MM}}.{{MMMM}}/{{y}}-{{MM}}-{{dd}}/{{filename}}`, By month `{{y}}/{{MM}}.{{MMMM}}/{{filename}}`, By year `{{y}}/{{filename}}`, All in one folder `{{filename}}`), every example for today |
+| PUT | `/api/settings/storage` | `{ kinds: { photos?, clips?, takes?, imports? } }`, each `{ folder, template, monthLocale }` or `null`: the kinds named, set; the others as they were. Answered as `GET`; `403`, `422` as above |
+| POST | `/api/settings/storage/example` | `{ kind, folder, template, monthLocale }`: `{ path, example }` today by that scheme, or `422` why it can't be saved; what the page shows as a scheme is written |
+| GET | `/api/device/storage` | The phone's (DEVICES.md, "Where files go") |
 
 ## The order
 

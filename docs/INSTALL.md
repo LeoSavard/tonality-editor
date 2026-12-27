@@ -347,6 +347,7 @@ them, read-write, and name it:
 videos = "/videos"        # as the container sees it: a volume such as /srv/videos:/videos
 # The day's folders, as a root's storage template: this one files a take beside videos kept by month,
 # <videos>/2026/12.December/2026-12-12/<take>/mosaic.mov. Unset: {{y}}/{{y}}-{{MM}}-{{dd}}/{{filename}}.
+# Settings → Storage can set each kind's apart, over this (docs/VIDEO.md, "Storage settings").
 videos_template = "{{y}}/{{MM}}.{{MMMM}}/{{y}}-{{MM}}-{{dd}}/{{filename}}"
 videos_month_locale = "en"  # the language of {{MMMM}}
 footage_limit = 256       # the largest file, in GB

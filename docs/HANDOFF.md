@@ -3,7 +3,7 @@
 *Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
 Where the work stands, what waits on the owner, and what comes next. Read this first, then ARCHITECTURE.md (the
-code map) and DESIGN.md (the specification). The sections below are dated, newest first. Last updated 2026-12-25.
+code map) and DESIGN.md (the specification). The sections below are dated, newest first. Last updated 2026-12-26.
 
 ## What this repository is
 
@@ -166,6 +166,25 @@ were blessed on 2026-12-22.
 (P-37) and plays the Level slider while it moves (P-38), on its branch `web-ui-port`. Answered in S-38: P-23,
 P-24, P-27, P-36, P-41. For the owner: P-25 (device routes to import and remove a colour stock) and P-42 (a panorama
 package, merged on the server and kept whole by Send footage).
+## Storage settings: where files go (2026-12-26), branch `storage-settings`
+
+The owner asked for a page in the server's settings where the destination folder and the storage scheme are set,
+kept for the phone to read once paired. Their answers: a folder and a scheme per kind (photos, a camera's clips, the
+phone's takes, the phone's films and pictures), each starting from what the server did; new arrivals only; the phone
+shows where files go and the server keeps filing; Immich's administrator alone changes them where there is sign-in.
+
+- **Built:** `crates/api/src/storage.rs` (the settings in `<state_dir>/settings/storage.json` over the configuration,
+  checked by `tonality_template::check`), read by every place that files an arrival (`push`, `footage`, `intake`, the
+  browser's imports, a panorama's merged DNG); Settings → Storage (`web/src/lib/storage/`); `GET /api/device/storage`
+  for the phone, named in capabilities, with an `ETag` and `304` (`contract/server/device-storage.json`). Docs:
+  VIDEO.md "Storage settings", DEVICES.md "Where files go", UI.md "Storage"; PEER.md S-72.
+- **Decided here, not by the owner:** the presets are By day (`{{y}}/{{MM}}.{{MMMM}}/{{y}}-{{MM}}-{{dd}}`), By month,
+  By year and All in one folder; a take keeps the folder its run began in when the takes' scheme changes; the phone's
+  imports always go under `imported/` in their day's folders; a plan's photo keeps its plan's folder; a folder Immich
+  files itself is offered for photos only where the configuration already sends photos there.
+- **Checked:** the api's tests (`storage::tests`, `tonality_template`'s `check`), `storage-smoke.mjs` in the `video`
+  profile, the push, devices, uploads and api-contract smokes.
+
 ## The everyday gate, `./dev/check` (2026-12-22, reworked 2026-12-23), branch `helper/everyday-check`
 
 The owner asked to "streamline the test suite, CI runner, crawler, regression testing, so that it takes less time for
