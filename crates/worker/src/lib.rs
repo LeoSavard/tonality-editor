@@ -188,6 +188,8 @@ pub struct Worker {
     sessions: Mutex<Vec<Session>>,
     /// Photos whose session is being opened in the background (`warm_session`).
     warming: Mutex<std::collections::HashSet<String>>,
+    /// How often each photo was decoded whole since the worker started (`GET /v1/assets/{key}/sessions`).
+    decodes: Mutex<HashMap<String, Decodes>>,
     lensfun: Arc<lensfun::Lensfun>,
     /// `tonality-ml` (module `masks`), where the program and its weights are installed; masks are unavailable
     /// without it.
@@ -367,6 +369,7 @@ impl Worker {
             export_slot: Semaphore::new(1),
             sessions: Mutex::new(Vec::new()),
             warming: Default::default(),
+            decodes: Default::default(),
             lensfun,
             #[cfg(feature = "masks")]
             // Warmed in the background when the models changed since the last start (`Ml::warm_in_background`).
@@ -690,18 +693,15 @@ impl Worker {
             .as_ref()
             .and_then(|_| self.session(key, tone_map))
             .filter(|h| h.decode == export::SourceDecode::Mosaic);
-        tokio::task::spawn_blocking(move || -> Result<()> {
+        let from_file = tokio::task::spawn_blocking(move || -> Result<bool> {
             let started = std::time::Instant::now();
             let largest = edges.iter().map(|(e, _, _)| *e).max().unwrap_or(edge);
             let derived = match (&held, gpu.as_deref()) {
                 (Some(held), Some(kit)) => derive_full(kit, held, largest)?.map(|(full, _)| full),
                 _ => None,
             };
-            let from = if derived.is_some() {
-                "its session"
-            } else {
-                "the file"
-            };
+            let from_file = derived.is_none();
+            let from = if from_file { "the file" } else { "its session" };
             let full = match derived {
                 Some(full) => full,
                 None => decode_full(&path, info.as_ref(), gpu.as_deref(), largest, tone_map)?,
@@ -713,9 +713,12 @@ impl Worker {
                 path.display(),
                 started.elapsed().as_secs_f64() * 1e3
             );
-            Ok(())
+            Ok(from_file)
         })
         .await??;
+        if from_file {
+            self.count(key, |d| d.proxies += 1);
+        }
         read_proxy(&self.proxy_path(key, edge, tone_map))
             .await
             .context("proxy was not written")
@@ -924,12 +927,60 @@ impl Held {
     }
 }
 
+/// How often a photo was decoded whole since the worker started: a session opened for it (`open_session`, its
+/// full resolution on the GPU), and a proxy decoded from its file rather than made from a session (`Worker::proxy`).
+/// What `GET /v1/assets/{key}/sessions` says, beside the sessions held, for a test or a person looking into the
+/// server's memory to count by.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Decodes {
+    pub sessions: u32,
+    pub proxies: u32,
+}
+
+/// The photos whose decodes are counted: past this many, the counts start again (they are a diagnostic, not a record).
+const DECODES_KEPT: usize = 1024;
+
 const SESSION_LIMIT: usize = 2;
 /// The most the sessions' sources may take of the GPU's memory together: two photos of 60 megapixels. The most
 /// recently used is kept even alone above it.
 const SESSION_BYTES: u64 = 1 << 30;
 
 impl Worker {
+    /// Count a decode of `key` (`Decodes`).
+    fn count(&self, key: &str, add: impl FnOnce(&mut Decodes)) {
+        let mut all = self.decodes.lock().unwrap();
+        if all.len() >= DECODES_KEPT && !all.contains_key(key) {
+            all.clear();
+        }
+        add(all.entry(key.to_string()).or_default());
+    }
+
+    /// What the worker holds of `key` and how often it decoded it (`GET /v1/assets/{key}/sessions`): each session
+    /// held, with or without the file's tone map and its size on the GPU in MB; whether one is being opened in the
+    /// background (`warm_session`); and the `Decodes` counted.
+    fn sessions_of(&self, key: &str) -> serde_json::Value {
+        let held: Vec<serde_json::Value> = self
+            .sessions
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|s| s.key == key)
+            .map(
+                |s| serde_json::json!({ "toneMap": s.tone_map, "megabytes": s.held.bytes() >> 20 }),
+            )
+            .collect();
+        let decodes = self
+            .decodes
+            .lock()
+            .unwrap()
+            .get(key)
+            .copied()
+            .unwrap_or_default();
+        let opening = self.warming.lock().unwrap().contains(key);
+        serde_json::json!({ "held": held, "opening": opening, "decodes": decodes })
+    }
+
     /// The session of `key` decoded with or without its tone map, made the most recently used.
     fn session(&self, key: &str, tone_map: bool) -> Option<Held> {
         let mut sessions = self.sessions.lock().unwrap();
@@ -957,6 +1008,7 @@ impl Worker {
         let started = std::time::Instant::now();
         let edge = kit.gpu.device.limits().max_texture_dimension_2d;
         let held = Held::open(kit, path, tone_map, edge)?;
+        self.count(key, |d| d.sessions += 1);
         tracing::info!(
             "session for {}{}{} in {:.0} ms ({} MB on the GPU)",
             path.display(),
@@ -1582,6 +1634,136 @@ async fn spot_source_handler(
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct UprightRequest {
+    pub key: String,
+    pub path: PathBuf,
+    /// The edit as it is: developed as the browser develops it, its geometry the one stood up.
+    pub edit: tonality_color::EditParams,
+    #[serde(default)]
+    pub color_space: tonality_color::DisplaySpace,
+    /// The long edge of the proxy developed: the one the editor with WebGPU would have on this screen.
+    pub long_edge: u32,
+    pub mode: tonality_color::upright::Mode,
+    /// The lens's focal length in picture diagonals, when the photo says it: for Aspect.
+    #[serde(default)]
+    pub focal: Option<f64>,
+    /// A soft proof, as the browser's develop applies it after the look (its picture is what the lines are found in).
+    #[serde(default)]
+    pub proof: Option<ProofTable>,
+}
+
+/// `POST /v1/upright`: Upright for an editor without WebGPU, as the editor with WebGPU runs it — the proxy it would
+/// have on this screen developed with the edit (`develop_proxy`, the browser's `develop.output`), its luminance taken
+/// as the browser takes it (`upright::luminance`) and the geometry stood up by the same code the browser's wasm runs
+/// (`upright::stand_up`), the picture's size the proxy's: `{ "geometry": … }`, null when the photo hasn't the lines
+/// the mode needs.
+async fn upright_handler(
+    State(w): State<Arc<Worker>>,
+    Json(req): Json<UprightRequest>,
+) -> Response {
+    if let Some(refused) = needs::refuse(&req.edit) {
+        return refused;
+    }
+    let Some(kit) = w.gpu.clone() else {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "This worker has no GPU; the developed picture needs one.",
+        )
+            .into_response();
+    };
+    w.paths
+        .lock()
+        .unwrap()
+        .insert(req.key.clone(), req.path.clone());
+    let edge = req.long_edge.clamp(256, 4096);
+    let (width, height, bytes) = match w.proxy(&req.key, edge, req.edit.camera_tone_map()).await {
+        Ok(p) => p,
+        Err(e) => return internal(e),
+    };
+    let rendering = match w.cached_meta(&req.key).await {
+        Ok(m) => export::Rendering::of(&m.info),
+        Err(e) => return internal(e),
+    };
+    let masks = w.mask_images(&req.key, &req.edit).await;
+    let depth = w.depth_map(&req.key, &req.edit).await;
+    let solved = tokio::task::spawn_blocking(
+        move || -> Result<Option<tonality_color::geometry::Geometry>> {
+            let img = upright_picture(
+                &kit,
+                &rendering,
+                &req,
+                (width, height, &bytes),
+                &masks,
+                depth.as_ref(),
+            )?;
+            Ok(upright_of(&req, &img))
+        },
+    )
+    .await;
+    match solved {
+        Ok(Ok(geometry)) => Json(serde_json::json!({ "geometry": geometry })).into_response(),
+        Ok(Err(e)) => internal(e),
+        Err(e) => internal(e.into()),
+    }
+}
+
+/// The picture Upright finds lines in: the proxy developed with the edit, before the geometry, as the browser's
+/// `develop.output` holds it.
+fn upright_picture(
+    kit: &export::Kit,
+    rendering: &export::Rendering,
+    req: &UprightRequest,
+    proxy: (u32, u32, &[u8]),
+    masks: &[Option<tonality_engine::RgbaF32>],
+    depth: Option<&depth::DepthMap>,
+) -> Result<tonality_engine::RgbaF32> {
+    let (developed, _) = develop_proxy(
+        kit,
+        rendering,
+        &req.edit,
+        req.color_space,
+        proxy,
+        masks,
+        depth,
+        req.proof.as_ref(),
+    )?;
+    tonality_engine::read_rgba16(&kit.gpu, &developed)
+}
+
+/// Upright over the developed picture `img`, as the browser runs it over its own (`DevelopPass.luminance`,
+/// `ColorPacker.upright`): the edit's geometry, or none, stood up; the picture's size is the proxy's, as the
+/// browser's `pictureSize` is.
+fn upright_of(
+    req: &UprightRequest,
+    img: &tonality_engine::RgbaF32,
+) -> Option<tonality_color::geometry::Geometry> {
+    use tonality_color::upright;
+    let (lum, lum_size) = upright::luminance(
+        img.width as usize,
+        img.height as usize,
+        upright::LUMINANCE_EDGE,
+        |x, y| {
+            let i = (y * img.width as usize + x) * 4;
+            [img.data[i], img.data[i + 1], img.data[i + 2]]
+        },
+    );
+    upright::stand_up(
+        &req.edit.geometry.clone().unwrap_or_default(),
+        [img.width, img.height],
+        &lum,
+        lum_size,
+        req.mode,
+        req.focal,
+    )
+}
+
+/// `GET /v1/assets/{key}/sessions`: what the worker holds of a photo and how often it decoded it (`sessions_of`).
+async fn sessions_handler(State(w): State<Arc<Worker>>, Path(key): Path<String>) -> Response {
+    Json(w.sessions_of(&key)).into_response()
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct LoupeRequest {
     pub key: String,
     pub path: PathBuf,
@@ -1814,6 +1996,7 @@ pub fn router(worker: Arc<Worker>) -> Router {
         .route("/v1/preview", post(preview))
         .route("/v1/sample", post(sample_handler))
         .route("/v1/spot-source", post(spot_source_handler))
+        .route("/v1/upright", post(upright_handler))
         .route("/v1/outbox/{job}/{file}", get(outbox_file))
         .route("/v1/outbox/{job}", axum::routing::delete(outbox_delete))
         .route("/v1/ingest", post(ingest))
@@ -1821,6 +2004,7 @@ pub fn router(worker: Arc<Worker>) -> Router {
         .route("/v1/assets/{key}/proxy", get(proxy_handler))
         .route("/v1/assets/{key}/focus", get(focus_handler))
         .route("/v1/assets/{key}/camera", get(camera_handler))
+        .route("/v1/assets/{key}/sessions", get(sessions_handler))
         .route("/v1/lensfun", get(lensfun_status))
         .route("/v1/lensfun/done", post(lensfun_done))
         .route("/v1/lensfun/{name}", axum::routing::put(lensfun_put))
@@ -6034,6 +6218,13 @@ mod tests {
                 .fold(0f32, f32::max);
             assert!(worst < 0.01, "at {edge}, {worst} apart at most");
         }
+        // What the worker says it holds and did: the one session, and the decode's own proxies from the file (a linear
+        // DNG's are the decode's, not the session's).
+        let said = w.sessions_of(&key);
+        assert_eq!(said["held"].as_array().unwrap().len(), 1, "{said}");
+        assert_eq!(said["held"][0]["toneMap"], true, "{said}");
+        assert_eq!(said["decodes"]["sessions"], 1, "{said}");
+        assert_eq!(said["decodes"]["proxies"], 2, "{said}");
         // Another two photos' sessions: the first is given up.
         for name in ["b", "c"] {
             let other = tmp.path().join(format!("{name}.dng"));
@@ -6050,7 +6241,194 @@ mod tests {
             w.session(&key, true).is_none(),
             "the least recently used goes"
         );
+        assert!(w.sessions_of(&key)["held"].as_array().unwrap().is_empty());
         assert_eq!(w.sessions.lock().unwrap().len(), SESSION_LIMIT);
+    }
+
+    /// Upright as the editor with WebGPU runs it over its developed picture `img`, written out step by step as the
+    /// browser takes them: `DevelopPass.luminance` (a `Float32Array` added to in its order, then divided),
+    /// `ColorPacker.upright`'s JSON (each value rounded to four decimals as `Math.round` rounds, written as a number),
+    /// that JSON read as the wasm reads its request, and `sc_upright`'s call.
+    fn upright_as_the_browser(
+        img: &tonality_engine::RgbaF32,
+        geometry: &tonality_color::geometry::Geometry,
+        mode: &str,
+        focal: Option<f64>,
+    ) -> Option<tonality_color::geometry::Geometry> {
+        let (w, h) = (img.width as usize, img.height as usize);
+        let k = ((w.max(h) as f64 / 800.0).ceil() as usize).max(1);
+        let (lw, lh) = (w / k, h / k);
+        let mut lum = vec![0f32; lw * lh];
+        for y in 0..lh * k {
+            for x in 0..lw * k {
+                let i = (y * w + x) * 4;
+                let (r, g, b) = (
+                    img.data[i] as f64,
+                    img.data[i + 1] as f64,
+                    img.data[i + 2] as f64,
+                );
+                let at = (y / k) * lw + x / k;
+                lum[at] = (lum[at] as f64 + (0.2126 * r + 0.7152 * g + 0.0722 * b)) as f32;
+            }
+        }
+        for v in &mut lum {
+            *v = (*v as f64 / (k * k) as f64) as f32;
+        }
+        let sent: Vec<f64> = lum
+            .iter()
+            .map(|&v| ((v as f64 * 1e4) + 0.5).floor() / 1e4)
+            .collect();
+        let json = serde_json::json!({
+            "geometry": geometry,
+            "size": [w, h],
+            "lum": sent,
+            "lumSize": [lw, lh],
+            "mode": mode,
+            "focal": focal,
+        })
+        .to_string();
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        struct Asked {
+            geometry: tonality_color::geometry::Geometry,
+            size: [u32; 2],
+            lum: Vec<f32>,
+            lum_size: [u32; 2],
+            mode: tonality_color::upright::Mode,
+            focal: Option<f64>,
+        }
+        let asked: Asked = serde_json::from_str(&json).unwrap();
+        tonality_color::upright::stand_up(
+            &asked.geometry,
+            asked.size,
+            &asked.lum,
+            asked.lum_size.map(|v| v as usize),
+            asked.mode,
+            asked.focal,
+        )
+    }
+
+    /// Upright without WebGPU (`POST /v1/upright`) gives what the browser's Upright gives for the same developed
+    /// picture, to the last digit: the same proxy developed with the same edit, its luminance taken and rounded as the
+    /// browser takes it, and the same solve. The photo is a facade whose verticals lean together toward its top, as a
+    /// camera tilted up sees one; Vertical stands them up.
+    #[tokio::test]
+    async fn upright_without_webgpu_is_the_browsers() {
+        use tonality_color::geometry::Geometry;
+        let tmp = tempfile::tempdir().unwrap();
+        let _turn = GPU_TURN.lock().await;
+        let w = Worker::new(tmp.path().join("cache")).unwrap();
+        let Some(kit) = w.gpu.clone() else {
+            return eprintln!("skipping: no GPU");
+        };
+        // Windows on a wall, the facade's width shrinking toward the top of the picture, supersampled 4 × 4.
+        let (pw, ph) = (1200u32, 800u32);
+        let shade = |u: f64, v: f64| {
+            let x = 0.5 + (u - 0.5) / (0.85 + 0.15 * v);
+            let (a, b) = ((x * 9.0).rem_euclid(1.0), (v * 6.0).rem_euclid(1.0));
+            if (0.2..0.8).contains(&a) && (0.25..0.75).contains(&b) {
+                0.55
+            } else {
+                0.07
+            }
+        };
+        let rgb: Vec<f32> = (0..pw * ph)
+            .flat_map(|i| {
+                let (x, y) = ((i % pw) as f64, (i / pw) as f64);
+                let mut s = 0.0;
+                for j in 0..4 {
+                    for k in 0..4 {
+                        s += shade(
+                            (x + (k as f64 + 0.5) / 4.0) / pw as f64,
+                            (y + (j as f64 + 0.5) / 4.0) / ph as f64,
+                        );
+                    }
+                }
+                [(s / 16.0) as f32; 3]
+            })
+            .collect();
+        let color = tonality_color::camera::SourceSpace::Srgb.camera_color();
+        let path = tmp.path().join("facade.dng");
+        tonality_raw::dng_write::write(
+            &path,
+            pw,
+            ph,
+            &rgb,
+            &tonality_raw::dng_write::DngMeta {
+                make: "Test",
+                model: "Facade",
+                software: "test",
+                color: &color,
+                orientation: 1,
+                noise: None,
+                linear_response_limit: Some(1.0),
+            },
+        )
+        .unwrap();
+        let key = w.ingest(path.clone()).await.unwrap().asset_key;
+        let edit = tonality_color::EditParams::default();
+        let req = UprightRequest {
+            key: key.clone(),
+            path: path.clone(),
+            edit: edit.clone(),
+            color_space: tonality_color::DisplaySpace::Srgb,
+            long_edge: 1200,
+            mode: tonality_color::upright::Mode::Vertical,
+            focal: None,
+            proof: None,
+        };
+        // The route, as the api relays it.
+        let resp = upright_handler(
+            State(w.clone()),
+            Json(serde_json::from_value(serde_json::json!({
+                "key": key, "path": path, "edit": edit, "colorSpace": "srgb", "longEdge": 1200, "mode": "vertical",
+            }))
+            .unwrap()),
+        )
+        .await;
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(resp.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        let answered: Option<Geometry> = serde_json::from_slice::<serde_json::Value>(&body)
+            .unwrap()
+            .get("geometry")
+            .map(|g| serde_json::from_value(g.clone()).unwrap())
+            .unwrap();
+        // The browser's way over the picture the route developed: the proxy, the edit's develop.
+        let proxy = w.proxy(&key, 1200, true).await.unwrap();
+        let size = (proxy.0, proxy.1);
+        let rendering = export::Rendering::of(&w.cached_meta(&key).await.unwrap().info);
+        let img = tokio::task::spawn_blocking(move || {
+            upright_picture(
+                &kit,
+                &rendering,
+                &req,
+                (proxy.0, proxy.1, &proxy.2),
+                &[],
+                None,
+            )
+        })
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!((img.width, img.height), size, "the proxy's size");
+        let browsers = upright_as_the_browser(&img, &Geometry::default(), "vertical", None);
+        eprintln!("server {answered:?}\nbrowser {browsers:?}");
+        let g = answered.expect("a facade has the lines Vertical needs");
+        assert_eq!(
+            Some(&g),
+            browsers.as_ref(),
+            "the same answer, to the last digit"
+        );
+        assert!(
+            (5.0..95.0).contains(&g.vertical.abs()),
+            "the verticals stood up, within the slider: {g:?}"
+        );
+        assert!(
+            g.angle.abs() < 0.5,
+            "and the facade was level already: {g:?}"
+        );
     }
 
     /// A linear DNG `w × h` (before `orientation`) of what a seam, a filter's margin or a map out of place would

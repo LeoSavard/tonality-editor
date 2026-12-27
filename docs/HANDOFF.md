@@ -45,6 +45,8 @@ machine without a GPU encoder catches the contract's machine-dependent values (b
   "written, not mounted" was stale); now tested refused without a token or the grant and planning as the browser
   (`contract/server/push-plan-card.json`). Why a script and not a Rust binary: SEND.md, "Why a shell script". Smoke
   `send-cli`.
+- **Upright without WebGPU, and one decode for a ProRAW's before and after there** (branch `s5-fallback`, from main,
+  not merged; the owner's list of 2026-12-22; "Upright and one decode for before and after, without WebGPU", below).
 - **A clip's grade is its settings, not a frame** (branch `clip-grades`, from main, not merged; PEER S-73, answering
   P-85; the owner, 2026-12-26: "just save the settings that made the grade and apply them to the clip and any later
   frame that's used for grading"; VIDEO.md, "A clip's grade"). Grade this frame opens the frame at the clip's grade
@@ -196,6 +198,49 @@ were blessed on 2026-12-22.
 (P-37) and plays the Level slider while it moves (P-38), on its branch `web-ui-port`. Answered in S-38: P-23,
 P-24, P-27, P-36, P-41. For the owner: P-25 (device routes to import and remove a colour stock) and P-42 (a panorama
 package, merged on the server and kept whole by Send footage).
+
+## Upright and one decode for before and after, without WebGPU (2026-12-27), branch `s5-fallback`
+
+Two of the owner's decisions of 2026-12-22 for the editor a browser without WebGPU gets ("Next, in order", 1).
+
+- **Upright, built:** the Crop tool's Level, Vertical and Full are offered without WebGPU too. The page asks
+  `POST /api/assets/{key}/upright` (`{ edit, colorSpace, longEdge, mode, focal, proof? }` → `{ geometry }`); the worker
+  develops the proxy WebGPU would have on this screen with the edit (`develop_proxy`, what the page's
+  `develop.output` holds), takes its luminance in the browser's arithmetic (`upright::luminance`: Rec. 709 over
+  boxes to 800 px, single-float sums in the page's order, four decimals as `ColorPacker.upright`'s JSON rounds them)
+  and solves with the function the wasm now calls too (`upright::stand_up`), the picture's size the proxy's. The
+  edit's geometry is set as WebGPU sets it, and the server renders the view again. DESIGN.md §15, "Upright".
+- **Upright, how close:** for one developed picture, the same answer to the last digit (worker test
+  `upright_without_webgpu_is_the_browsers`, the browser's steps written out beside the route on a synthetic facade).
+  Across the two GPU stacks (Chromium's WebGPU and the server's wgpu, one RTX A4000), Level, Vertical and Full gave
+  the same geometry to the last digit on `hilite-d5-overcast-10pc.NEF` and `IMG_3058.dng`. In `IMG_3129.dng`, the
+  smoke's own photo, the server finds the lines for no mode, so `fallback-tools-smoke.mjs` runs Upright → Vertical on
+  the NEF (`--upright`), allowing 0.05°, 0.3 on Vertical and Horizontal, 1 on Aspect and 0.002 on the crop: the room
+  two develops of one proxy may leave under the parity rule, unused today.
+- **Before and after on a ProRAW, built:** the compared version (before, and the split's other side) is asked of the
+  server with the edit's `cameraToneMap` (`comparedOnServer` in the editor, for the preview, the eyedropper and
+  Measure), as WebGPU develops it from the proxy the page holds. The server opened the other decode's session at each
+  flip and the edit's again at the next zoom (`open_session` keeps one session a photo): now one session serves both
+  sides. The worker counts each photo's whole decodes, `GET /api/assets/{key}/sessions` (`{ held, opening, decodes:
+  { sessions, proxies } }`).
+- **Measured** (48-megapixel `IMG_3129.dng`, its edit at +0.7 EV with the tone map off, a fresh cache, Chromium without
+  WebGPU at 1,400 × 1,000): before, the first flip 4,585 ms (a proxy decoded with the map, then its session opened, 7 s
+  on the GPU, in place of the edit's), the zoom after it 8,488 ms (the edit's decode again), two sessions and two
+  proxies decoded by the flip and the zoom, the worker's GPU memory 578 MiB with peaks of 956 MiB at each swap. After:
+  223 ms and 2,040 ms (the zoom's proxy from the session), nothing decoded, 578 MiB throughout (834 MiB for a moment
+  while the 4,096 px proxy is made, as before). Later flips, from the renders the page keeps: about 10 ms either way.
+- **Decided here, not by the owner:** the compared side is developed from the edit's decode, as WebGPU already did; a
+  compared version whose only difference is the tone map switch therefore looks like the edit, in both editors. The
+  diagnostic route is public to whoever may open the photo, like its meta.
+- **Checked:** `tonality-color`'s `luminance_is_the_browsers`, the worker's `upright_without_webgpu_is_the_browsers`
+  and its session test's counts; `fallback-tools-smoke.mjs` (Upright) and `fallback-editor-smoke.mjs` (the ProRAW's
+  flip: the request carries `cameraToneMap: false`, the server's counts do not move, under 1.5 s); the new step fails
+  on the client from before.
+- **For the owner:** whether before and after should show the ProRAW tone map's own difference. It would need the map
+  applied on the GPU over one decode, in both editors (today it is applied in the decode, at full resolution, before
+  the averaging down). And seen while measuring, in both editors alike: Vertical on `IMG_3058.dng` comes out at
+  −100, the slider's end, worth a look by eye.
+
 ## Storage settings: where files go (2026-12-26), branch `storage-settings`
 
 The owner asked for a page in the server's settings where the destination folder and the storage scheme are set,
@@ -2263,6 +2308,10 @@ stand-ins inside `tonality-dev parity fixtures`, so they need no files.
    - one session for both sides of before/after on a ProRAW in the no-WebGPU editor;
    - the Send footage command-line tool (built on branch `s5-send-cli`, not merged: SEND.md; the device push routes
      were mounted already);
+   - Upright in the no-WebGPU editor, the server finding the lines (built on `s5-fallback`);
+   - one session for both sides of before/after on a ProRAW in the no-WebGPU editor (built on `s5-fallback`);
+   - the Send footage command-line tool (the device push routes, written and not mounted; the card picked by number;
+     `--dry-run`);
    - bugs: "Most enlargement" on a clip page resets on reload; hidden help links are reachable by keyboard; a
      `geometry.rotate` of 90 is taken silently;
    - the icon's H raised toward 1.98 (`docs/icon/munsell_solid.py`; colour kept within 1/255).

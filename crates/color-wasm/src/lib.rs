@@ -210,7 +210,7 @@ struct UprightRequest {
     focal: Option<f64>,
 }
 
-/// `{ geometry, size, lum, lumSize, mode, focal }` → the geometry stood up (`tonality_color::upright::solve`), as
+/// `{ geometry, size, lum, lumSize, mode, focal }` → the geometry stood up (`tonality_color::upright::stand_up`), as
 /// JSON; an error when the picture hasn't the lines the mode needs.
 ///
 /// # Safety
@@ -222,15 +222,20 @@ pub unsafe extern "C" fn sc_upright(ptr: *const u8, len: usize) -> *const u8 {
         serde_json::from_slice::<UprightRequest>(input)
             .map_err(|e| e.to_string())
             .and_then(|req| {
-                use tonality_color::upright;
                 let [lw, lh] = req.lum_size.map(|v| v as usize);
                 if req.lum.len() != lw * lh {
                     return Err("lum is not lumSize".into());
                 }
-                let a = req.size[0] as f64 / req.size[1].max(1) as f64;
-                let segs = upright::segments(&req.lum, lw, lh);
-                let g = upright::solve(&req.geometry, a, &segs, req.mode, req.focal)
-                    .ok_or("not enough straight lines in this photo")?;
+                // The worker runs the same for an editor without WebGPU (`POST /v1/upright`).
+                let g = tonality_color::upright::stand_up(
+                    &req.geometry,
+                    req.size,
+                    &req.lum,
+                    [lw, lh],
+                    req.mode,
+                    req.focal,
+                )
+                .ok_or("not enough straight lines in this photo")?;
                 serde_json::to_vec(&g).map_err(|e| e.to_string())
             }),
     )
