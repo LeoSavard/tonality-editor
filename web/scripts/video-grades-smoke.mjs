@@ -57,7 +57,10 @@ const browser = await chromium.launch({ headless: true, args: ['--no-sandbox', '
 const failures = [];
 try {
 	const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-	page.on('pageerror', (e) => failures.push(e.message));
+	page.on('pageerror', (e) => {
+		failures.push(`${new URL(page.url()).pathname}: ${e.message}`);
+		console.log(`page error at ${page.url()}: ${e.stack}`);
+	});
 	const editorAt = async () => {
 		await page.waitForURL(/\/edit\/[0-9a-f]{40}\?back=/, { timeout: 60000 });
 		return new URL(page.url()).pathname.split('/').pop();
@@ -73,6 +76,8 @@ try {
 	await page.getByText('As it came: no grade yet.').waitFor({ timeout: 30000 });
 	await page.getByRole('button', { name: 'Grade this frame' }).click();
 	const first = await editorAt();
+	const named = async (still) => (await get('/api/recent')).find((r) => r.assetKey === still)?.fileName;
+	const firstName = await named(first);
 	check((await get(`/api/assets/${first}/edit`)).edit.exposure?.ev === 0, 'Grade this frame opens the frame as it came, the clip having no grade');
 	check(await gradeFrame(first, 0.6), 'graded in the editor');
 	await goBack('Back to the clip');
@@ -82,11 +87,18 @@ try {
 
 	// Graded again on another frame: it starts from the first grade, its history beginning there.
 	const strip = page.getByTestId('video.strip');
-	await strip.focus();
-	for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowRight');
+	const playhead = async () => Number(await page.locator('[data-at]').getAttribute('data-at'));
+	for (let i = 0; i < 20 && (await playhead()) < 0.5; i++) {
+		await strip.focus();
+		await page.keyboard.press('Shift+ArrowRight');
+		await wait(200);
+	}
+	check((await playhead()) >= 0.5, `the playhead moved on (${await playhead()} s)`);
 	await page.getByRole('button', { name: 'Grade this frame' }).click();
 	const second = await editorAt();
-	check(second !== first, 'another frame, another picture to grade on');
+	// A picture of its own (the test film's bars are the same in every frame, so the two may share a content key).
+	const secondName = await named(second);
+	check(!!secondName && secondName !== firstName, `another frame, another picture to grade on (${firstName}, then ${secondName})`);
 	const opened = await get(`/api/assets/${second}/edit`);
 	check(ev(opened.edit) === 0.6, `the second time starts from the first grade (${ev(opened.edit)})`);
 	const history = await get(`/api/assets/${second}/history`);
