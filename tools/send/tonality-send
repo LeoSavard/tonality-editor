@@ -58,8 +58,8 @@ Options for sending:
   -y, --yes        Send without asking first.
   -v, --verbose    List every file and where it goes, and each one as it arrives.
       --exports    Send the phone's exports too (films it rendered; left out unless asked, as on the page).
-      --verify     Check every file's SHA-256 on the server (by default, files up to 1 GB are checked:
-                   a larger one would be read twice from the card).
+      --verify     Check every file's SHA-256 on the server (the default: every file, whatever its size, is read
+                   once more for it; the owner, 2026-12-27).
       --no-verify  Check none.
       --json       With --dry-run: the server's plan as it answered it, in JSON.
 
@@ -652,7 +652,7 @@ send_one() {
 		return 0
 	fi
 	f_sha=''
-	if [ -n "$hasher" ] && { [ "$verify" = all ] || { [ "$verify" = small ] && [ "$f_size" -le 1073741824 ]; }; }; then
+	if [ -n "$hasher" ] && [ "$verify" = all ]; then
 		progress "[$at/$total_files] checking $f_name"
 		f_sha=$(sha_of "$f_local")
 	fi
@@ -808,7 +808,7 @@ cmd_send() {
 	yes=0
 	verbose=0
 	exports=0
-	verify=small
+	verify=all
 	json=0
 	: >"$tmp/whats"
 	while [ $# -gt 0 ]; do

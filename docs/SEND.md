@@ -86,9 +86,9 @@ saying where the file stands. **Sent again**, a folder finds everything already 
 knows a file by its name and size where it would go, and by what it filed before. Nothing on the server is ever
 replaced: a file of the same name and another size gets `-1`, `-2` … before its extension.
 
-**Checked**: each file up to 1 GB is read once more for its SHA-256, which the server checks before filing it (the
-second read comes from memory). A larger file would be read twice from the card, so it is checked only with
-`--verify`; `--no-verify` checks none.
+**Checked**: every file is read once more for its SHA-256, which the server checks before filing it, whatever its size
+(the owner, 2026-12-27: always). A file larger than the computer's memory is read twice from the card for it;
+`--no-verify` checks none.
 
 **Exit status**: 0 when everything to send is on the server; 1 when something couldn't be sent, each file with the
 server's sentence ("There isn't room for C0004.MP4 in the videos folder: …"), or the command failed ("No such folder:

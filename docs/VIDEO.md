@@ -1450,8 +1450,8 @@ device calls the same handlers under `/api/device/push/…` with its token and t
 computer"), mounted since 2026-12-22 for the phone's panoramas: its uploads are its own.
 The Send footage tool (`tonality-send`, docs/SEND.md) is such a device, paired from the page with the `library` grant
 at once. A package is seen and steered by whoever sent it and by their person, in the browser (`/api/panoramas`) and in
-library mode (`/api/device/library/panoramas`) alike. The tool gives `sha256` for each file up to 1 GB (every file with
-`--verify`), checked before the file is filed: the second read of a file that size comes from memory. The page gives
+library mode (`/api/device/library/panoramas`) alike. The tool gives `sha256` for every file (the owner, 2026-12-27:
+always; `--no-verify` none), checked before the file is filed. The page gives
 none, so as not to read a file of tens of gigabytes twice.
 
 ### Storage settings
