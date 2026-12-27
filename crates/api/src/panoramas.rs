@@ -2286,8 +2286,20 @@ pub(crate) mod tests {
                 .join("002-main.dng")
                 .is_file()
         );
-        let v = s.settled(other).await;
+        let mut v = s.settled(other).await;
         assert_eq!(v["state"], "failed", "{v}");
+        // The offers come with an answer once the worker has been asked (on a loaded machine one ask can miss):
+        // ask again until the server's way is there, as `further_ways_are_offered_once_it_is_merged` does.
+        for _ in 0..2000 {
+            if !way(&v, "server").is_null() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            v = s
+                .json("GET", &format!("/api/panoramas/{other}"), Value::Null)
+                .await
+                .1;
+        }
         assert_eq!(way(&v, "server")["state"], "offered", "{v}");
         let (st, _) = s.ask(other, json!({ "way": "larger" })).await;
         assert_eq!(st, StatusCode::CONFLICT);
