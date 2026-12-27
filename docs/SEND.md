@@ -30,12 +30,22 @@ The line works once, for ten minutes. It:
    in the login shell's profile (`~/.zprofile` for the Mac's zsh; `~/.bash_profile` or `~/.profile` for bash): open
    a new Terminal window to use it by name;
 2. pairs the computer with the server (`tonality-send pair <code>`): it shows in Settings → Devices as "<the computer's
-   name> (tonality-send)", allowed to open the library (and so to send) at once, and can be removed there. Its token
-   is kept in `~/.config/tonality-send/config` (mode 600; `$XDG_CONFIG_HOME` where set).
+   name> (tonality-send)", and can be removed there. Its token is kept in `~/.config/tonality-send/config` (mode 600;
+   `$XDG_CONFIG_HOME` where set).
+
+**Then give it library access, by hand** (the owner, 2026-12-27: exactly as for a phone). Paired, the computer may not
+send yet, and the line ends by saying so, with a failure:
+
+```text
+This computer is paired. Give it library access in Settings → Devices on https://photos.example.com (it is listed
+there as "Léo's MacBook Pro (tonality-send)": tick Can open this server's photos and films), then run tonality-send again.
+```
+
+In the server's Settings → Devices, tick *Can open this server's photos and films* beside it; the page says the same
+beside the line. Until then `tonality-send status` and every send say that sentence and exit 1.
 
 Without the page: `curl -fsSL https://photos.example.com/api/device/send/install | sh` installs it alone, and
-`tonality-send pair <code>` pairs it with a code from Settings → Devices → *Connect a phone*; then tick *Can open this
-server's photos and films* for it there, as for a phone in library mode.
+`tonality-send pair <code>` pairs it with a code from Settings → Devices → *Connect a phone*; then the same tick.
 
 Nothing else is installed or needed: the Mac's own `sh`, `curl`, `awk`, `find`, `stat` and `shasum` do the work. Fetched
 with `curl`, the file carries no quarantine flag, so Gatekeeper has nothing to ask.
@@ -92,8 +102,9 @@ replaced: a file of the same name and another size gets `-1`, `-2` … before it
 
 **Exit status**: 0 when everything to send is on the server; 1 when something couldn't be sent, each file with the
 server's sentence ("There isn't room for C0004.MP4 in the videos folder: …"), or the command failed ("No such folder:
-…", "Couldn't reach https://…: …", "This device isn't paired with this server, or was removed. …"); 2 for a command
-line it doesn't understand; 130 when stopped.
+…", "Couldn't reach https://…: …", "This device isn't paired with this server, or was removed. …"), or the computer
+has no library access yet ("This computer is paired. Give it library access …", from `pair` and `status` too); 2 for a
+command line it doesn't understand; 130 when stopped.
 
 Other commands: `tonality-send status` (the server, this computer as it knows it, whether it may send, and where each
 kind goes today: `GET /api/device/storage`), `tonality-send unpair` (forgotten here and on the server),
@@ -151,10 +162,11 @@ practice), and a progress line that moves per piece (64 MB) rather than per byte
 
 - `send_tool.rs`'s tests: each script has one place for the address, and only a plain address is written in.
 - `devices.rs`'s `pushing_is_the_librarys` (the push routes refused without a token or with one no device holds,
-  `401`; without the library, `403`; accepted with both), `a_computer_set_up_to_send_may_send_at_once` (a code made
-  with `library`), `the_tools_files_need_no_token`.
+  `401`; without the library, `403`; accepted with both), `a_computer_pairs_as_a_phone_does` (the code's install line;
+  no library access until it is given, the refusal the sentence the tool tells apart), `the_tools_files_need_no_token`.
 - `contract.rs`'s `the_tools_plan_is_the_browsers`: a card planned through the device's route is the browser's plan,
   file for file (`contract/server/push-plan-card.json`).
 - `web/scripts/send-cli-smoke.mjs` (`dev/release/smoke.tsv`, `send-cli`): the page's line run as a Terminal runs it,
-  the card listed by number, the dry run, a send stopped part way and resumed, every file where the plan said, byte
+  which pairs and then says to give library access, as `status` and a plan do, each exiting 1; the access given by
+  Settings → Devices' route (`PUT /api/devices/{id}/grants`); the card listed by number, the dry run, a send stopped part way and resumed, every file where the plan said, byte
   for byte, everything already there the third time, and the failures' exit statuses and sentences.

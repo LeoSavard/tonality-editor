@@ -3,7 +3,7 @@
 # Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 #
 # Installs tonality-send (docs/SEND.md) from the Tonalité server that served this script, then pairs this computer
-# with it when given a code. Run as the Send footage page shows it:
+# with it when given a code. It may send once its person gives it library access in Settings → Devices. Run as the Send footage page shows it:
 #
 #   curl -fsSL https://photos.example.com/api/device/send/install | sh -s -- CODE
 #
@@ -58,7 +58,8 @@ if ! on_path "$bin" && [ -z "${TONALITY_SEND_BIN:-}" ]; then
 fi
 
 if [ -n "$code" ]; then
-	TONALITY_SEND_SERVER=$server "$bin/tonality-send" pair "$code"
+	# Paired without library access, it says what to do and fails: the person gives it in Settings → Devices.
+	TONALITY_SEND_SERVER=$server "$bin/tonality-send" pair "$code" || exit 1
 else
 	say "Pair it with a code from the Send footage page: tonality-send pair CODE"
 fi

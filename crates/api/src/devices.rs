@@ -311,10 +311,6 @@ struct Pairing {
     /// Seconds since 1970.
     made: u64,
     owner: Owner,
-    /// The device paired with it may open the library at once (`LIBRARY`): a code made on the Send footage page for
-    /// a computer to send from, which sending needs.
-    #[serde(default)]
-    library: bool,
 }
 
 /// Who is asking, for counting failures, put on the request by [`layer`].
@@ -564,42 +560,15 @@ fn qr_svg(text: &str) -> String {
     )
 }
 
-/// What a pairing code is asked for: `{ library? }`, or no body for a phone's.
-#[derive(Default, Deserialize)]
-struct PairingAsk {
-    /// The device paired with it may open the library at once: a computer set up on the Send footage page.
-    #[serde(default)]
-    library: bool,
-}
-
-/// `POST /api/devices/pairings [{ library? }]` — a code to pair a phone or a computer with, for whoever is asking. It
-/// works once, for ten minutes. With `library`, the device it pairs may open the library (and so send footage) at
-/// once, as if its person had allowed it in Settings → Devices.
-pub async fn make_pairing(
-    State(app): State<Arc<App>>,
-    headers: HeaderMap,
-    body: axum::body::Bytes,
-) -> Response {
-    let ask: PairingAsk = if body.iter().all(u8::is_ascii_whitespace) {
-        PairingAsk::default()
-    } else {
-        match serde_json::from_slice(&body) {
-            Ok(a) => a,
-            Err(e) => {
-                return (
-                    StatusCode::BAD_REQUEST,
-                    format!("That isn't a pairing request: {e}"),
-                )
-                    .into_response();
-            }
-        }
-    };
+/// `POST /api/devices/pairings` — a code to pair a phone or a computer with, for whoever is asking. It works once,
+/// for ten minutes. The device it pairs may not open the library until its person allows it in Settings → Devices
+/// (the owner, 2026-12-27: a computer set up on the Send footage page too, exactly as a phone).
+pub async fn make_pairing(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
     app.store.sweep(PAIRINGS, CODE_LIFE).await;
     let code = random_hex(16);
     let pairing = Pairing {
         made: now_secs(),
         owner: Owner::current(&app),
-        library: ask.library,
     };
     if let Err(e) = app.store.put(PAIRINGS, &sha256_hex(&code), &pairing).await {
         if crate::disk_full(&e) {
@@ -821,11 +790,7 @@ pub async fn pair(
         name: device_name(&body.name),
         paired_at: tonality_xmp::utc_now(),
         last_used: None,
-        grants: if pairing.library {
-            vec!["helper".into(), LIBRARY.into()]
-        } else {
-            vec!["helper".into()]
-        },
+        grants: vec!["helper".into()],
         owner: pairing.owner,
         token_hash: sha256_hex(&token),
         held: Vec::new(),
@@ -1221,22 +1186,18 @@ pub(crate) mod tests {
         }
     }
 
-    /// A computer set up on the Send footage page (a code made with `library`) may send footage as soon as it is
-    /// paired; a phone's code still pairs a device that may not, until its person allows it.
+    /// A computer set up on the Send footage page pairs as a phone does (the owner, 2026-12-27): the code's answer
+    /// carries the line that installs the tool, the device may not send until its person gives it library access in
+    /// Settings → Devices, and may once they have.
     #[cfg(feature = "video")]
     #[tokio::test]
-    async fn a_computer_set_up_to_send_may_send_at_once() {
+    async fn a_computer_pairs_as_a_phone_does() {
         let tmp = tempfile::tempdir().unwrap();
         let app = app(tmp.path());
         let routes = routes(&app);
         let resp = routes
             .clone()
-            .oneshot(request(
-                "POST",
-                "/api/devices/pairings",
-                None,
-                Some(serde_json::json!({ "library": true })),
-            ))
+            .oneshot(request("POST", "/api/devices/pairings", None, None))
             .await
             .unwrap();
         assert_eq!(resp.status(), StatusCode::OK);
@@ -1250,7 +1211,10 @@ pub(crate) mod tests {
             ))
         );
         let v = json(paired(&routes, computer).await).await;
-        let token = v["token"].as_str().unwrap().to_string();
+        let (token, id) = (
+            v["token"].as_str().unwrap().to_string(),
+            v["deviceId"].as_str().unwrap().to_string(),
+        );
         let caps = json(
             routes
                 .clone()
@@ -1264,52 +1228,38 @@ pub(crate) mod tests {
                 .unwrap(),
         )
         .await;
-        assert_eq!(
-            caps["device"]["grants"],
-            serde_json::json!(["helper", LIBRARY])
-        );
-        let resp = routes
-            .clone()
-            .oneshot(request(
+        assert_eq!(caps["device"]["grants"], serde_json::json!(["helper"]));
+        let plan = || {
+            request(
                 "POST",
                 "/api/device/push/plan",
                 Some(&token),
                 Some(serde_json::json!({ "files": [] })),
+            )
+        };
+        let resp = routes.clone().oneshot(plan()).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+        let body = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        // The sentence the tool tells apart from any other refusal.
+        assert!(
+            String::from_utf8_lossy(&body)
+                .starts_with("This device may not open the server's library."),
+            "{body:?}"
+        );
+        routes
+            .clone()
+            .oneshot(request(
+                "PUT",
+                &format!("/api/devices/{id}/grants"),
+                None,
+                Some(serde_json::json!({ "library": true })),
             ))
             .await
             .unwrap();
+        let resp = routes.clone().oneshot(plan()).await.unwrap();
         assert_eq!(resp.status(), StatusCode::OK);
-        // A phone's code: helper alone.
-        let phone = code(&routes).await;
-        let v = json(paired(&routes, &phone).await).await;
-        let caps = json(
-            routes
-                .clone()
-                .oneshot(request(
-                    "GET",
-                    "/api/device/capabilities",
-                    v["token"].as_str(),
-                    None,
-                ))
-                .await
-                .unwrap(),
-        )
-        .await;
-        assert_eq!(caps["device"]["grants"], serde_json::json!(["helper"]));
-        // Anything else is a bad request, and makes no code.
-        let resp = routes
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .method("POST")
-                    .uri("/api/devices/pairings")
-                    .header(header::CONTENT_TYPE, "application/json")
-                    .body(Body::from("{ library"))
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
     }
 
     /// The Send footage tool and its installer are served under the prefix without a token, this server's address in

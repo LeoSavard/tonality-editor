@@ -1317,7 +1317,7 @@ sent, what was already here, and what was refused and why.
 **From a computer's Terminal** (2026-12-27; docs/SEND.md): the same, without a browser, by `tonality-send`, a POSIX
 shell script the server hands out with its address in it. The page's *From a computer's Terminal* → *Set up a
 computer…* shows one line (`curl -fsSL <server>/api/device/send/install | sh -s -- <code>`) that installs it and pairs
-the computer, able to send at once; then `tonality-send list` numbers the cards and drives plugged in,
+the computer; once given library access in Settings → Devices, as a phone is, then `tonality-send list` numbers the cards and drives plugged in,
 `tonality-send --dry-run 1` shows the server's plan per kind and folder, and `tonality-send 1` sends it, resuming where
 it stopped when run again. It replaces the owner's rsync script: the same routes and rules as the page, as a paired
 device (below, "Who").
@@ -1448,8 +1448,8 @@ Example: `contract/server/panorama.json`; the plan of one, `contract/server/push
 **Who.** The browser's session, as every `/api/` route: the page runs behind whatever guards the editor. A paired
 device calls the same handlers under `/api/device/push/…` with its token and the `library` grant (DEVICES.md, "Send footage from a
 computer"), mounted since 2026-12-22 for the phone's panoramas: its uploads are its own.
-The Send footage tool (`tonality-send`, docs/SEND.md) is such a device, paired from the page with the `library` grant
-at once. A package is seen and steered by whoever sent it and by their person, in the browser (`/api/panoramas`) and in
+The Send footage tool (`tonality-send`, docs/SEND.md) is such a device, paired from the page and given the `library`
+grant by hand in Settings → Devices. A package is seen and steered by whoever sent it and by their person, in the browser (`/api/panoramas`) and in
 library mode (`/api/device/library/panoramas`) alike. The tool gives `sha256` for every file (the owner, 2026-12-27:
 always; `--no-verify` none), checked before the file is filed. The page gives
 none, so as not to read a file of tens of gigabytes twice.

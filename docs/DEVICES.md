@@ -295,12 +295,13 @@ A module like the others (MODULES.md, "How a module comes back"):
 3. **A token.** The app scans the QR code and calls `POST /api/device/pair { code, name }`. The answer is
    `{ deviceId, token }`, and the token is shown to the device once. The app keeps it in the iPhone's Keychain.
 
-**A computer** (the Send footage tool, `tonality-send`; SEND.md) pairs the same way. Its code is made on the Send
-footage page (*From a computer's Terminal* → *Set up a computer…*: `POST /api/devices/pairings { library: true }`),
-and the device it pairs may open the library, and so send footage, at once, as if its person had ticked it in Settings
-→ Devices. The answer gives `install` beside the code (with module `video`): the line the computer's Terminal runs,
-`curl -fsSL <server>/api/device/send/install | sh -s -- <code>`, which installs the tool and pairs it. A code made
-without a body (*Connect a phone*) pairs a device with `helper` alone, as before.
+**A computer** (the Send footage tool, `tonality-send`; SEND.md) pairs the same way, and as a phone it may not open the
+library, and so not send footage, until its person ticks *Can open this server's photos and films* for it in Settings
+→ Devices (the owner, 2026-12-27). Its code is made on the Send footage page (*From a computer's Terminal* → *Set up a
+computer…*, the same `POST /api/devices/pairings`), whose answer gives `install` beside the code (with module
+`video`): the line the computer's Terminal runs, `curl -fsSL <server>/api/device/send/install | sh -s -- <code>`,
+which installs the tool and pairs it. The tool then says, and the page beside the line: "This computer is paired. Give
+it library access in Settings → Devices on <server> …, then run tonality-send again."
 
 ### The token
 
@@ -584,10 +585,10 @@ its own (`device:<id>`): a plan made in the browser isn't the device's to send f
 
 **The tool** (SEND.md). The owner's script it replaces listed the removable media mounted on the laptop, let them
 choose several by number, and sent them, with a dry run that printed where each file would go. `tonality-send` does
-the same through these routes: it pairs as above (a code from the Send footage page, which opens the library at once;
-or one from Settings → Devices, then the library allowed there), lists each folder's files into `POST
-/api/device/push/plan` and shows the answer (its dry run, `--dry-run`), then sends each file with its SHA-256 (up to
-1 GB; every file with `--verify`) through `/api/device/push/uploads`, under this prefix and its layer, as the page
+the same through these routes: it pairs as above (a code from the Send footage page or Settings → Devices, then library
+access given there by hand; until then, the push routes' `403` and its sentence are said as the step to take), lists each folder's files into `POST
+/api/device/push/plan` and shows the answer (its dry run, `--dry-run`), then sends each file with its SHA-256 (every
+file, the owner's choice of 2026-12-27; `--no-verify` skips it) through `/api/device/push/uploads`, under this prefix and its layer, as the page
 does under `/api/push/`.
 
 ### Where files go
@@ -853,8 +854,8 @@ cylinder on offer, the first needing more memory than is free (`contract/server/
   footage tool's two files are served without a token, over HTTPS only, and nothing beside them
   (`the_tools_files_need_no_token`).
 - **Send footage from a device.** The push routes are `401` without a token, `403` without the library, accepted with
-  both (`pushing_is_the_librarys`); a computer's code opens the library at once, a phone's doesn't
-  (`a_computer_set_up_to_send_may_send_at_once`); the device's plan is the browser's (`the_tools_plan_is_the_browsers`);
+  both (`pushing_is_the_librarys`); a computer pairs as a phone does, without the library until it is given
+  (`a_computer_pairs_as_a_phone_does`); the device's plan is the browser's (`the_tools_plan_is_the_browsers`);
   the tool itself against a server (`send-cli-smoke.mjs`, SEND.md).
 - **Pairing.** A code works once, then expires. Only the hash is stored.
 - **Claims and uploads** (`device_assets.rs`'s tests). A key the device hasn't proved is `404` on every route. A

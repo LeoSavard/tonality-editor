@@ -38,8 +38,8 @@ machine without a GPU encoder catches the contract's machine-dependent values (b
   2.5, the owner, 2026-12-22; SEND.md). A POSIX shell script, served by the server with its address in it
   (`GET /api/device/send/tonality-send`, `/api/device/send/install`, under the device prefix without a token), that
   replaces the owner's rsync script: the Send footage page's *From a computer's Terminal* → *Set up a computer…* shows
-  one line that installs it and pairs the computer (a pairing code made with `{ library: true }`, so it may send at
-  once); then `tonality-send list` (the volumes by number), `--dry-run N` (the server's plan per kind and folder),
+  one line that installs it and pairs the computer, which may send once the owner gives it library access in
+  Settings → Devices, as for a phone (the owner, 2026-12-27; until then the tool and the page say so plainly); then `tonality-send list` (the volumes by number), `--dry-run N` (the server's plan per kind and folder),
   `N` (sent in resumable pieces, progress, what is there skipped, non-zero with a sentence on failure). The device push
   routes were already mounted under the library grant (2026-12-22, for the phone's panoramas; the build list's
   "written, not mounted" was stale); now tested refused without a token or the grant and planning as the browser

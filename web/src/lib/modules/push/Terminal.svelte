@@ -1,9 +1,10 @@
 <!-- SPDX-License-Identifier: Apache-2.0
 Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 Send footage from a computer's Terminal (docs/SEND.md; `$lib/modules/push`): the command-line tool that sends a card,
-a drive or a folder through the same routes as this page. *Set up a computer* makes a pairing code whose device may
-send at once (`POST /api/devices/pairings { library: true }`) and shows the one line that installs the tool and pairs
-the computer with it, to copy into that computer's Terminal; then the tool's commands. -->
+a drive or a folder through the same routes as this page. *Set up a computer* makes a pairing code
+(`POST /api/devices/pairings`) and shows the one line that installs the tool and pairs the computer with it, to copy
+into that computer's Terminal, and what comes next: the computer is given library access in Settings → Devices by
+hand, as a phone is (the owner, 2026-12-27), before it can send; then the tool's commands. -->
 <script lang="ts">
 	import { onDestroy } from 'svelte';
 	import Button from '$lib/ui/kit/Button.svelte';
@@ -20,11 +21,7 @@ the computer with it, to copy into that computer's Terminal; then the tool's com
 
 	async function setUp() {
 		error = '';
-		const r = await fetch('/api/devices/pairings', {
-			method: 'POST',
-			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ library: true })
-		}).catch(() => null);
+		const r = await fetch('/api/devices/pairings', { method: 'POST' }).catch(() => null);
 		if (!r?.ok) {
 			error = r ? await r.text() : 'The server did not answer.';
 			return;
@@ -73,7 +70,10 @@ the computer with it, to copy into that computer's Terminal; then the tool's com
 				<button type="button" class="mt-2 flex w-full min-h-control items-start gap-2 rounded-control bg-ground px-2 py-2 text-left font-mono text-xs break-all text-fg" onclick={() => copy(pairing!.install!)} data-testid="install-line">
 					<span class="min-w-0 flex-1 select-all">{pairing.install}</span><span class="shrink-0 font-sans text-fg-2">{copied ? 'Copied' : 'Copy'}</span>
 				</button>
-				<p class="mt-2 text-xs text-fg-2">It installs <code class="font-mono">tonality-send</code> and pairs that computer with this server, able to send footage here. It shows in Settings → Devices, where you can remove it.</p>
+				<p class="mt-2 text-xs text-fg-2">It installs <code class="font-mono">tonality-send</code> and pairs that computer with this server.</p>
+				<p class="mt-1 text-xs text-fg" data-testid="library-step">
+					Then give it library access in <a class="underline" href="/settings#devices-heading">Settings → Devices</a>: tick <em>Can open this server's photos and films</em> beside it (it shows as the computer's name, then “(tonality-send)”), and run <code class="font-mono">tonality-send</code> again. Until then it can't send.
+				</p>
 				<p class="mt-1 text-xs text-fg-2" role="timer">The line works once, for {minutes} more.</p>
 				<Button class="mt-2" onclick={() => (pairing = null)}>Done</Button>
 			</div>

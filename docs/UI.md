@@ -355,7 +355,9 @@ owner's call, and until then neither side changes to match the other.
   · N refused or not readable here", with each refusal's sentence.
 - **From a computer's Terminal** (2026-12-27; `Terminal.svelte`; SEND.md), a section that opens under the folder
   picker: what `tonality-send` is in a sentence, *Set up a computer…*, which shows the line to paste into that
-  computer's Terminal with *Copy*, how long it works ("The line works once, for 9:41 more.") and *Done*; then the
+  computer's Terminal with *Copy*, the step after it ("Then give it library access in Settings → Devices: tick *Can
+  open this server's photos and films* beside it …, and run tonality-send again. Until then it can't send."), how
+  long it works ("The line works once, for 9:41 more.") and *Done*; then the
   tool's four commands, each with what it does (`tonality-send list`, `--dry-run 1`, `1`, a folder). In the Terminal
   the tool says the plan as the page does, per kind and folder ("Photos: 204 (9.8 GB)", "Library › 2026/12.December/
   2026-12-20  120", "Already here: 4", "Left out: 3 (a hidden file, …)"), then one line that moves ("[12/418]

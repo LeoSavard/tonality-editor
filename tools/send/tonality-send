@@ -47,6 +47,7 @@ tonality-send: send footage from this computer to a Tonalité server.
 
   tonality-send pair CODE        Pair this computer with the server. Make the code on the server's
                                  Send footage page (From a computer's Terminal), or in Settings → Devices.
+                                 Then give it library access there, as for a phone: until then it can't send.
   tonality-send list             The volumes and cards mounted here, by number.
   tonality-send [options] WHAT…  Send each WHAT: a volume's number from the list, or a folder.
                                  With no WHAT, the list, then which to send.
@@ -67,7 +68,8 @@ The server keeps what arrived of a file stopped part way: run the same command a
 stopped. Files already on the server are skipped. Nothing on the server is ever replaced.
 
 Exit status: 0 when everything to send is on the server; 1 when something couldn't be sent (each said with its
-reason); 2 for a command line it doesn't understand; 130 when stopped.
+reason), or this computer may not send yet (pair and status too); 2 for a command line it doesn't understand;
+130 when stopped.
 
 Environment: TONALITY_SEND_SERVER (another server than the one this was installed from),
 TONALITY_SEND_CURL_OPTS (more options for curl: --cacert, a proxy), TONALITY_SEND_PIECE (a smaller piece, in
@@ -237,11 +239,25 @@ need_token() {
 	[ -n "$token" ] || die "This computer isn't paired with $server yet. Make a code on its Send footage page (From a computer's Terminal), then: tonality-send pair CODE"
 }
 
-# What a refusal of the token means, said once for every command.
+# Paired, but not allowed to send: its person gives it library access by hand, as for a phone (the owner,
+# 2026-12-27).
+no_library() {
+	n=$(conf_get name)
+	listed=''
+	[ -n "$n" ] && listed=" (it is listed there as \"$n\": tick Can open this server's photos and films)"
+	err "This computer is paired. Give it library access in Settings → Devices on $server$listed, then run tonality-send again."
+	exit 1
+}
+
+# What a refusal of the token means, said once for every command: not paired (401); paired without library access,
+# which the server says in its own sentence, or another refusal (403).
 refused_token() {
 	case $status in
 	401) die "$(answer_text) Make a code on its Send footage page (From a computer's Terminal), then: tonality-send pair CODE" ;;
-	403) die "$(answer_text)" ;;
+	403)
+		grep -q "may not open the server's library" "$tmp/body" 2>/dev/null && no_library
+		die "$(answer_text)"
+		;;
 	esac
 }
 
@@ -292,19 +308,16 @@ cmd_pair() {
 		call DELETE /api/device/self
 		token=$new_token
 	fi
-	mkdir -p "$config_dir" && chmod 700 "$config_dir" || die "Couldn't make $config_dir."
-	printf 'server=%s\ntoken=%s\ndevice=%s\n' "$server" "$token" "$device" >"$config.new" &&
-		chmod 600 "$config.new" && mv "$config.new" "$config" || die "Couldn't write $config."
 	call GET /api/device/capabilities
 	[ "$status" = 200 ] || die "Paired, but the server then refused this computer: $(answer_text)"
 	json_flat <"$tmp/body" >"$tmp/caps"
 	name=$(json_get device.name "$tmp/caps")
+	mkdir -p "$config_dir" && chmod 700 "$config_dir" || die "Couldn't make $config_dir."
+	printf 'server=%s\ntoken=%s\ndevice=%s\nname=%s\n' "$server" "$token" "$device" "$name" >"$config.new" &&
+		chmod 600 "$config.new" && mv "$config.new" "$config" || die "Couldn't write $config."
 	say "Paired with $server as \"$name\"; its token is kept in $config."
-	if grep -q "^device\.grants\.[0-9]*${tab}library\$" "$tmp/caps"; then
-		say "It may send footage. Next: tonality-send list, then tonality-send NUMBER (or a folder)."
-	else
-		say "Before it can send footage, allow it on the server: Settings → Devices → $name → Can open this server's photos and films."
-	fi
+	grep -q "^device\.grants\.[0-9]*${tab}library\$" "$tmp/caps" || no_library
+	say "It may send footage. Next: tonality-send list, then tonality-send NUMBER (or a folder)."
 }
 
 cmd_status() {
@@ -316,11 +329,8 @@ cmd_status() {
 	json_flat <"$tmp/body" >"$tmp/caps"
 	say "Server: $server (Tonalité $(json_get version "$tmp/caps"))"
 	say "This computer: $(json_get device.name "$tmp/caps")"
-	if grep -q "^device\.grants\.[0-9]*${tab}library\$" "$tmp/caps"; then
-		say "It may send footage."
-	else
-		say "It may not send footage yet: allow it in the server's Settings → Devices (Can open this server's photos and films)."
-	fi
+	grep -q "^device\.grants\.[0-9]*${tab}library\$" "$tmp/caps" || no_library
+	say "It may send footage."
 	call GET /api/device/storage
 	if [ "$status" = 200 ]; then
 		json_flat <"$tmp/body" >"$tmp/storage"

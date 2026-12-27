@@ -2,7 +2,9 @@
 // Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // The Send footage command-line tool (modules `devices`, `video` and `intake`; docs/SEND.md): a computer set up from
 // the Send footage page (From a computer's Terminal → Set up a computer…), its line run as a Terminal would run it,
-// which installs `tonality-send` from the server and pairs the computer, able to send at once. Then the tool against
+// which installs `tonality-send` from the server and pairs the computer. Paired alone, it may not send: the line, status
+// and a plan each say plainly to give it library access in Settings → Devices, and fail. Given it there by the route
+// Settings → Devices uses (the owner, 2026-12-27: by hand, as for a phone), the tool against
 // a camera's card mounted as a volume — two photos (one with its .XMP), a clip with Sony's M01.XML, the card's
 // MEDIAPRO.XML and a THMBNL thumbnail, a hidden file and folder, a note, and a phone take — listed by number, planned
 // with --dry-run (nothing sent), sent slowly and stopped part way, sent again (resumed where it stopped), every file
@@ -77,6 +79,8 @@ try {
 	await shown.waitFor();
 	line = (await shown.locator('span').first().textContent()).trim();
 	check(new RegExp(`^curl -fsSL \\S+/api/device/send/install \\| sh -s -- [0-9a-f]{32}$`).test(line), `the page's line: ${line}`);
+	const step = await wide.getByTestId('library-step').textContent();
+	check(/Then give it library access in Settings → Devices/.test(step) && /Until then it can't send\./.test(step), 'beside it, the step that comes next: library access in Settings → Devices');
 	await wide.screenshot({ path: join(out, 'send-cli-line-1440.png'), fullPage: true });
 	const narrow = await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })).newPage();
 	await narrow.goto(`${base}/send`, { waitUntil: 'load' });
@@ -106,23 +110,35 @@ const env = {
 const installing = line.replace('curl -fsSL ', "curl -fsSL -H 'X-Forwarded-Proto: https' ");
 const install = spawnSync('sh', ['-c', installing], { env, encoding: 'utf8' });
 console.log(install.stdout + install.stderr);
-check(install.status === 0, `the line installed the tool (exit ${install.status})`);
+const plainly = (text) =>
+	new RegExp(`^This computer is paired\\. Give it library access in Settings → Devices on ${base.replace(/[.]/g, '\\.')} \\(it is listed there as ".+ \\(tonality-send\\)": tick Can open this server's photos and films\\), then run tonality-send again\\.$`, 'm').test(text);
+check(install.status === 1 && plainly(install.stderr), `paired alone, the line says to give it library access, and fails (exit ${install.status})`);
 const tool = join(home, '.local/bin/tonality-send');
 check(existsSync(tool) && (statSync(tool).mode & 0o777) === 0o755, `installed at ~/.local/bin/tonality-send, executable`);
 check(readFileSync(join(home, '.zprofile'), 'utf8').includes(`export PATH="${join(home, '.local/bin')}:$PATH"`), 'its folder added to the PATH in ~/.zprofile');
 const config = join(home, '.config/tonality-send/config');
 check(existsSync(config) && (statSync(config).mode & 0o777) === 0o600, 'the token kept in ~/.config/tonality-send/config, mode 600');
-check(/It may send footage/.test(install.stdout), 'paired, able to send at once');
+check(/^Paired with /m.test(install.stdout), 'paired');
 const devices = await (await fetch(`${base}/api/devices`)).json();
 const me = devices.find((d) => d.name.endsWith('(tonality-send)'));
-check(me && me.grants.includes('library'), `listed in Settings → Devices with the library open: ${me?.name}`);
-check(spawnSync('sh', ['-c', installing], { env, encoding: 'utf8' }).status !== 0, 'the line works once: a second run is refused');
+check(me && !me.grants.includes('library'), `listed in Settings → Devices, without library access: ${me?.name}`);
+const twice = spawnSync('sh', ['-c', installing], { env, encoding: 'utf8' });
+check(twice.status !== 0 && /That pairing code doesn't work/.test(twice.stderr), 'the line works once: a second run is refused');
 
 /** The tool, its exit status and what it wrote. */
 const run = (args, more = {}) => {
 	const r = spawnSync(tool, args, { env: { ...env, ...more }, encoding: 'utf8' });
 	return { status: r.status, out: r.stdout, err: r.stderr, all: r.stdout + r.stderr };
 };
+
+// ---------- not allowed to send yet: said plainly, and a failure
+const early = run(['status']);
+check(early.status === 1 && plainly(early.err), 'status, before library access: the plain sentence, exit 1');
+const refusedPlan = run(['--dry-run', '1']);
+check(refusedPlan.status === 1 && plainly(refusedPlan.err), 'a plan, before library access: the plain sentence, exit 1');
+// Given it, as the owner does in Settings → Devices.
+const granted = await fetch(`${base}/api/devices/${me.id}/grants`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ library: true }) });
+check(granted.ok && (await granted.json()).grants.includes('library'), 'library access given in Settings → Devices');
 
 // ---------- the volumes, by number
 const listed = run(['list']);
