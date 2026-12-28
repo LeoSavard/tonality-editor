@@ -96,7 +96,7 @@ function lutText() {
 
 const photoEdits = {
 	default: () => ({}),
-	'exposure-curve': () => ({ exposure: { ev: 1.6 }, tone: { contrast: 35, curve: sCurve } }),
+	'exposure-curve': () => ({ exposure: { ev: 1.6 }, tone: { contrast: 1.35, curve: sCurve } }),
 	mask: () => ({
 		masks: [
 			{ mask: 'gradient', amount: 100, exposure: -1.5, gradient: { kind: 'linear', from: [0.5, 0], to: [0.5, 0.55] } },
@@ -111,7 +111,7 @@ const cases = [];
 for (const photo of ['IMG_3129.dng', 'IMG_3058.dng'])
 	for (const [edit, change] of Object.entries(photoEdits)) cases.push({ name: `${photo.replace(/\..*/, '')}-${edit}`, kind: 'photo', photo, change });
 if (!photosOnly) cases.push({ name: 'clip-hlg', kind: 'clip', clip: 'take-hlg.mov', edit: () => ({}) });
-if (!photosOnly) cases.push({ name: 'clip-sdr-graded', kind: 'clip', clip: 'street-sdr.mp4', edit: (ctx) => ({ inS: 0.5, outS: 2.5, grade: { processVersion: ctx.processVersion, exposure: { ev: 0.7 }, tone: { contrast: 25, curve: sCurve }, saturation: -20 } }) });
+if (!photosOnly) cases.push({ name: 'clip-sdr-graded', kind: 'clip', clip: 'street-sdr.mp4', edit: (ctx) => ({ inS: 0.5, outS: 2.5, grade: { processVersion: ctx.processVersion, exposure: { ev: 0.7 }, tone: { contrast: 1.25, curve: sCurve }, saturation: -20 } }) });
 if (!photosOnly) cases.push({ name: 'timeline', kind: 'timeline' });
 
 // ---------- reading pictures: everything goes through ffmpeg to 16-bit RGB, scaled to fit `edge`
