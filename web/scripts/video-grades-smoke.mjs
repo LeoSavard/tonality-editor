@@ -176,6 +176,17 @@ try {
 	check(!!t, 'the way back keeps it as the piece’s own grade, in the timeline');
 	check(ev(t.timeline.items[1].grade) === 0.9 && ev((await get(`/api/video/clips/${key}`)).grade) === -0.5, 'the other pieces and the library’s grade are as they were');
 
+	// ---------- a grade's values outside their sliders' ranges are kept to them, and the save names each (DESIGN.md §4,
+	// "Values kept to their range"): the clip's in the library, and a piece's in a timeline
+	const wild = await fetch(`${base}/api/video/clips/${key}/edit`, { method: 'PUT', headers: json, body: JSON.stringify({ ...(await get(`/api/video/clips/${key}`)).edit, grade: { saturation: 1e308, exposure: { ev: -0.5 } } }) });
+	const keptClip = await wild.json();
+	check(wild.ok && keptClip.clamped?.join() === 'grade.saturation' && keptClip.grade.saturation === 100 && ev(keptClip.grade) === -0.5, `a clip's grade is kept to its ranges, and named (${keptClip.clamped})`);
+	t = await get(`/api/video/timelines/${timelineId}`);
+	const piece = { ...t.timeline.items[1], grade: { ...t.timeline.items[1].grade, vibrance: -250 } };
+	const kept = await fetch(`${base}/api/video/timelines/${timelineId}`, { method: 'PUT', headers: { ...json, 'if-match': `"${t.head}"` }, body: JSON.stringify({ ...t.timeline, items: [t.timeline.items[0], piece] }) });
+	const keptTimeline = await kept.json();
+	check(kept.ok && keptTimeline.clamped?.join() === 'items[1].grade.vibrance' && keptTimeline.items[1].grade.vibrance === -100 && ev(keptTimeline.items[1].grade) === 0.9, `a piece's grade is kept to its ranges, and named (${keptTimeline.clamped})`);
+
 	// ---------- an identity grade is none
 	const none = await (await fetch(`${base}/api/video/clips/${key}/graded`, { method: 'POST', headers: json, body: JSON.stringify({ grade: { processVersion: 12 } }) })).json();
 	check(none.state === 'none', `an identity grade has no graded preview (${none.state})`);

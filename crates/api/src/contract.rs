@@ -698,6 +698,70 @@ async fn the_servers_answers_are_its_examples() {
     assert!(out.is_empty(), "{}", out.join("\n"));
 }
 
+/// The ranges the server keeps a saved edit's values to (DESIGN.md §4, "Values kept to their range";
+/// `tonality_color::ranges::RANGES`), for the phone to keep its own to (docs/PEER.md S-75): `edit-ranges.json`. Then a
+/// device's save of an edit with values outside them — a saturation of 1e308, a turn of 90, a layer's exposure of 9 —
+/// and inside them to the bit: the answer names each one kept in `clamped`, its `edit` holding what was kept, and a
+/// save with none outside has no `clamped` and its numbers as sent: `edit-clamped.json`.
+#[tokio::test]
+async fn the_edit_ranges_and_a_clamped_save_are_their_examples() {
+    let s = server().await;
+    let tmp = s.tmp.path().to_path_buf();
+    let mut out = Vec::new();
+    example(
+        "edit-ranges",
+        &json!({ "ranges": tonality_color::ranges::as_json() }),
+        &tmp,
+        &mut out,
+    );
+    let key = s.photo("DSC_0001.NEF").await;
+    let mut edit = serde_json::to_value(tonality_color::EditParams::default()).unwrap();
+    edit["saturation"] = json!(1e308);
+    edit["exposure"]["ev"] = json!(0.123_456_789_012_345_67);
+    edit["geometry"] = json!({ "rotate": 90, "flip": false, "angle": 2.5, "vertical": 0.0, "horizontal": 0.0,
+        "aspect": 0.0, "crop": { "left": 0.0, "top": 0.0, "right": 1.0, "bottom": 1.0 }, "ratio": 0.0 });
+    edit["masks"] = json!([{ "mask": "brush", "exposure": 9.0, "contrast": -12.5 }]);
+    let at = format!("/api/device/library/assets/{key}/edit");
+    let (status, saved) = s
+        .call(
+            "PUT",
+            &at,
+            Some(json!({ "edit": edit, "base": "original" })),
+            true,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(
+        saved["clamped"],
+        json!(["saturation", "geometry.rotate", "masks[0].exposure"])
+    );
+    let kept = &saved["edit"];
+    assert_eq!(
+        (
+            &kept["saturation"],
+            &kept["geometry"]["rotate"],
+            &kept["masks"][0]["exposure"]
+        ),
+        (&json!(100.0), &json!(2), &json!(4.0))
+    );
+    // Inside its range, a number is the one sent, to the bit.
+    assert_eq!(kept["exposure"]["ev"], edit["exposure"]["ev"]);
+    assert_eq!(kept["masks"][0]["contrast"], json!(-12.5));
+    example("edit-clamped", &saved, &tmp, &mut out);
+    let (status, again) = s
+        .call(
+            "PUT",
+            &at,
+            Some(json!({ "edit": kept, "base": saved["head"] })),
+            true,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{again}");
+    assert!(again.get("clamped").is_none(), "{again}");
+    assert_eq!(again["edit"], *kept);
+    assert!(out.is_empty(), "{}", out.join("\n"));
+}
+
 /// A camera's card as the Send footage tool lists it (`tonality-send`, docs/SEND.md): two photos, one with its `.XMP`,
 /// a clip with Sony's `M01.XML`, the card's index and a thumbnail, a hidden file and a note. Planned through the
 /// device's route, by a token with the library open, it is the browser's plan of the same card, file for file; the

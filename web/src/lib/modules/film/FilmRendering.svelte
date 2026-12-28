@@ -5,6 +5,7 @@ through its own curve, as a colour film's layers each have theirs, with interlay
 colour stock this install has imported (docs/STOCKS.md), rendered from its datasheet end to end. The controls of
 the Colour film look (`MonoSection`), for a RAW; `startColourFilm` turns it on. -->
 <script lang="ts">
+	import { span } from '$lib/state/ranges';
 	import { chipLook } from '$lib/ui/kit/look';
 	import More from '$lib/ui/kit/More.svelte';
 	import Help from '$lib/ui/kit/Help.svelte';
@@ -127,7 +128,7 @@ the Colour film look (`MonoSection`), for a RAW; `startColourFilm` turns it on. 
 			<input bind:this={input} type="file" accept=".json,application/json" class="hidden" aria-label="Colour stock file" onchange={pick} />
 		</div>
 		{#if error}<p class="text-xs text-danger" role="alert">{error}</p>{/if}
-		<Slider id="film-amount" term="characteristic-curve" label="Amount" value={film.amount} min={0} max={100} defaultValue={100} format={(v) => `${decimals(v)} %`} onchange={(v) => onchange((e) => { if (e.film) e.film.amount = v; })} {oncommit} />
+		<Slider id="film-amount" term="characteristic-curve" label="Amount" value={film.amount} {...span('film.amount')} defaultValue={100} format={(v) => `${decimals(v)} %`} onchange={(v) => onchange((e) => { if (e.film) e.film.amount = v; })} {oncommit} />
 		{#if named}
 			<p class="pt-1 text-xs font-medium tracking-wide text-muted uppercase">The scene's light</p>
 			<div class="flex flex-wrap items-center gap-1.5 text-xs" role="radiogroup" aria-label="The scene's light">
@@ -139,8 +140,8 @@ the Colour film look (`MonoSection`), for a RAW; `startColourFilm` turns it on. 
 			<Help>Colour film isn't white balanced; set Blacks and Whites as for a scanned slide.</Help>
 		{:else}
 			<More name="film" label="Interlayer effects, halation">
-				<Slider id="film-interlayer" term="interlayer-effects" label="Interlayer effects" value={film.interlayer} min={0} max={100} defaultValue={45} format={(v) => decimals(v)} onchange={(v) => onchange((e) => { if (e.film) e.film.interlayer = v; })} {oncommit} />
-				<Slider id="film-halation" term="halation" label="Halation" value={film.halation ?? 0} min={0} max={100} defaultValue={0} format={(v) => decimals(v)} onchange={(v) => onchange((e) => { if (!e.film) return; if (v === 0) delete e.film.halation; else e.film.halation = v; })} {oncommit} />
+				<Slider id="film-interlayer" term="interlayer-effects" label="Interlayer effects" value={film.interlayer} {...span('film.interlayer')} defaultValue={45} format={(v) => decimals(v)} onchange={(v) => onchange((e) => { if (e.film) e.film.interlayer = v; })} {oncommit} />
+				<Slider id="film-halation" term="halation" label="Halation" value={film.halation ?? 0} {...span('film.halation')} defaultValue={0} format={(v) => decimals(v)} onchange={(v) => onchange((e) => { if (!e.film) return; if (v === 0) delete e.film.halation; else e.film.halation = v; })} {oncommit} />
 			</More>
 		{/if}
 	{/if}

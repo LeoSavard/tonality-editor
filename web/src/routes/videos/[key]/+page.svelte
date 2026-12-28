@@ -21,7 +21,7 @@ Render with its progress, then the movie to play or download. Every change is ke
 	import { goto } from '$app/navigation';
 	import CodecChoice from '$lib/modules/video/CodecChoice.svelte';
 	import * as grading from '$lib/modules/video/grading';
-	import { clip as load, clock, colourLabel, follow, IDENTITY, posterUrl, proxy as askProxy, render as startRender, saveEdit, sizeOf, steady as startSteady, turnsOf, STEADY_BUDGET, VOLUME_DB, type Clip, type ClipEdit, type Codec, type Proxy, type RenderEvent } from '$lib/modules/video/video';
+	import { budgetOf, clip as load, clock, colourLabel, follow, IDENTITY, posterUrl, proxy as askProxy, render as startRender, saveEdit, sizeOf, steady as startSteady, turnsOf, STEADY_BUDGET, VOLUME_DB, type Clip, type ClipEdit, type Codec, type Proxy, type RenderEvent } from '$lib/modules/video/video';
 	import { keepOwnPreviews, wantsOwnPreviews } from '$lib/modules/video/copies';
 	import type { Timeline } from '$lib/modules/video/storyline';
 	import Viewer from '$lib/modules/video/cut/Viewer.svelte';
@@ -73,7 +73,7 @@ Render with its progress, then the movie to play or download. Every change is ke
 			kept = r.edit;
 			grade = r.grade;
 			at = r.edit.inS;
-			budget = r.edit.steady?.budget ?? STEADY_BUDGET.start;
+			budget = budgetOf(r.edit);
 		} catch (e) {
 			error = e instanceof HttpError && e.status === 404 ? 'This clip isn’t here: its film may have been moved or removed.' : e instanceof Error ? e.message : String(e);
 			return;
@@ -232,11 +232,17 @@ Render with its progress, then the movie to play or download. Every change is ke
 	let steadyProgress = $state<RenderEvent | null>(null);
 	let steadying = $state(false);
 	let stopSteadying: (() => void) | undefined;
-	/** The most the picture may be enlarged (the slider), a share of its size. */
+	/** The most the picture may be enlarged (the slider), a share of its size: kept in the clip's edit with its other
+	 *  settings (`steadyBudget`), steadied or not, so it opens where it was left. */
 	let budget = $state(STEADY_BUDGET.start);
 	/** A new budget let go of while a steadying was still on its way: fitted once it is back. */
 	let refitAfter = false;
-	/** The slider let go: the steadying fitted to the new budget from what was measured, in a moment. */
+	/** The slider let go: kept with the clip's settings, and the steadying fitted to it from what was measured. */
+	function letGo() {
+		change({ steadyBudget: budget });
+		refit();
+	}
+	/** The steadying fitted to the budget from what was measured, in a moment. */
 	function refit() {
 		if (!edit.steady) return;
 		if (steadying) refitAfter = true;
@@ -371,7 +377,7 @@ Render with its progress, then the movie to play or download. Every change is ke
 						</p>
 						{#if steadyOffered}
 							<div class="mt-2">
-								<Slider id="clip-steady-budget" label="Most enlargement" value={Math.round(budget * 100)} min={STEADY_BUDGET.min * 100} max={STEADY_BUDGET.max * 100} step={1} defaultValue={STEADY_BUDGET.start * 100} format={(v) => `${v} %`} onchange={(v) => (budget = v / 100)} oncommit={refit} />
+								<Slider id="clip-steady-budget" label="Most enlargement" value={Math.round(budget * 100)} min={STEADY_BUDGET.min * 100} max={STEADY_BUDGET.max * 100} step={1} defaultValue={STEADY_BUDGET.start * 100} format={(v) => `${v} %`} onchange={(v) => (budget = v / 100)} oncommit={letGo} />
 								<p class="max-w-prose mt-1 text-xs text-muted">Less keeps more picture and follows the camera; more holds it stiller.</p>
 							</div>
 						{/if}

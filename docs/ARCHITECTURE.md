@@ -145,6 +145,7 @@ ranged, painted and edged by the brush passes before develop samples them.
 | Loading, saving, drafts, undo, versions; the save status | `web/src/lib/state/edit-session.svelte.ts`; `web/src/lib/editor/save-status.ts`, `StatusLine.svelte` |
 | The glossary: every term, its formulas, the code that computes it | `web/src/lib/glossary/entries.ts`, `mathml.json` (`npm run glossary`, Temml), the pages in `web/src/routes/help/glossary/`; `web/scripts/glossary.test.mjs` keeps it true |
 | What a section offers History and a copied look | `web/src/lib/state/edit-view.ts` (`CONTROLS`, `PICKS`) |
+| Each slider's range, which a saved edit is kept to | `crates/color/src/ranges.rs` (`RANGES`, `clamp`), generated into `web/src/lib/generated/edit/ranges.ts` and read by the sliders through `web/src/lib/state/ranges.ts`; the phone's copy `contract/server/edit-ranges.json` |
 | Developing on the device: a proxy made in the browser from the device's copy of the original | `web/src/lib/local/` (`develop.ts`, `originals.ts`, the decoders); [`SERVERLESS.md`](SERVERLESS.md). Its colour model is LibRaw's matrices (`LibrawColor::camera_color`) with what a DNG's own tags add, its camera profile and the phone's stated gain, read by the server's parser in the colour wasm (`crates/color/src/dng.rs`, `sc_dng_color`, `ColorPacker.dngColor`) from the file's first megabyte and the few ranges it asks for |
 | The web app compiled into the binary, the free port, `--open` | `crates/tonality/src/main.rs`; [`SERVERLESS.md`](SERVERLESS.md) |
 | Which GPU the server uses, the software-renderer note | `Gpu::new_headless` in `crates/engine/src/lib.rs`, `capabilities` in `crates/worker/src/lib.rs`; [`PORTABILITY.md`](PORTABILITY.md) |
@@ -173,18 +174,24 @@ The global Saturation slider (PR #4: one commit for the core, one for the UI) is
    `#[cfg_attr(feature = "ts", ts(as = "Option<…>", optional))]`, so the TypeScript says it can be absent.
 6. `web/src/lib/state/edit-view.ts` — a `CONTROLS` entry (history summaries) and the right `PICKS` section
    ("use its …" in History, and what a copied look carries).
-7. The slider in its section component (`web/src/lib/ui/sections/`), changing the edit through
+7. The slider's range in `crates/color/src/ranges.rs` (`RANGES`, by the field's path in the saved edit): the server
+   keeps a saved value to it (DESIGN.md §4, "Values kept to their range"), `npm run types` writes it into
+   `web/src/lib/generated/edit/ranges.ts`, and `TONALITY_CONTRACT_WRITE=1` into the phone's
+   `contract/server/edit-ranges.json` (tell the phone, PEER.md). The slider spreads its ends from there,
+   `{...span('path')}` (`web/src/lib/state/ranges.ts`); `web/scripts/ranges.test.mjs` fails on a slider with numbers
+   of its own.
+8. The slider in its section component (`web/src/lib/ui/sections/`), changing the edit through
    `onchange((e) => { … })` — never by mutating `edit` directly; `term="…"` names its glossary entry, which
    `web/src/lib/glossary/entries.ts` must have (with the formula the code computes, `npm run glossary` after).
    A specialist control goes inside the section's `<More>`. A new tool is a line in
    `web/src/lib/editor/catalog.ts` (its group, its terms) and a `web/src/lib/tools/<id>/Panel.svelte`, listed in
    `registry.ts`; the editor, the smoke scripts and the tests take it from there. A new smoke script goes in
    `dev/release/smoke.tsv` (the release check).
-8. Keep old edits rendering as they did: a new field defaults to "off" and leaves the pixels bit-identical
+9. Keep old edits rendering as they did: a new field defaults to "off" and leaves the pixels bit-identical
    (Defringe is the example). The core has one rendering and no migrations — an edit saved under an older
    `PROCESS_VERSION` keeps its values and renders as today's — so a change to what existing values mean is
    the owner's decision, and brings back a migration (the original's `crates/color/src/process.rs`).
-9. A parity case if the stage is new (`crates/devtools/src/parity.rs`).
+10. A parity case if the stage is new (`crates/devtools/src/parity.rs`).
 
 ## Working on it
 

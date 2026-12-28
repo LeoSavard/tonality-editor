@@ -62,8 +62,12 @@ pub async fn list(State(app): State<Arc<App>>) -> Response {
     Json(p.presets).into_response()
 }
 
-/// `POST /api/presets` with `{ name, sections, edit }`.
+/// `POST /api/presets` with `{ name, sections, edit }`; answered with the preset kept, and `clamped` naming the fields of
+/// `edit` that were outside their controls' ranges and kept to them, as a photo's save names them (DESIGN.md §4,
+/// "Values kept to their range").
 pub async fn create(State(app): State<Arc<App>>, Json(new): Json<NewPreset>) -> Response {
+    let mut edit = new.edit;
+    let clamped = tonality_color::ranges::clamp(&mut edit);
     let name: String = new.name.trim().chars().take(80).collect();
     if name.is_empty() {
         return (StatusCode::BAD_REQUEST, "A preset needs a name.").into_response();
@@ -79,7 +83,7 @@ pub async fn create(State(app): State<Arc<App>>, Json(new): Json<NewPreset>) -> 
         id: random_hex(8),
         name,
         sections: new.sections,
-        edit: new.edit,
+        edit,
         created: std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs())
@@ -104,7 +108,13 @@ pub async fn create(State(app): State<Arc<App>>, Json(new): Json<NewPreset>) -> 
             format!("You have {MAX_PRESETS} presets already; delete some first."),
         )
             .into_response(),
-        Ok(_) => Json(preset).into_response(),
+        Ok(_) => {
+            let mut answer = serde_json::to_value(&preset).unwrap_or_default();
+            if !clamped.is_empty() {
+                answer["clamped"] = clamped.into();
+            }
+            Json(answer).into_response()
+        }
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}")).into_response(),
     }
 }

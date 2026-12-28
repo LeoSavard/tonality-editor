@@ -2,7 +2,9 @@
 Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 A control's help: one line, and the rest a tap away (docs/UX-PLAN.md, B4). What a term means is the glossary's, behind
 the ⓘ beside the control; this is how to use the tool. With `more`, the line is shown whole and `more` is the rest,
-said in full behind "More about this", where a short line alone would be too vague (Retouch's steps). -->
+said in full behind "More about this", where a short line alone would be too vague (Retouch's steps). A link or ⓘ past
+the line shown is out of the tab order while the help is folded (`inert`), and back once it is open: the keyboard
+reaches only what the eye can. -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 
@@ -11,9 +13,26 @@ said in full behind "More about this", where a short line alone would be too vag
 	let text: HTMLParagraphElement;
 	/** Whether there is more than the one line shown: no toggle for help that fits. */
 	let clipped = $state(false);
+	const FOCUSABLE = 'a[href], button, input, select, textarea, [tabindex]';
+	/** What is folded away, measured again: whether there is more, and each focusable thing below the line shown made
+	 *  inert (a link that starts on the line shown stays reachable). */
+	function fold() {
+		if (!text) return;
+		const folded = !more && !open;
+		clipped = folded && text.scrollHeight > text.clientHeight + 1;
+		const shownTo = text.getBoundingClientRect().top + text.clientHeight;
+		for (const el of text.querySelectorAll<HTMLElement>(FOCUSABLE)) {
+			const first = el.getClientRects()[0];
+			el.inert = folded && !!first && first.top >= shownTo - 1;
+		}
+	}
 	$effect(() => {
 		void open;
-		clipped = !more && !open && text.scrollHeight > text.clientHeight + 1;
+		fold();
+		// The line holds more or less as the panel's width changes.
+		const watch = new ResizeObserver(fold);
+		watch.observe(text);
+		return () => watch.disconnect();
 	});
 </script>
 

@@ -3,6 +3,7 @@ Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality
 Retouch (DESIGN.md §15, "Retouch"): heal, clone and red-eye spots. Arm a tool, tap the photo; heal and clone find
 their own source, which can be dragged elsewhere. The spots are applied before everything else, in order. -->
 <script lang="ts">
+	import { span, spanThrough, spotSize } from '$lib/state/ranges';
 	import { chipLook, QUIET } from '$lib/ui/kit/look';
 	import Help from '$lib/ui/kit/Help.svelte';
 	import Slider from '$lib/ui/Slider.svelte';
@@ -60,8 +61,7 @@ their own source, which can be dragged elsewhere. The spots are applied before e
 	}
 
 	// Size as the slider shows it: 0…100 from 0.2 % to 10 % of the long edge, evenly in ratio.
-	const toSize = (r: number) => (Math.log(r / 0.002) / Math.log(0.1 / 0.002)) * 100;
-	const fromSize = (v: number) => 0.002 * (0.1 / 0.002) ** (v / 100);
+	const [toSize, fromSize] = [spotSize.position, spotSize.field];
 	const shown = $derived(current ?? { ...settings });
 </script>
 
@@ -93,9 +93,9 @@ their own source, which can be dragged elsewhere. The spots are applied before e
 			</div>
 		{/snippet}
 	</Help>
-	<Slider id="spot-size" term="retouch" label="Size" value={toSize(shown.radius)} min={0} max={100} defaultValue={toSize(0.02)} disabled={readOnly} format={(v) => `${decimals(fromSize(v) * 100, 1)} %`} onchange={(v) => set({ radius: fromSize(v) })} {oncommit} />
-	<Slider id="spot-feather" label="Feather" value={shown.feather} min={0} max={100} defaultValue={0} disabled={readOnly} format={(v) => decimals(v)} onchange={(v) => set({ feather: v })} {oncommit} />
-	<Slider id="spot-opacity" label="Opacity" value={shown.opacity} min={0} max={100} defaultValue={100} disabled={readOnly} format={(v) => `${decimals(v)} %`} onchange={(v) => set({ opacity: v })} {oncommit} />
+	<Slider id="spot-size" term="retouch" label="Size" value={toSize(shown.radius)} {...spanThrough('spots[].radius', spotSize.position)} defaultValue={toSize(0.02)} disabled={readOnly} format={(v) => `${decimals(fromSize(v) * 100, 1)} %`} onchange={(v) => set({ radius: fromSize(v) })} {oncommit} />
+	<Slider id="spot-feather" label="Feather" value={shown.feather} {...span('spots[].feather')} defaultValue={0} disabled={readOnly} format={(v) => decimals(v)} onchange={(v) => set({ feather: v })} {oncommit} />
+	<Slider id="spot-opacity" label="Opacity" value={shown.opacity} {...span('spots[].opacity')} defaultValue={100} disabled={readOnly} format={(v) => `${decimals(v)} %`} onchange={(v) => set({ opacity: v })} {oncommit} />
 	{#if spots.length}
 		<ul class="grid gap-1 text-xs" aria-label="Spots">
 			{#each spots as s, i (i)}

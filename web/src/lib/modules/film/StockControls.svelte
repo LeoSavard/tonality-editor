@@ -4,6 +4,7 @@ Black and white's stock and development (module `film`; DESIGN.md §7, "Stocks" 
 install has imported from its maker's datasheet (docs/STOCKS.md), in place of the film type's class; the
 developer; and N+/N− development. Importing, exporting and removing stock files are here too. -->
 <script lang="ts">
+	import { span } from '$lib/state/ranges';
 	import { chipLook, QUIET } from '$lib/ui/kit/look';
 	import Help from '$lib/ui/kit/Help.svelte';
 	import Info from '$lib/ui/kit/Info.svelte';
@@ -126,7 +127,7 @@ developer; and N+/N− development. Importing, exporting and removing stock file
 			</button>
 		{/each}
 	</div>
-	<Slider id="mono-development" term="developer" label="Development" value={mono.development ?? 0} min={-2} max={2} step={0.5} defaultValue={0} bipolar format={zone} onchange={(v) => onchange((e) => { if (!e.monochrome) return; if (v === 0) delete e.monochrome.development; else e.monochrome.development = v; })} {oncommit} />
+	<Slider id="mono-development" term="developer" label="Development" value={mono.development ?? 0} {...span('monochrome.development')} step={0.5} defaultValue={0} bipolar format={zone} onchange={(v) => onchange((e) => { if (!e.monochrome) return; if (v === 0) delete e.monochrome.development; else e.monochrome.development = v; })} {oncommit} />
 	<Help>N+: more contrast and grain. N−: less, for contrasty scenes.</Help>
 	<div class="flex items-center pt-1"><p class="text-xs font-medium tracking-wide text-muted uppercase">Print</p><Info term="alternative-processes" label="a print process" /></div>
 	<div class="flex flex-wrap items-center gap-1.5 text-xs" role="radiogroup" aria-label="Print">

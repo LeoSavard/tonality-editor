@@ -67,9 +67,12 @@ async fn versions_of(app: &App, t: &Timeline) -> Versions {
 
 /// A timeline as answered: the timeline itself, with the version it is (`head`), and what a save did; its `ETag`
 /// the version.
-fn answer(t: &Timeline, saved: &super::versions::Saved) -> Response {
+fn answer(t: &Timeline, saved: &super::versions::Saved, clamped: &[String]) -> Response {
     let mut v = serde_json::to_value(t).unwrap_or_default();
     v["head"] = json!(saved.head);
+    if !clamped.is_empty() {
+        v["clamped"] = json!(clamped);
+    }
     if saved.forked {
         v["forked"] = json!(true);
     }
@@ -80,6 +83,33 @@ fn answer(t: &Timeline, saved: &super::versions::Saved) -> Response {
         v["conflict"] = json!(c);
     }
     ([(header::ETAG, format!("\"{}\"", saved.head))], Json(v)).into_response()
+}
+
+/// Each piece's own grade kept to its controls' ranges, as a photo's save keeps an edit (DESIGN.md §4, "Values kept to
+/// their range"; `tonality_color::ranges`): a storyline item's, and a video's over the storyline, kept among its own
+/// fields as written (only the numbers outside change). The fields that were outside, by where they are
+/// (`items[2].grade.saturation`, `overlays[0].grade.exposure.ev`).
+fn clamp_grades(t: &mut Timeline) -> Vec<String> {
+    let mut out = Vec::new();
+    for (i, item) in t.items.iter_mut().enumerate() {
+        if let Some(g) = item.grade.as_mut() {
+            let kept = tonality_color::ranges::clamp(g);
+            out.extend(kept.into_iter().map(|f| format!("items[{i}].grade.{f}")));
+        }
+    }
+    if let Some(list) = t
+        .other
+        .get_mut("overlays")
+        .and_then(serde_json::Value::as_array_mut)
+    {
+        for (i, o) in list.iter_mut().enumerate() {
+            if let Some(g) = o.get_mut("grade").filter(|g| g.is_object()) {
+                let kept = tonality_color::ranges::clamp_value(g);
+                out.extend(kept.into_iter().map(|f| format!("overlays[{i}].grade.{f}")));
+            }
+        }
+    }
+    out
 }
 
 /// The version a save names (`If-Match`), its quotes taken off.
@@ -309,10 +339,11 @@ pub(crate) async fn keep_looks(
     Ok(changed)
 }
 
-/// `PUT /api/video/timelines/{id}`: the timeline, checked as the prototype checks it against the clips here, and
-/// kept as a version; answered with what was kept (stamped now), with `head`, and `merged` or `conflict` and
-/// `forked` where it was made from a version since moved past (`If-Match`). A save from a version not here (deleted)
-/// is `412`, with the timeline as it stands.
+/// `PUT /api/video/timelines/{id}`: the timeline, checked as the prototype checks it against the clips here, its
+/// pieces' grades kept to their controls' ranges (`clamp_grades`), and kept as a version; answered with what was kept
+/// (stamped now), with `head`, `clamped` naming the grades' fields that were outside where any was, and `merged` or
+/// `conflict` and `forked` where it was made from a version since moved past (`If-Match`). A save from a version not
+/// here (deleted) is `412`, with the timeline as it stands.
 pub async fn put(
     State(app): State<Arc<App>>,
     Path(id): Path<String>,
@@ -334,6 +365,7 @@ pub async fn put(
     if t.name.is_empty() {
         t.name = "Untitled".into();
     }
+    let clamped = clamp_grades(&mut t);
     t.updated = now_ms();
     let _writing = WRITES.lock().await;
     let Some(before) = kept(&app).await.remove(&id) else {
@@ -380,7 +412,7 @@ pub async fn put(
         crate::events::timeline(&app, &id, &saved.head, t.updated, false);
     }
     match kept {
-        Ok(()) => answer(&t, &saved),
+        Ok(()) => answer(&t, &saved, &clamped),
         Err(e) => crate::internal(e),
     }
 }
@@ -495,6 +527,7 @@ pub async fn checkout(
                 head: body.node,
                 ..Default::default()
             },
+            &[],
         ),
         Err(e) => crate::internal(e),
     }
@@ -571,6 +604,7 @@ pub async fn delete_after(
                 head: node,
                 ..Default::default()
             },
+            &[],
         ),
         Err(e) => crate::internal(e),
     }
@@ -1244,6 +1278,46 @@ mod tests {
             prepare(&app, &bad, &clips, &edits, &BTreeMap::new(), Codec::Av1).unwrap_err();
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
         assert!(why.contains("grade"), "{why}");
+    }
+
+    /// A piece's own grade is kept to its controls' ranges when the timeline is saved, as a photo's edit is, and
+    /// each field kept is named by where it is; a video's over the storyline keeps the form it was written in, only
+    /// its numbers outside changed (DESIGN.md §4, "Values kept to their range").
+    #[test]
+    fn a_pieces_grade_is_kept_to_its_ranges() {
+        let k = "a".repeat(40);
+        let mut t = Timeline::create("Ranges", 1);
+        t.items = serde_json::from_value(json!([
+            { "id": "a", "key": k, "in_s": 0.0, "out_s": 1.0 },
+            { "id": "b", "key": k, "in_s": 1.0, "out_s": 2.0, "grade": { "saturation": 1e308, "vibrance": 12.5 } }
+        ]))
+        .unwrap();
+        t.other.insert(
+            "overlays".into(),
+            json!([
+                { "id": "o1", "key": k, "out_s": 1, "lane": 0, "grade": { "exposure": { "ev": 9 }, "tone": { "contrast": 0 } } },
+                { "id": "o2", "key": k, "out_s": 1, "lane": 1, "grade": { "exposure": { "ev": -0.5 } } }
+            ]),
+        );
+        assert_eq!(
+            clamp_grades(&mut t),
+            [
+                "items[1].grade.saturation",
+                "overlays[0].grade.exposure.ev",
+                "overlays[0].grade.tone.contrast"
+            ]
+        );
+        let g = t.items[1].grade.as_ref().unwrap();
+        assert_eq!((g.saturation, g.vibrance), (100.0, 12.5));
+        assert_eq!(
+            t.other["overlays"][0]["grade"],
+            json!({ "exposure": { "ev": 5 }, "tone": { "contrast": 0.3 } })
+        );
+        assert_eq!(
+            t.other["overlays"][1]["grade"],
+            json!({ "exposure": { "ev": -0.5 } })
+        );
+        assert!(clamp_grades(&mut t).is_empty());
     }
 
     /// Before a clip's library grade changes, every piece of the person's timelines that played it with none of

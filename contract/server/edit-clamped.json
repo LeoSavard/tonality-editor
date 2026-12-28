@@ -1,0 +1,120 @@
+{
+  "clamped": [
+    "saturation",
+    "geometry.rotate",
+    "masks[0].exposure"
+  ],
+  "copies": [],
+  "edit": {
+    "detail": {
+      "denoiseChroma": 0.0,
+      "denoiseLuminance": 0.0,
+      "sharpenAmount": 0.0,
+      "sharpenIterations": 10,
+      "sharpenRadius": 1.0
+    },
+    "exposure": {
+      "ev": 0.12345678901234566
+    },
+    "geometry": {
+      "angle": 2.5,
+      "aspect": 0.0,
+      "crop": {
+        "bottom": 1.0,
+        "left": "<varies>",
+        "right": 1.0,
+        "top": 0.0
+      },
+      "flip": false,
+      "horizontal": 0.0,
+      "ratio": 0.0,
+      "rotate": 2,
+      "vertical": 0.0
+    },
+    "lens": null,
+    "masks": [
+      {
+        "amount": 100.0,
+        "contrast": -12.5,
+        "exposure": 4.0,
+        "invert": false,
+        "mask": "brush",
+        "saturation": 0.0,
+        "temperature": 0.0,
+        "tint": 0.0
+      }
+    ],
+    "mixer": {
+      "aqua": {
+        "hue": 0.0,
+        "luminance": 0.0,
+        "saturation": 0.0
+      },
+      "blue": {
+        "hue": 0.0,
+        "luminance": 0.0,
+        "saturation": 0.0
+      },
+      "green": {
+        "hue": 0.0,
+        "luminance": 0.0,
+        "saturation": 0.0
+      },
+      "magenta": {
+        "hue": 0.0,
+        "luminance": 0.0,
+        "saturation": 0.0
+      },
+      "orange": {
+        "hue": 0.0,
+        "luminance": 0.0,
+        "saturation": 0.0
+      },
+      "purple": {
+        "hue": 0.0,
+        "luminance": 0.0,
+        "saturation": 0.0
+      },
+      "red": {
+        "hue": 0.0,
+        "luminance": 0.0,
+        "saturation": 0.0
+      },
+      "yellow": {
+        "hue": 0.0,
+        "luminance": 0.0,
+        "saturation": 0.0
+      }
+    },
+    "processVersion": 14,
+    "saturation": 100.0,
+    "tone": {
+      "blackEv": -8.0,
+      "contrast": 1.0,
+      "curve": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          1.0,
+          1.0
+        ]
+      ],
+      "perChannel": 50.0,
+      "toWhite": 25.0,
+      "whiteEv": 3.63
+    },
+    "whiteBalance": {
+      "mode": "asShot",
+      "temperatureK": 5500.0,
+      "tint": 0.0
+    }
+  },
+  "etag": "aaf7c0b37d7054056860485230b052644a52b24bede7a6c0311be610c07a7642",
+  "exports": [],
+  "head": "<varies>",
+  "readOnly": false,
+  "writable": true,
+  "write": "ok"
+}

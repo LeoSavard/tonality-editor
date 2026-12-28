@@ -10,6 +10,18 @@ use tonality_color::EditParams;
 /// The sound's level, in dB: as the phone's slider.
 pub const VOLUME_DB: (f64, f64) = (-40.0, 12.0);
 
+/// The most a steadying may enlarge the picture, a share of its size, unless asked otherwise (module `video-steady`):
+/// the clip page's slider, Most enlargement, starts here and runs over `BUDGETS`.
+pub const BUDGET: f32 = 0.1;
+pub const BUDGETS: (f32, f32) = (0.02, 0.2);
+
+/// A budget made sane: within `BUDGETS`, `BUDGET` where none or not a number.
+pub fn budget(asked: Option<f32>) -> f32 {
+    asked
+        .filter(|b| b.is_finite())
+        .map_or(BUDGET, |b| b.clamp(BUDGETS.0, BUDGETS.1))
+}
+
 /// Whether a grade does nothing: the photo editor's defaults, `EditParams::default()`, whatever process version it
 /// names. Such a grade counts as none, the footage as it came (agreed with the phone, docs/PEER.md S-73): no graded
 /// preview is made for it and nothing is developed for it. `{}` reads as one. Every place a grade is decided asks
@@ -48,6 +60,13 @@ pub struct ClipEdit {
     pub still: Option<String>,
     /// The steadying measured on the clip (module `video-steady`); `None`: the clip as it was shot.
     pub steady: Option<Steadying>,
+    /// The clip page's Most enlargement (module `video-steady`): the most a steadying may enlarge the picture, a share
+    /// of its size within `BUDGETS`, kept with the clip's other settings whether or not it is steadied yet, so
+    /// the slider opens where it was left. `None`: where the steadying was fitted (`Steadying::budget`), else
+    /// `BUDGET`. The server's: the phone has none, and a save that leaves it out keeps the one kept
+    /// (`keeping_budget`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub steady_budget: Option<f32>,
 }
 
 /// A clip steadied, as the phone keeps it (`Cut/ClipEdit.swift`): each frame shifted against the shaking along a
@@ -148,6 +167,10 @@ impl ClipEdit {
             .filter(|o| *o < end);
         self.turns %= 4;
         self.steady = self.steady.filter(Steadying::is_whole);
+        self.steady_budget = self
+            .steady_budget
+            .filter(|b| b.is_finite())
+            .map(|b| budget(Some(b)));
         self.volume_db = if self.volume_db.is_finite() {
             self.volume_db.clamp(VOLUME_DB.0, VOLUME_DB.1)
         } else {
@@ -168,6 +191,22 @@ impl ClipEdit {
             turns: (clip.upright + self.turns) % 4,
             ..self.clone()
         }
+    }
+
+    /// The edit sent, with the Most enlargement kept in `before` where it leaves one out: a device's save (the phone
+    /// keeps none) leaves the clip page's where it was.
+    pub fn keeping_budget(mut self, before: &ClipEdit) -> Self {
+        self.steady_budget = self.steady_budget.or(before.steady_budget);
+        self
+    }
+
+    /// The most a steadying of the clip may enlarge its picture, as the clip page's slider stands: its own, else what
+    /// the steadying was fitted to, else the default.
+    pub fn budget(&self) -> f32 {
+        budget(
+            self.steady_budget
+                .or_else(|| self.steady.as_ref().and_then(|s| s.budget)),
+        )
     }
 
     /// Whether the edit does anything.
@@ -321,6 +360,35 @@ mod tests {
         };
         assert!(graded.grades());
         assert_eq!(graded.settled().grade, Some(lifted));
+    }
+
+    /// The clip page's Most enlargement is kept with the clip's other settings, steadied or not (it reset on reload when
+    /// it was kept only in the steadying), within its range; a device's save, which has none, leaves it as it was.
+    #[test]
+    fn the_most_enlargement_is_kept_with_the_clip() {
+        let e: ClipEdit = serde_json::from_str(r#"{"steadyBudget": 0.05}"#).unwrap();
+        assert_eq!(e.clone().clamped(10.0).steady_budget, Some(0.05));
+        assert!(!e.is_identity());
+        assert_eq!(e.budget(), 0.05);
+        assert_eq!(serde_json::to_value(&e).unwrap()["steadyBudget"], 0.05f32);
+        let wild = ClipEdit {
+            steady_budget: Some(3.0),
+            ..Default::default()
+        }
+        .clamped(10.0);
+        assert_eq!(wild.steady_budget, Some(BUDGETS.1));
+        // The phone's save leaves it out: the clip page's stays.
+        let phone: ClipEdit = serde_json::from_str(r#"{"muted": true}"#).unwrap();
+        let kept = phone.keeping_budget(&e);
+        assert_eq!((kept.steady_budget, kept.muted), (Some(0.05), true));
+        // None: where the steadying was fitted, else the default; left out of the JSON.
+        assert_eq!(ClipEdit::default().budget(), BUDGET);
+        assert!(
+            serde_json::to_value(ClipEdit::default())
+                .unwrap()
+                .get("steadyBudget")
+                .is_none()
+        );
     }
 
     /// The edit's JSON is the server's own (camelCase), every field optional.

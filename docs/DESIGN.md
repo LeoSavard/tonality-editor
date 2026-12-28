@@ -133,6 +133,26 @@ the editing folder.
   (`base`). When that node is no longer the head, because another device saved in between, the save is merged with
   what came since, or kept as a branch when the two clash; it never fails (see "Edit history", "Merging"). A bare edit without `base`, from a client that
   predates the history, still needs `If-Match`, and gets `412` with the current state.
+- **Values kept to their range.** Every number of an edit that a slider sets is kept, when the edit is saved, to the
+  range that slider offers. The ranges are one table, `tonality_color::ranges::RANGES`, by the field's path in the
+  saved edit (`saturation`, `tone.whiteEv`, `masks[].exposure`, `mixer.*.hue`). The web's sliders take their ends from
+  it (`web/src/lib/generated/edit/ranges.ts`, written from the table by tonality-color's `ts` test and checked by
+  `dev/ci-checks generated-ts`; `web/scripts/ranges.test.mjs` fails on a slider with ends of its own), and the phone
+  reads it from `contract/server/edit-ranges.json` (PEER.md S-75). A value outside is put at the nearer end; one that
+  goes round (a hue, 0…360; a turn) is brought back by whole turns, which renders as it did. A value inside its range
+  is never touched, to the bit. The save's answer names each field kept, by its path with each list's index:
+  `clamped: ["saturation", "geometry.rotate", "masks[1].exposure"]`, left out when none was, its `edit` holding what
+  was kept; the editor then shows that edit and says which values were kept. It applies on every route that saves an
+  edit: `PUT /api/assets/{key}/edit` and the device library's, a preset made (`POST /api/presets`), a clip's grade
+  (`PUT /api/video/clips/{key}/edit`, named `grade.saturation`), a timeline's pieces' grades (`PUT
+  /api/video/timelines/{id}`, `items[2].grade.saturation`, `overlays[0].grade.exposure.ev`), and the grade a frame to
+  grade starts at. Only on save: an edit saved before opens as it was saved, whatever it holds. Left out on purpose:
+  what no slider sets (curve points, the crop, a spot's or gradient's position, the negative's base, a stroke's
+  brush) and a radial gradient's size, roundness and angle, which its handles set beyond what its sliders show.
+  `geometry.rotate` counts quarter turns clockwise (§15; the renderers read it modulo 4), so a 90 — degrees, sent as
+  turns — was taken without a word and rendered half a turn. It is now brought back to the 2 it rendered as and named:
+  a refusal would have lost the rest of the save, and clamping to 3 would have turned the picture again. A client
+  that meant a quarter turn sends 1; straightening is `angle`, −45…45.
 - **`sc:ProcessVersion`** records the rendering an edit was made under (§8, "An edit and the rendering it was made
   under"). A sidecar with a newer ProcessVersion than the running app opens read-only, saying "Update Tonalité to
   edit this photo", since a phone can hold an old cached copy of the app.

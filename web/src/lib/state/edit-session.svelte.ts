@@ -16,7 +16,7 @@ import type { EditParams, HistoryState, LensProfile, UserCrop } from '$lib/types
 /** Whether a sidecar can be written beside the photo, and why not (`tonality_xmp::WriteAccess`). */
 export type WriteAccess = 'ok' | 'read-only' | 'denied';
 
-export type EditState = { edit: EditParams; etag: string; head: string; readOnly: boolean; writable?: boolean; write?: WriteAccess; exports: unknown[]; forked?: boolean; merged?: Merged; conflict?: Conflict; savedFor?: string; copy?: VirtualCopy; copies?: VirtualCopy[] };
+export type EditState = { edit: EditParams; etag: string; head: string; readOnly: boolean; writable?: boolean; write?: WriteAccess; exports: unknown[]; forked?: boolean; merged?: Merged; conflict?: Conflict; savedFor?: string; copy?: VirtualCopy; copies?: VirtualCopy[]; clamped?: string[] };
 
 /** Mirrors `tonality_xmp::Merged`: a save from an older version, put together with what was saved since. `from` is the head it found, then its own node. */
 export type Merged = { node: string; from: [string, string] };
@@ -66,6 +66,9 @@ export class EditSession {
 	forked = $state(false);
 	/** Another device saved since this one loaded, and its changes were put together with this one's. */
 	merged = $state(false);
+	/** The last save's values that were outside their controls' ranges, by their paths in the edit, which the server
+	 *  kept to them (DESIGN.md §4, "Values kept to their range"); none here. Cleared when said. */
+	clamped = $state<string[]>([]);
 	/** The sidecar was last saved for a different file (its `sourceSha1`); cleared by the next save. */
 	savedFor = $state<string | null>(null);
 	/**
@@ -268,6 +271,18 @@ export class EditSession {
 					// Moved on while the save was out: go on from this tab's own side, so the next save meets only
 					// what the other side did and merges again.
 					this.head = state.merged.from[1];
+				}
+			}
+			if (state.clamped?.length) {
+				// The server kept a value to its control's range: show what was kept (a slider here never goes past
+				// its range; an edit from elsewhere, a preset or a paste can), and say so.
+				this.clamped = state.clamped;
+				if (unchanged && !state.merged) {
+					this.edit = state.edit;
+					this.undoStack.commit($state.snapshot(this.edit));
+					this.syncUndo();
+					this.hooks.redraw();
+					this.hooks.settled();
 				}
 			}
 			// Only what was sent is saved. A slider moved while the request was out used to be marked saved

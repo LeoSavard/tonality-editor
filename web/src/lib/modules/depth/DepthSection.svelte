@@ -3,6 +3,7 @@ Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality
 Lens blur and haze by distance (module `depth`; DESIGN.md §15, "Depth effects"), from the depth mask the models
 make (module `masks`). -->
 <script lang="ts">
+	import { span } from '$lib/state/ranges';
 	import { chipLook } from '$lib/ui/kit/look';
 	import Help from '$lib/ui/kit/Help.svelte';
 	import Info from '$lib/ui/kit/Info.svelte';
@@ -50,7 +51,7 @@ make (module `masks`). -->
 	<div class="grid gap-2">
 		{#if madeBy}<p class="text-xs text-fg-2">Depth from {madeBy}.</p>{/if}
 		<p class="pt-1 text-xs font-medium tracking-wide text-muted uppercase">Lens blur</p>
-		<Slider id="blur-amount" term="depth-effects" label="Amount" value={blur.amount} min={0} max={100} defaultValue={0} format={(v) => decimals(v)} onchange={(v) => setBlur({ amount: v })} {oncommit} />
+		<Slider id="blur-amount" term="depth-effects" label="Amount" value={blur.amount} {...span('lensBlur.amount')} defaultValue={0} format={(v) => decimals(v)} onchange={(v) => setBlur({ amount: v })} {oncommit} />
 		{#if blur.amount > 0}
 			<div class="flex items-center gap-1 text-xs">
 				<span class="text-fg-2">Focus</span>
@@ -60,12 +61,12 @@ make (module `masks`). -->
 				{/if}
 			</div>
 			{#if picking}<p class="text-xs text-fg-2">Tap what should be sharp. Esc cancels.</p>{/if}
-			<Slider id="blur-focus" label="Focus distance" value={blur.focus} min={0} max={100} defaultValue={100} format={(v) => decimals(v)} onchange={(v) => setBlur({ focus: v })} {oncommit} />
-			<Slider id="blur-range" label="Depth of field" value={blur.range} min={0} max={100} defaultValue={10} format={(v) => decimals(v)} onchange={(v) => setBlur({ range: v })} {oncommit} />
+			<Slider id="blur-focus" label="Focus distance" value={blur.focus} {...span('lensBlur.focus')} defaultValue={100} format={(v) => decimals(v)} onchange={(v) => setBlur({ focus: v })} {oncommit} />
+			<Slider id="blur-range" label="Depth of field" value={blur.range} {...span('lensBlur.range')} defaultValue={10} format={(v) => decimals(v)} onchange={(v) => setBlur({ range: v })} {oncommit} />
 			<Help>Focus: 0 farthest, 100 nearest. Depth of field: how much around it stays sharp.</Help>
 		{/if}
 		<p class="pt-2 text-xs font-medium tracking-wide text-muted uppercase">Atmosphere</p>
-		<Slider id="haze" label="Haze" value={edit.haze ?? 0} min={-100} max={100} defaultValue={0} bipolar format={(v) => signed(v)} onchange={(v) => onchange((e) => { if (v) e.haze = v; else delete e.haze; })} {oncommit} />
+		<Slider id="haze" label="Haze" value={edit.haze ?? 0} {...span('haze')} defaultValue={0} bipolar format={(v) => signed(v)} onchange={(v) => onchange((e) => { if (v) e.haze = v; else delete e.haze; })} {oncommit} />
 		<Help>Haze grows with distance; below 0 removes it.</Help>
 	</div>
 {/if}

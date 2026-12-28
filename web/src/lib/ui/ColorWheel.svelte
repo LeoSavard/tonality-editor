@@ -8,6 +8,7 @@ luminance then runs from black to white. Double-click the wheel to put it back a
 	import type { GradeWheel } from '$lib/types';
 	import Slider from '$lib/ui/Slider.svelte';
 	import { decimals, signed } from '$lib/ui/format';
+	import { span } from '$lib/state/ranges';
 
 	type Props = { id: string; label: string; wheel: GradeWheel; disabled?: boolean; absolute?: boolean; onchange: (w: GradeWheel) => void; oncommit: () => void };
 	let { id, label, wheel, disabled = false, absolute = false, onchange, oncommit }: Props = $props();
@@ -55,6 +56,6 @@ luminance then runs from black to white. Double-click the wheel to put it back a
 		<span class="pointer-events-none absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-[0_0_0_1px_rgba(0,0,0,0.6)]" style="left: {dot.x}%; top: {dot.y}%;"></span>
 	</div>
 	<div class="w-full">
-		<Slider id="{id}-luminance" label="Luminance" value={wheel.luminance} min={absolute ? 0 : -100} max={100} defaultValue={0} bipolar={!absolute} {disabled} format={(v) => (absolute ? decimals(v) : signed(v))} onchange={(v) => onchange({ ...wheel, luminance: v })} {oncommit} />
+		<Slider id="{id}-luminance" label="Luminance" value={wheel.luminance} {...span(absolute ? 'channels.background.luminance' : 'colorGrading.*.luminance')} defaultValue={0} bipolar={!absolute} {disabled} format={(v) => (absolute ? decimals(v) : signed(v))} onchange={(v) => onchange({ ...wheel, luminance: v })} {oncommit} />
 	</div>
 </div>

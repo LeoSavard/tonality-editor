@@ -34,6 +34,13 @@ What the server and the phone send each other, as files both sides' tests read (
     "The event stream") after a photo's save: the full key the route names (`<key>` or `<key>~<copy id>`), the
     history head and the edit's etag the save left, and when (`at`, `"<varies>"`). The `etag` is the edit's own
     hash, so it is fixed for the example's edit.
+  - `edit-ranges.json`: not a route's answer but the table a saved edit's values are kept to
+    (`tonality_color::ranges::RANGES`; docs/DESIGN.md §4, "Values kept to their range"; docs/PEER.md S-75): `ranges`,
+    each field's path in the edit (`[]` any item of a list, `*` any key) with its `min`, `max` and, for a value that
+    goes round, `period`. `edit-clamped.json`: `PUT /api/device/library/assets/{key}/edit` with values outside it (a
+    saturation of 1e308, a turn of 90, a layer's exposure of 9), the answer naming each in `clamped`. Written by
+    `the_edit_ranges_and_a_clamped_save_are_their_examples`; the web's `scripts/ranges.test.mjs` holds the first to the
+    web's own copy of the table.
   - `library-folders.json`, `library-folder-list.json`: the library's folders and one folder's list.
   - `push-plan.json`: `POST /api/push/plan` for a camera's card.
   - `push-plan-card.json`: `POST /api/device/push/plan` for a whole card as the Send footage tool lists it (docs/SEND.md):

@@ -2058,20 +2058,22 @@ mod tests {
         );
     }
 
-    /// The editor reads Whites from `WHITE_ZERO_EV` (`web/src/lib/state/edit-view.ts`), which must be this
-    /// crate's `DEFAULT_WHITE_EV`, or Whites at 0 would not be the default rendering.
+    /// The editor reads Whites and Blacks from `WHITE_ZERO_EV` and `BLACK_ZERO_EV` (`web/src/lib/state/ranges.ts`),
+    /// which must be this crate's `DEFAULT_WHITE_EV` and `DEFAULT_BLACK_EV`, or Whites and Blacks at 0 would not be the
+    /// default rendering, nor their ends the ends of `ranges::RANGES`.
     #[test]
     fn the_editors_whites_zero_is_the_default_white_point() {
-        let ts = include_str!("../../../web/src/lib/state/edit-view.ts");
-        let line = ts
-            .lines()
-            .find(|l| l.starts_with("export const WHITE_ZERO_EV = "))
-            .expect("WHITE_ZERO_EV in edit-view.ts");
-        let value: f64 = line["export const WHITE_ZERO_EV = ".len()..]
-            .trim_end_matches(';')
-            .parse()
-            .unwrap();
-        assert_eq!(value, DEFAULT_WHITE_EV);
+        let ts = include_str!("../../../web/src/lib/state/ranges.ts");
+        let read = |name: &str| -> f64 {
+            let start = format!("export const {name} = ");
+            let line = ts
+                .lines()
+                .find(|l| l.starts_with(&start))
+                .unwrap_or_else(|| panic!("{name} in ranges.ts"));
+            line[start.len()..].trim_end_matches(';').parse().unwrap()
+        };
+        assert_eq!(read("WHITE_ZERO_EV"), DEFAULT_WHITE_EV);
+        assert_eq!(read("BLACK_ZERO_EV"), DEFAULT_BLACK_EV);
     }
 
     /// Clarity from process version 14: 0 is the identity, the response is odd and rises with the slider, gentle near

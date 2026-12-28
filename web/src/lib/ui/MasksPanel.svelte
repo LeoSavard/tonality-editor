@@ -4,6 +4,7 @@ Mask layers (DESIGN.md §15). A layer is a mask — painted, a gradient, or a ra
 with the brush or not — and its own light and colour: everything the global edit has,
 added on top of it where the mask is. "Show" greys out what the selected mask leaves out. -->
 <script lang="ts">
+	import { span } from '$lib/state/ranges';
 	import { chipLook } from '$lib/ui/kit/look';
 	import Help from '$lib/ui/kit/Help.svelte';
 	import Info from '$lib/ui/kit/Info.svelte';
@@ -176,12 +177,12 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 				</div>
 			</div>
 			{#if madeBy?.[layer.mask]}<p class="-mt-1 text-xs text-fg-2">By {madeBy[layer.mask]}</p>{/if}
-			<Slider id="mask-amount" term="masks" label="Amount" value={layer.amount} min={0} max={100} defaultValue={100} {disabled} format={(v) => `${decimals(v)} %`} onchange={(v) => onchange(i, { amount: v })} {oncommit} />
+			<Slider id="mask-amount" term="masks" label="Amount" value={layer.amount} {...span('masks[].amount')} defaultValue={100} {disabled} format={(v) => `${decimals(v)} %`} onchange={(v) => onchange(i, { amount: v })} {oncommit} />
 			{@render group('Edge')}
-			<Slider id="mask-edge-width" label="Edge width" value={layer.edge?.width ?? 0} min={0} max={100} defaultValue={0} {disabled} format={(v) => decimals(v)} onchange={(v) => setEdge(i, { width: v })} {oncommit} />
+			<Slider id="mask-edge-width" label="Edge width" value={layer.edge?.width ?? 0} {...span('masks[].edge.width')} defaultValue={0} {disabled} format={(v) => decimals(v)} onchange={(v) => setEdge(i, { width: v })} {oncommit} />
 			{#if layer.edge}
-				<Slider id="mask-edge-feather" label="Feather" value={layer.edge.feather} min={0} max={100} defaultValue={100} {disabled} format={(v) => `${decimals(v)} %`} onchange={(v) => setEdge(i, { feather: v })} {oncommit} />
-				<Slider id="mask-edge-shift" label="Shift" value={layer.edge.shift} min={-100} max={100} defaultValue={0} bipolar {disabled} format={(v) => (v < 0 ? `${decimals(-v)} in` : v > 0 ? `${decimals(v)} out` : '0')} onchange={(v) => setEdge(i, { shift: v })} {oncommit} />
+				<Slider id="mask-edge-feather" label="Feather" value={layer.edge.feather} {...span('masks[].edge.feather')} defaultValue={100} {disabled} format={(v) => `${decimals(v)} %`} onchange={(v) => setEdge(i, { feather: v })} {oncommit} />
+				<Slider id="mask-edge-shift" label="Shift" value={layer.edge.shift} {...span('masks[].edge.shift')} defaultValue={0} bipolar {disabled} format={(v) => (v < 0 ? `${decimals(-v)} in` : v > 0 ? `${decimals(v)} out` : '0')} onchange={(v) => setEdge(i, { shift: v })} {oncommit} />
 				<Help>Width: how far. Feather: how soft. Shift: inward or outward.</Help>
 			{/if}
 			{#if layer.mask === GRADIENT && layer.gradient}
@@ -195,21 +196,21 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 					<Slider id="gradient-size" label="Size" value={Math.round(g.axes[0] * 100)} min={1} max={100} defaultValue={25} {disabled} format={(v) => `${decimals(v)} %`} onchange={(v) => set({ axes: [v / 100, (g.axes[1] * v) / 100 / Math.max(g.axes[0], 0.01)] })} {oncommit} />
 					<Slider id="gradient-roundness" label="Roundness" value={Math.round((g.axes[1] / Math.max(g.axes[0], 0.01)) * 100)} min={5} max={100} defaultValue={72} {disabled} format={(v) => `${decimals(v)} %`} onchange={(v) => set({ axes: [g.axes[0], (g.axes[0] * v) / 100] })} {oncommit} />
 					<Slider id="gradient-angle" label="Angle" value={g.angle} min={-90} max={90} defaultValue={0} bipolar {disabled} format={(v) => `${decimals(v)}°`} onchange={(v) => set({ angle: v })} {oncommit} />
-					<Slider id="gradient-feather" label="Feather" value={g.feather} min={0} max={100} defaultValue={50} {disabled} format={(v) => `${decimals(v)} %`} onchange={(v) => set({ feather: v })} {oncommit} />
+					<Slider id="gradient-feather" label="Feather" value={g.feather} {...span('masks[].gradient.feather')} defaultValue={50} {disabled} format={(v) => `${decimals(v)} %`} onchange={(v) => set({ feather: v })} {oncommit} />
 				{/if}
 			{/if}
 			{#if layer.mask === COLOR}
 				{@const c = layer.color ?? { hue: 55, width: 40, saturation: [8, 60] as [number, number], feather: 10 }}
 				{@render group('Colours')}
 				<div class="h-2 rounded-full" style="background: linear-gradient(to right, {[0, 60, 120, 180, 240, 300, 360].map((h) => `oklch(0.7 0.13 ${h})`).join(', ')})" aria-hidden="true"></div>
-				<Slider id="range-hue" label="Hue" value={c.hue} min={0} max={360} defaultValue={55} {disabled} format={(v) => `${decimals(v)}°`} onchange={(v) => onchange(i, { color: { ...c, hue: v } })} {oncommit} />
-				<Slider id="range-width" label="Width" value={c.width} min={5} max={180} defaultValue={40} {disabled} format={(v) => `${decimals(v)}°`} onchange={(v) => onchange(i, { color: { ...c, width: v } })} {oncommit} />
-				<Slider id="range-sat-from" label="Saturation from" value={c.saturation[0]} min={0} max={100} defaultValue={8} {disabled} format={(v) => decimals(v)} onchange={(v) => onchange(i, { color: { ...c, saturation: [v, c.saturation[1]] } })} {oncommit} />
-				<Slider id="range-sat-to" label="to" value={c.saturation[1]} min={0} max={100} defaultValue={60} {disabled} format={(v) => decimals(v)} onchange={(v) => onchange(i, { color: { ...c, saturation: [c.saturation[0], v] } })} {oncommit} />
-				<Slider id="range-feather" label="Softness" value={c.feather} min={1} max={40} defaultValue={10} {disabled} format={(v) => decimals(v)} onchange={(v) => onchange(i, { color: { ...c, feather: v } })} {oncommit} />
+				<Slider id="range-hue" label="Hue" value={c.hue} {...span('masks[].color.hue')} defaultValue={55} {disabled} format={(v) => `${decimals(v)}°`} onchange={(v) => onchange(i, { color: { ...c, hue: v } })} {oncommit} />
+				<Slider id="range-width" label="Width" value={c.width} {...span('masks[].color.width')} defaultValue={40} {disabled} format={(v) => `${decimals(v)}°`} onchange={(v) => onchange(i, { color: { ...c, width: v } })} {oncommit} />
+				<Slider id="range-sat-from" label="Saturation from" value={c.saturation[0]} {...span('masks[].color.saturation[]')} defaultValue={8} {disabled} format={(v) => decimals(v)} onchange={(v) => onchange(i, { color: { ...c, saturation: [v, c.saturation[1]] } })} {oncommit} />
+				<Slider id="range-sat-to" label="to" value={c.saturation[1]} {...span('masks[].color.saturation[]')} defaultValue={60} {disabled} format={(v) => decimals(v)} onchange={(v) => onchange(i, { color: { ...c, saturation: [c.saturation[0], v] } })} {oncommit} />
+				<Slider id="range-feather" label="Softness" value={c.feather} {...span('masks[].color.feather')} defaultValue={10} {disabled} format={(v) => decimals(v)} onchange={(v) => onchange(i, { color: { ...c, feather: v } })} {oncommit} />
 				{@render group('Uniformity')}
-				<Slider id="range-uniform-hue" label="Hue" value={c.uniformityHue ?? 0} min={0} max={100} defaultValue={0} {disabled} format={(v) => decimals(v)} onchange={(v) => onchange(i, { color: { ...c, uniformityHue: v } })} {oncommit} />
-				<Slider id="range-uniform-sat" label="Saturation" value={c.uniformitySaturation ?? 0} min={0} max={100} defaultValue={0} {disabled} format={(v) => decimals(v)} onchange={(v) => onchange(i, { color: { ...c, uniformitySaturation: v } })} {oncommit} />
+				<Slider id="range-uniform-hue" label="Hue" value={c.uniformityHue ?? 0} {...span('masks[].color.uniformityHue')} defaultValue={0} {disabled} format={(v) => decimals(v)} onchange={(v) => onchange(i, { color: { ...c, uniformityHue: v } })} {oncommit} />
+				<Slider id="range-uniform-sat" label="Saturation" value={c.uniformitySaturation ?? 0} {...span('masks[].color.uniformitySaturation')} defaultValue={0} {disabled} format={(v) => decimals(v)} onchange={(v) => onchange(i, { color: { ...c, uniformitySaturation: v } })} {oncommit} />
 				<Help>Evens out blotches and redness in the range, keeping lightness.</Help>
 				<Help>Starts on skin tones. Show the mask to see what it picks. <Info term="hue-chroma-luminance" label="a colour range" /></Help>
 			{/if}
@@ -234,17 +235,17 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 			{/if}
 
 			{@render group('Light')}
-			<Slider id="mask-exposure" label="Exposure" value={layer.exposure} min={-4} max={4} step={0.01} defaultValue={0} bipolar {disabled} format={(v) => `${signed(v, 2)} EV`} onchange={(v) => onchange(i, { exposure: v })} {oncommit} />
-			<Slider id="mask-contrast" label="Contrast" value={layer.contrast} min={-100} max={100} defaultValue={0} bipolar {disabled} format={(v) => signed(v)} onchange={(v) => onchange(i, { contrast: v })} {oncommit} />
+			<Slider id="mask-exposure" label="Exposure" value={layer.exposure} {...span('masks[].exposure')} step={0.01} defaultValue={0} bipolar {disabled} format={(v) => `${signed(v, 2)} EV`} onchange={(v) => onchange(i, { exposure: v })} {oncommit} />
+			<Slider id="mask-contrast" label="Contrast" value={layer.contrast} {...span('masks[].contrast')} defaultValue={0} bipolar {disabled} format={(v) => signed(v)} onchange={(v) => onchange(i, { contrast: v })} {oncommit} />
 			<Slider id="mask-highlights" label="Highlights" value={curvePointOffset(layer.curve ?? [], 'highlights')} min={-100} max={100} defaultValue={0} bipolar {disabled} format={(v) => signed(v)} onchange={(v) => setCurve(withCurvePoint(layer.curve ?? [], 'highlights', v))} {oncommit} />
 			<Slider id="mask-shadows" label="Shadows" value={curvePointOffset(layer.curve ?? [], 'shadows')} min={-100} max={100} defaultValue={0} bipolar {disabled} format={(v) => signed(v)} onchange={(v) => setCurve(withCurvePoint(layer.curve ?? [], 'shadows', v))} {oncommit} />
-			<Slider id="mask-whites" label="Whites" value={layer.whites ?? 0} min={-100} max={100} defaultValue={0} bipolar {disabled} format={(v) => signed(v)} onchange={(v) => onchange(i, { whites: v || undefined })} {oncommit} />
-			<Slider id="mask-blacks" label="Blacks" value={layer.blacks ?? 0} min={-100} max={100} defaultValue={0} bipolar {disabled} format={(v) => signed(v)} onchange={(v) => onchange(i, { blacks: v || undefined })} {oncommit} />
+			<Slider id="mask-whites" label="Whites" value={layer.whites ?? 0} {...span('masks[].whites')} defaultValue={0} bipolar {disabled} format={(v) => signed(v)} onchange={(v) => onchange(i, { whites: v || undefined })} {oncommit} />
+			<Slider id="mask-blacks" label="Blacks" value={layer.blacks ?? 0} {...span('masks[].blacks')} defaultValue={0} bipolar {disabled} format={(v) => signed(v)} onchange={(v) => onchange(i, { blacks: v || undefined })} {oncommit} />
 
 			{@render group('Colour')}
-			<Slider id="mask-temperature" label="Temperature" value={layer.temperature} min={-100} max={100} defaultValue={0} bipolar trackGradient={TEMP_TRACK} {disabled} format={(v) => signed(v)} onchange={(v) => onchange(i, { temperature: v })} {oncommit} />
-			<Slider id="mask-tint" label="Tint" value={layer.tint} min={-100} max={100} defaultValue={0} bipolar trackGradient={TINT_TRACK} {disabled} format={(v) => signed(v)} onchange={(v) => onchange(i, { tint: v })} {oncommit} />
-			<Slider id="mask-saturation" label="Saturation" value={layer.saturation} min={-100} max={100} defaultValue={0} bipolar {disabled} format={(v) => signed(v)} onchange={(v) => onchange(i, { saturation: v })} {oncommit} />
+			<Slider id="mask-temperature" label="Temperature" value={layer.temperature} {...span('masks[].temperature')} defaultValue={0} bipolar trackGradient={TEMP_TRACK} {disabled} format={(v) => signed(v)} onchange={(v) => onchange(i, { temperature: v })} {oncommit} />
+			<Slider id="mask-tint" label="Tint" value={layer.tint} {...span('masks[].tint')} defaultValue={0} bipolar trackGradient={TINT_TRACK} {disabled} format={(v) => signed(v)} onchange={(v) => onchange(i, { tint: v })} {oncommit} />
+			<Slider id="mask-saturation" label="Saturation" value={layer.saturation} {...span('masks[].saturation')} defaultValue={0} bipolar {disabled} format={(v) => signed(v)} onchange={(v) => onchange(i, { saturation: v })} {oncommit} />
 			<details class="text-xs">
 				<summary class="cursor-pointer py-1 text-fg-2">Colour mixer{layer.mixer ? ' · edited' : ''}</summary>
 				<div class="pt-2"><ColorMixer mixer={layer.mixer ?? zeroMixer()} onchange={setMixer} {oncommit} /></div>
@@ -259,8 +260,8 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 
 			{@render group('Detail')}
 			<p class="text-xs text-muted">Adds to Detail where the mask is; see it in the 1:1 loupe.</p>
-			<Slider id="mask-sharpness" label="Sharpness" value={layer.sharpness ?? 0} min={-100} max={100} defaultValue={0} bipolar {disabled} format={(v) => signed(v)} onchange={(v) => onchange(i, { sharpness: v || undefined })} {oncommit} />
-			<Slider id="mask-noise" label="Noise reduction" value={layer.noise ?? 0} min={-100} max={100} defaultValue={0} bipolar {disabled} format={(v) => signed(v)} onchange={(v) => onchange(i, { noise: v || undefined })} {oncommit} />
+			<Slider id="mask-sharpness" label="Sharpness" value={layer.sharpness ?? 0} {...span('masks[].sharpness')} defaultValue={0} bipolar {disabled} format={(v) => signed(v)} onchange={(v) => onchange(i, { sharpness: v || undefined })} {oncommit} />
+			<Slider id="mask-noise" label="Noise reduction" value={layer.noise ?? 0} {...span('masks[].noise')} defaultValue={0} bipolar {disabled} format={(v) => signed(v)} onchange={(v) => onchange(i, { noise: v || undefined })} {oncommit} />
 		</div>
 	{/if}
 </div>

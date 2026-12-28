@@ -8,6 +8,7 @@ import type { EditParams, Geometry, MaskAdjustment, MixerBand } from '$lib/types
 import { maskLabel } from '$lib/masks';
 import { describeChannels } from './channels';
 import { clean, decimals, signed } from '$lib/ui/format';
+import { light } from './ranges.ts';
 
 /**
  * A mask layer's Shadows and Highlights still move its curve's points at 25 % and 75 % (unlike the global
@@ -74,14 +75,14 @@ export function project(m: number[][], [x, y]: [number, number]): [number, numbe
 	return [(m[0][0] * x + m[0][1] * y + m[0][2]) / w, (m[1][0] * x + m[1][1] * y + m[1][2]) / w];
 }
 
-/** Where the Whites slider reads 0: `tonality_color::params::DEFAULT_WHITE_EV`, which a test there holds this to. */
-export const WHITE_ZERO_EV = 3.63;
+/** Where the Whites slider reads 0 (`ranges.ts`, held to `tonality_color::params::DEFAULT_WHITE_EV` by a test there). */
+export { WHITE_ZERO_EV } from './ranges.ts';
 
 /** Slider positions, from the stored parameters. */
 export const view = {
-	contrast: (e: EditParams) => clean((e.tone.contrast - 1) * 100),
-	whites: (e: EditParams) => clean(((WHITE_ZERO_EV - e.tone.whiteEv) / 2) * 100),
-	blacks: (e: EditParams) => clean(((-8 - e.tone.blackEv) / 3) * 100)
+	contrast: (e: EditParams) => light.contrast.position(e.tone.contrast),
+	whites: (e: EditParams) => light.whites.position(e.tone.whiteEv),
+	blacks: (e: EditParams) => light.blacks.position(e.tone.blackEv)
 };
 
 const BANDS = ['red', 'orange', 'yellow', 'green', 'aqua', 'blue', 'purple', 'magenta'] as const;
