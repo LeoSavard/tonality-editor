@@ -100,7 +100,9 @@ Dots, slider thumbs and handles stay round: they are marks, not controls.
 - **Slider** (`lib/ui/Slider.svelte`): always the slider height. The label and ⓘ sit on the left and the value on the
   right, on one 20 px line, with the track under it. In a narrow column, the label's words are cut short, never the
   ⓘ or the value. Fine mode's range shows inside the track's area. The gestures are unchanged: no jump on touch, more
-  gain by moving up, a detent, and holding for fine mode.
+  gain by moving up, a detent, and holding for fine mode. Upright (`orientation="vertical"`, only the timeline's Level
+  beside its meter): the control's width, answering 4 px beyond each side on touch, a short caption over the track and
+  the value's figure under it, its full name said, not shown; the finer gain by moving off to either side.
 - **Tone pad** (`lib/ui/TonePad.svelte`): on a phone, the pad is as large as the sheet allows, with X and Y stacked
   beside it and Out-of-gamut colour under both. The pad's side is the smaller of the row's height and its width less
   the fields.

@@ -75,7 +75,7 @@ video-timeline	video	video-editor	video-timeline-smoke.mjs	$BASE take-hlg.mov st
 video-copies	video	video-editor	video-copies-smoke.mjs	$BASE take-hlg.mov street-sdr.mp4
 video-audio	video	video-editor	video-audio-smoke.mjs	$BASE take-hlg.mov $OUT
 video-player	video	video-editor	video-player-smoke.mjs	$BASE take-hlg.mov street-sdr.mp4 $OUT
-video-layout	video	video-editor	video-layout-smoke.mjs	$BASE street-sdr.mp4 $OUT
+video-layout	video	video-editor	video-layout-smoke.mjs	$BASE street-sdr.mp4 take-hlg.mov $OUT
 video-lanes	video	video-editor	video-lanes-smoke.mjs	$BASE take-hlg.mov street-sdr.mp4
 video-grades	video	video-editor	video-grades-smoke.mjs	$BASE street-sdr.mp4
 video-steady	video	video-steady	video-steady-smoke.mjs	$BASE shaken.mp4 2026-12-14 take-01

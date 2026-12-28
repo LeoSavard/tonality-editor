@@ -2,8 +2,8 @@
 // Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 /**
  * A piece's level on the timeline's page (module `video-editor`; the owner, 2026-12-21: "make the level per piece"):
- * the Level slider under the tools, while a piece with sound is chosen (a clip on the storyline or on a lane, or a
- * sound apart), sets that piece's own level and mute, kept in the timeline (`gain_db`, `muted`; the server's
+ * the Level slider beside the level meter, while a piece with sound is chosen (a clip on the storyline or on a lane,
+ * or a sound apart), sets that piece's own level and mute, kept in the timeline (`gain_db`, `muted`; the server's
  * `timeline::Gain`). It is heard on top of the clip's own level (`ClipEdit.volumeDb`, `muted`, which the clip's page
  * sets wherever the clip is used): the two added, silent where either is muted (`heard`). Left out, a piece's level
  * is 0 dB and not muted. A piece cut in two keeps it on both halves; a sound separated starts with its clip's. The
@@ -50,6 +50,11 @@ export function levelWords(v: number): string {
 	if (r === 0) return '0 dB';
 	const n = Math.abs(r).toFixed(r % 1 ? 1 : 0);
 	return `${r < 0 ? '−' : '+'}${n} dB`;
+}
+
+/** The same as the upright slider's figure, in its narrow column: Off, or the number alone (its name says dB). */
+export function levelFigure(v: number): string {
+	return levelWords(v).replace(/ dB$/, '');
 }
 
 /** The gain a level is heard at: 0 where it is muted. */

@@ -7,10 +7,10 @@ tap plays or pauses); undo, redo, the time, Play, History and Export; one line o
 (+, Edit clip; Transform, cut at the playhead, separate the sound, remove); while something is chosen, its speed and
 fades, or the Transform row; what waits to go on the timeline; and the timeline. On a phone on its side or a tablet,
 the picture sits left with the rows beside it; on a desktop the rows go under it; the timeline runs the full width at
-the bottom, taller on a big screen. Beside the picture, on the side away from the hand that holds the controls
-(Settings, Handedness), the level meter of the timeline's sound; while a piece with sound is chosen, its own Level
-slider under its speed and fades. The page's state and what it does with the tracks' and the picture's reports are
-`cut/editor.svelte.ts`; the tracks are `cut/Tracks.svelte`, the picture `cut/Viewer.svelte`. -->
+the bottom, taller on a big screen. Beside the timeline, on the side away from the hand that holds the controls
+(Settings, Handedness), the level meter of the timeline's sound; between the meter and the tracks, while a piece with
+sound is chosen, its own Level, upright. The page's state and what it does with the tracks' and the picture's reports
+are `cut/editor.svelte.ts`; the tracks are `cut/Tracks.svelte`, the picture `cut/Viewer.svelte`. -->
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
 	import { page } from '$app/state';
@@ -28,7 +28,7 @@ slider under its speed and fades. The page's state and what it does with the tra
 	import TimingRow from '$lib/modules/video/cut/TimingRow.svelte';
 	import LevelMeter from '$lib/modules/video/cut/LevelMeter.svelte';
 	import Slider from '$lib/ui/Slider.svelte';
-	import { LEVEL_DB, LEVEL_STEP, OFF, levelWords } from '$lib/modules/video/cut/gain';
+	import { LEVEL_DB, LEVEL_STEP, OFF, levelFigure, levelWords } from '$lib/modules/video/cut/gain';
 	import type { Player } from '$lib/modules/video/cut/player.svelte';
 	import { settings } from '$lib/settings';
 	import WaitingArea from '$lib/modules/video/cut/WaitingArea.svelte';
@@ -243,6 +243,15 @@ slider under its speed and fades. The page's state and what it does with the tra
 		editor.chosen.length ? `Remove the ${editor.chosen.length} chosen` : editor.selection?.kind === 'sound' ? 'Remove the sound' : editor.selection?.kind === 'overlay' ? 'Remove the overlay' : editor.selection ? 'Remove the clip' : 'Remove'
 	);
 	const canEdit = $derived(editor.selectedKey !== null || editor.selectedTitle !== null);
+	/** The Level's name, said whole (its column shows "Level"), and what it does, for a pointer resting on it. */
+	const level = $derived.by(() => {
+		const n = editor.levelSels.length;
+		const file = editor.fileLevel;
+		return {
+			name: `${n > 1 ? `Level · ${n} pieces` : 'Level'}${file ? ` · ${file}` : ''}`,
+			about: n > 1 ? `The first chosen piece’s level; the other ${n - 1} move by as much from their own` : `This piece’s own level, on top of its clip’s${file ? ` (${file})` : ''}; Off mutes it. Double-tap for 0 dB`
+		};
+	});
 
 	/** The status line: one thing, the most pressing. */
 	const status = $derived.by((): { text: string; tone: 'danger' | 'warning' | 'quiet'; open?: () => void } | null => {
@@ -473,23 +482,24 @@ slider under its speed and fades. The page's state and what it does with the tra
 				{:else if editor.timing}
 					<TimingRow timing={editor.timing} onspeed={(v) => editor.setSpeed(v)} onfades={(f) => editor.setFades(f)} />
 				{/if}
-				<!-- The chosen piece's own level, on top of its clip's (several chosen: moved together, `gain.ts`), heard as
-				     it moves; where the clip itself has a level of its own (its page's), a note says so. -->
-				{#if !editor.transformed && editor.level !== null}
-					{@const n = editor.levelSels.length}
-					{@const file = editor.fileLevel}
-					<div title={n > 1 ? `The first chosen piece’s level; the other ${n - 1} move by as much from their own` : `This piece’s own level, on top of its clip’s${file ? ` (${file})` : ''}; Off mutes it. Double-tap for 0 dB`}>
-						<Slider id="timeline-level" label={`${n > 1 ? `Level · ${n} pieces` : 'Level'}${file ? ` · ${file}` : ''}`} value={editor.level} min={OFF} max={LEVEL_DB.max} step={LEVEL_STEP} defaultValue={0} bipolar format={levelWords} onchange={(v) => editor.setLevel(v, false)} oncommit={() => editor.keepLevel()} />
-					</div>
-				{/if}
-
 				{#if editor.waiting.length}<WaitingArea {editor} />{/if}
 			</div>
 
 			<!-- The timeline, the full width at the bottom, its level meter beside it on the side away from the controls'
-			     hand (left for a right hand; the owner, 2026-12-23: "the audio meter left of the timeline"). -->
+			     hand (left for a right hand; the owner, 2026-12-23: "the audio meter left of the timeline"); between the
+			     meter and the tracks, the chosen piece's own level, upright (the owner, 2026-12-28: "place the volume slider
+			     next to the audio meter"): on top of its clip's (several chosen: moved together, `gain.ts`), heard as it
+			     moves. Its place is kept while nothing with sound is chosen, so the tracks never move as it comes and goes.
+			     Its name says what its column can't: how many pieces move, and the clip's own level ("File −6 dB"). -->
 			<div class="flex min-h-0 min-w-0 gap-2 [grid-area:tracks] {leftHanded ? 'flex-row-reverse' : ''}">
-				<div class="flex min-h-0 py-1" data-meter-side={leftHanded ? 'right' : 'left'}><LevelMeter {player} playing={editor.playing} /></div>
+				<div class="flex min-h-0 shrink-0 gap-1 py-1 {leftHanded ? 'flex-row-reverse' : ''}" data-meter-side={leftHanded ? 'right' : 'left'}>
+					<LevelMeter {player} playing={editor.playing} />
+					<div class="flex min-h-0 w-control shrink-0" data-level-slot title={editor.level === null ? undefined : level.about}>
+						{#if editor.level !== null}
+							<Slider id="timeline-level" orientation="vertical" caption="Level" label={level.name} value={editor.level} min={OFF} max={LEVEL_DB.max} step={LEVEL_STEP} defaultValue={0} bipolar format={levelWords} figure={levelFigure} onchange={(v) => editor.setLevel(v, false)} oncommit={() => editor.keepLevel()} />
+						{/if}
+					</div>
+				</div>
 				<div class="min-h-0 min-w-0 flex-1">
 				<Tracks
 					timeline={t}
