@@ -16,9 +16,12 @@ The owner's materials for the server's and the app's icon (2026-12-19), with a f
 - `munsell_solid_p3.blend`, `munsell_solid_p3.png`: the Display P3 scene and render (2026-12-19, 16:42), written by the
   same script with `GAMUT = "Display P3"` (Blender works in linear Rec. 2020 so P3 colours stay positive; the PNG is
   tagged P3, its sRGB chunk dropped). A block exists where its colour is inside P3, so the solid is fuller than the sRGB
-  one. The skin wedge (2.5YR to 7.5YR) is opaque, the rest transparent by depth, a value step a little taller.
-  **The iPhone app's icon is made from this one** (the owner, 2026-12-19: "I think it will read better than the
-  previous one").
+  one. The skin wedge (2.5YR to 7.5YR) is opaque, the rest transparent by depth. Rendered again on 2026-12-27 with a
+  value step of 1.98 (`H` is per gamut; the sRGB render keeps 1.75): the solid stands taller, its height 0.92 of its
+  width, the owner's pick of three. **The iPhone app's icon is made from this one** (the owner, 2026-12-19: "I think it
+  will read better than the previous one").
+- `munsell_solid_p3_icon_1024.png`: that render at 1024 × 1024, opaque, tagged Display P3: the app's icon for its asset
+  catalogue, as is (2026-12-27).
 - `munsell_solid_p3_uniform.blend`, `munsell_solid_p3_uniform.png`: the first P3 render (13:21), every block at one
   transparency, no opaque wedge; kept for comparison, not used.
 

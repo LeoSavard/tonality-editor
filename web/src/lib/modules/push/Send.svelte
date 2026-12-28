@@ -4,11 +4,13 @@ Send footage (`$lib/modules/push`, docs/VIDEO.md, "Send footage"; docs/UI.md): a
 card, the phone's library drive, any folder — dropped or chosen, planned by the server (what each file is, where it
 goes, what is already there), then sent file by file, with each file's progress and the whole's, paused and resumed,
 and at the end what was sent, skipped or refused; under it, the phone's panoramas kept here and what can be made of
-each (`Panoramas.svelte`). Mostly a computer's page, laid out phone first as every page. -->
+each (`Panoramas.svelte`); and the command-line tool that does the same from a computer's Terminal
+(`Terminal.svelte`). Mostly a computer's page, laid out phone first as every page. -->
 <script lang="ts">
 	import { onDestroy } from 'svelte';
 	import Button from '$lib/ui/kit/Button.svelte';
 	import Panoramas from './Panoramas.svelte';
+	import Terminal from './Terminal.svelte';
 	import { count, fromDrop, fromInput, plan as makePlan, PlanGone, send, size, type Chosen, type Plan, type Planned } from './push';
 
 	let { back = '/' }: { back?: string } = $props();
@@ -364,6 +366,8 @@ each (`Panoramas.svelte`). Mostly a computer's page, laid out phone first as eve
 			</div>
 		</details>
 	{/if}
+
+	<Terminal />
 
 	<Panoramas {arrivals} />
 </main>

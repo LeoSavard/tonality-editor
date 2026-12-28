@@ -762,6 +762,60 @@ async fn the_edit_ranges_and_a_clamped_save_are_their_examples() {
     assert!(out.is_empty(), "{}", out.join("\n"));
 }
 
+/// A camera's card as the Send footage tool lists it (`tonality-send`, docs/SEND.md): two photos, one with its `.XMP`,
+/// a clip with Sony's `M01.XML`, the card's index and a thumbnail, a hidden file and a note. Planned through the
+/// device's route, by a token with the library open, it is the browser's plan of the same card, file for file; the
+/// answer is its example.
+#[tokio::test]
+async fn the_tools_plan_is_the_browsers() {
+    let s = server().await;
+    let tmp = s.tmp.path().to_path_buf();
+    let at = |path: &str, size: u64| json!({ "path": format!("NIKON D850/{path}"), "size": size, "modified": 1_796_000_000_000i64, "day": "2026-12-01" });
+    let card = json!({ "files": [
+        at("DCIM/100NIKON/DSC_0001.NEF", 4096),
+        at("DCIM/100NIKON/DSC_0001.XMP", 200),
+        at("DCIM/100NIKON/DSC_0002.JPG", 2048),
+        at("DCIM/100NIKON/._DSC_0001.NEF", 4096),
+        at("PRIVATE/M4ROOT/CLIP/C0001.MP4", 8192),
+        at("PRIVATE/M4ROOT/CLIP/C0001M01.XML", 300),
+        at("PRIVATE/M4ROOT/MEDIAPRO.XML", 500),
+        at("PRIVATE/M4ROOT/THMBNL/C0001T01.JPG", 100),
+        at("notes.txt", 12),
+    ] });
+    let (status, browser) = s
+        .call("POST", "/api/push/plan", Some(card.clone()), false)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{browser}");
+    let (status, tool) = s
+        .call("POST", "/api/device/push/plan", Some(card), true)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{tool}");
+    for k in ["files", "counts", "bytes", "piece"] {
+        assert_eq!(browser[k], tool[k], "{k}");
+    }
+    assert_ne!(browser["plan"], tool["plan"]);
+    assert_eq!(tool["counts"]["photos"], 2);
+    assert_eq!(tool["counts"]["videos"], 1);
+    assert_eq!(tool["counts"]["sidecars"], 2);
+    assert_eq!(tool["counts"]["skipped"], 3);
+    assert_eq!(tool["counts"]["unreadable"], 1);
+    // A plan is its maker's: the browser's isn't the device's to send from.
+    let (status, _) = s
+        .call(
+            "POST",
+            "/api/device/push/uploads",
+            Some(
+                json!({ "plan": browser["plan"], "path": "NIKON D850/DCIM/100NIKON/DSC_0001.NEF" }),
+            ),
+            true,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let mut out = vec![];
+    example("push-plan-card", &tool, &tmp, &mut out);
+    assert!(out.is_empty(), "{}", out.join("\n"));
+}
+
 /// A package merged on arrival by a worker (a stand-in: `panoramas::tests::worker`), then asked for larger: the
 /// package as library mode gives it, with every way where it stands (the first and the larger made, each a photo
 /// with its key; this server's own on offer, with what it needs), and what the capabilities say of panoramas where

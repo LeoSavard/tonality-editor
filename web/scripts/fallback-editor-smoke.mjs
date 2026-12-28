@@ -3,6 +3,8 @@
 // The editor in a browser without WebGPU, where the server renders the photo (`POST …/preview`): zooming and panning
 // move its picture at once and bring a sharper render of the part on screen; a slider's change shows while it is
 // being made, with one render at a time and the last one the edit as it ended; before and after, and the histogram.
+// On a ProRAW, before and after with its tone map off: both sides from the one decode the server holds (its own
+// count, `GET …/sessions`).
 //
 //   node scripts/fallback-editor-smoke.mjs <base-url> <photo path on the server> [printer profile .icc]
 //
@@ -201,6 +203,55 @@ try {
 	await page.keyboard.press('\\');
 	await page.waitForFunction((s) => document.querySelector('img[src^="blob:"]:not([data-tile])')?.getAttribute('src') === s, edited, { timeout: 5000 });
 	check(asked.length === n, 'and back to the edit at once, from the render kept');
+
+	// ---------- before and after on a ProRAW whose edit has its tone map off: the compared version is developed from
+	// the edit's decode, as WebGPU develops it from the proxy it holds, so the server holds one session for both sides
+	// and the flip decodes nothing (before, the other side's decode was opened again at each flip).
+	const toneMap = page.getByRole('button', { name: 'ProRAW tone map', exact: true }).first();
+	await section('Light');
+	if (await toneMap.count()) {
+		const sessions = async () => (await page.request.get(`${base}/api/assets/${key}/sessions`)).json();
+		/** Until the server holds the photo's session with the tone map `on` or not, and opens no other. */
+		const held = async (on) => {
+			for (let i = 0; i < 120; i++) {
+				const s = await sessions();
+				if (!s.opening && s.held.length === 1 && s.held[0].toneMap === on) return s;
+				await page.waitForTimeout(250);
+			}
+			return sessions();
+		};
+		const onSrc = (await place()).src;
+		await toneMap.click();
+		await page.waitForFunction((s) => document.querySelector('img[src^="blob:"]:not([data-tile])')?.getAttribute('src') !== s, onSrc, { timeout: 60000 });
+		await settle();
+		check(asked.at(-1).edit.cameraToneMap === false, 'the ProRAW tone map turned off, the render asks without it');
+		const offHeld = await held(false);
+		check(offHeld.held.length === 1 && offHeld.held[0].toneMap === false, `the server holds the photo's decode without it, and only that (${JSON.stringify(offHeld)})`);
+		await page.mouse.click(cbox.x + 5, cbox.y + 5);
+		const offSrc = (await place()).src;
+		const m = asked.length;
+		const flipped = Date.now();
+		await page.keyboard.press('\\');
+		await page.waitForFunction((s) => document.querySelector('img[src^="blob:"]:not([data-tile])')?.getAttribute('src') !== s, offSrc, { timeout: 60000 });
+		const flipMs = Date.now() - flipped;
+		const comparedAsked = asked.slice(m);
+		check(comparedAsked.length > 0 && comparedAsked.every((a) => a.edit.cameraToneMap === false), `the compared version is asked from the edit's decode (cameraToneMap ${JSON.stringify(comparedAsked.map((a) => a.edit.cameraToneMap))})`);
+		const afterFlip = await sessions();
+		check(
+			!afterFlip.opening && afterFlip.held.length === 1 && afterFlip.held[0].toneMap === false && afterFlip.decodes.sessions === offHeld.decodes.sessions && afterFlip.decodes.proxies === offHeld.decodes.proxies,
+			`one session for both sides: nothing decoded or opened by the flip (${JSON.stringify(offHeld.decodes)} → ${JSON.stringify(afterFlip)})`
+		);
+		const FLIP = 1.5;
+		check(flipMs / 1000 < FLIP, `the flip to before shows in ${(flipMs / 1000).toFixed(2)} s (target: under ${FLIP} s), ${afterFlip.held[0].megabytes} MB held on the GPU`);
+		await page.keyboard.press('\\');
+		await page.waitForFunction((s) => document.querySelector('img[src^="blob:"]:not([data-tile])')?.getAttribute('src') === s, offSrc, { timeout: 5000 });
+		// The tone map on again, as the photo opened, and its decode the one held before what follows.
+		await toneMap.click();
+		await settle();
+		await held(true);
+		await page.keyboard.press('Control+s');
+		await page.waitForTimeout(1500);
+	} else console.log('--  not a ProRAW: before and after from one decode is not checked');
 
 	// Exposure back to 0: what follows wants the photo's own light (peaking finds nothing in a blown-out picture).
 	const exposureLabel = page.locator('#exposure-label').first();

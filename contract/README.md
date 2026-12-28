@@ -43,6 +43,9 @@ What the server and the phone send each other, as files both sides' tests read (
     web's own copy of the table.
   - `library-folders.json`, `library-folder-list.json`: the library's folders and one folder's list.
   - `push-plan.json`: `POST /api/push/plan` for a camera's card.
+  - `push-plan-card.json`: `POST /api/device/push/plan` for a whole card as the Send footage tool lists it (docs/SEND.md):
+    photos and an `.XMP`, a clip and Sony's `M01.XML`, the card's index, a thumbnail, a hidden file and a note left out
+    or not readable. Written by `the_tools_plan_is_the_browsers`, which holds it to the browser's plan of the same card.
   - `import.json`: `POST /api/video/imports`, a picture.
   - `device-render.json`, `device-render-monochrome.json`, `device-render-film.json`: `GET
     /api/device/library/assets/{key}/render` (docs/DEVICES.md, "What an edit needs to render") for a NIKON D5's NEF
