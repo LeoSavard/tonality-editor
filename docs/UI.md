@@ -233,6 +233,15 @@ owner's call, and until then neither side changes to match the other.
     playhead), which the phone offers to VoiceOver. History is the web's version tree; on a computer each version's
     actions open under its row, on a phone they are its ⋯ menu, as the phone's. Settings has what the server reads (the frame, the rate, fit or fill) and the web's codec choice (AV1 or
     HEVC) in place of the phone's colour, codec and sound settings. Edit clip opens the clip's own page (its grade in the library, sound and angle); Grade, beside Transform, grades the chosen piece itself ("A clip's grade, and a piece's", below).
+- **A piece's Level, upright beside the meter** (the owner, 2026-12-28, on the web's page on the iPhone: "Can you place
+  the volume slider next to the audio meter when it shows up?"; the web's since then; PEER.md S-76, the phone's to
+  follow if it wants). The chosen piece's Level is no longer a row under the timing row, which pushed the timeline down
+  as it came: it stands upright beside the level meter, on its inner side (between the meter and the tracks), as tall
+  as the meter, and mirrors with it for the left hand. "Level" over its track, its figure under it ("−6.5", "Off"),
+  the control's width and 44 px to a finger; the same range, steps, detent at 0 dB, double tap, hold for fine mode and
+  Undo step as the row had, a drag on it never scrolling the page. Its place is kept while nothing with sound is
+  chosen, so the tracks don't move as it comes and goes. The words the row's label held ("Level · 3 pieces · File
+  −6 dB") are its name, said whole. Web: `Slider.svelte`'s `orientation="vertical"`, the timeline's page.
 - **A timeline's exports, in its history** (the owner, 2026-12-17: "The server should keep a list of a timeline's
   exports in history"). The server keeps each export with the timeline's versions (VIDEO.md, "A timeline's exports"):
   the version it was made from, when, the codec, the frame and length, and its film. History shows each on its version,

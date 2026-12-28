@@ -1230,7 +1230,7 @@ reference"; UI.md, "The timeline page agrees with the phone's"). It never scroll
   player"; beside the picture before), on the side away from the hand the controls are for (Settings, Handedness): the mix's left and right as it plays, in dBFS from −60 to 0 (`cut/LevelMeter.svelte`, `cut/meter.ts`),
   each bar's peak held 1.5 s then falling at 20 dB a second, the bar in the warning colour over −6, a mark lit where
   the sound reached full scale (until tapped), and the higher held peak in figures. Dimmed, with a word on why, where it
-  can't read the whole sound.
+  can't read the whole sound. Between it and the tracks, the chosen piece's Level, upright (below).
 - **The transport:** Undo, Redo, the time ("0:06.50 / 0:26.37"), Play, Full screen, History and Export (its progress
   in its place while it runs).
 - **The picture as large as the page allows** (the owner, 2026-12-23: "always favour the biggest player possible"):
@@ -1253,9 +1253,18 @@ reference"; UI.md, "The timeline page agrees with the phone's"). It never scroll
 - **The Level slider**, while a piece with sound of its own is chosen (`cut/gain.ts`): that piece's own level in the
   timeline (`gain_db`, `muted`: "A piece's own level"), on top of its clip's, −40 to +12 dB with Off (muted) below,
   0 dB at a double tap; heard at once as it moves, kept when let go as a change of the timeline, as a speed or a fade
-  is (one step of its Undo, one version). Where the clip itself has a level (its page's), the slider's label notes it
-  ("Level · File −6 dB"). Several pieces chosen move together: the slider shows the first one's level and each other
-  moves by as many dB from its own; Off mutes them all, and leaving Off brings them back.
+  is (one step of its Undo, one version). Upright, beside the level meter on its inner side, between it and the tracks,
+  and as tall as it (the owner, 2026-12-28: "place the volume slider next to the audio meter"; a row under the timing
+  row before, which pushed the timeline down as it came): "Level" over its track and the figure under it ("−6.5",
+  "Off"; said whole, "−6.5 dB"), the control's width and 44 px to a finger (`Slider`'s `orientation="vertical"`). A
+  drag on it takes no gesture of the browser's, so it never scrolls the page; the finger moved off to either side
+  gives the finer gain, as moving up does off a row. Its place beside the meter is kept while nothing with sound is
+  chosen, so the tracks keep their width and their place as it comes and goes; the meter's ticks and the slider's dB
+  are different measures (the mix's level, a piece's gain) and are not lined up. Where the clip itself has a level (its
+  page's), the slider's name notes it ("Level · File −6 dB"), as it says how many pieces move ("Level · 3 pieces");
+  its column has room for "Level" alone. Several pieces chosen move together: the slider shows the first one's level
+  and each other moves by as many dB from its own; Off mutes them all, and leaving Off brings them back. Smoke
+  `video-layout-smoke.mjs` (on an iPhone's page, by touch) and `video-audio-smoke.mjs`.
 - **The waiting area**, while something waits: what the + menu chose, each piece dragged onto the timeline (held first
   on a touch screen), or clicked to go into the storyline or over it at the playhead.
 - **The timeline** (`cut/Tracks.svelte`): the lanes over the storyline, the storyline, the lanes under it and the sounds

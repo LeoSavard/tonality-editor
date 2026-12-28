@@ -2,12 +2,12 @@
 // Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // The timeline's level meter and Level slider in numbers (src/lib/modules/video/cut/meter.ts, gain.ts), under Node's
 // own test runner: `npm test`. dB and back, a stretch's peak, the bar's place, the held peak (held, then falling, and
-// taken over by a louder one), the clip mark; the slider's Off, its words, a clip's gain, and several clips moved
-// together.
+// taken over by a louder one), the clip mark; the slider's Off, its words and its upright figure, a clip's gain, and
+// several clips moved together.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CLIP, Channel, FALL_DB_S, FLOOR, HOLD_MS, dbWords, fromDb, peakOf, share, toDb } from '../src/lib/modules/video/cut/meter.ts';
-import { LEVEL_DB, OFF, gainOf, levelOf, levelWords, moved, sliderOf } from '../src/lib/modules/video/cut/gain.ts';
+import { LEVEL_DB, OFF, gainOf, levelFigure, levelOf, levelWords, moved, sliderOf } from '../src/lib/modules/video/cut/gain.ts';
 
 const near = (a, b, eps = 1e-6) => assert.ok(Math.abs(a - b) <= eps, `${a} ≈ ${b}`);
 
@@ -95,6 +95,10 @@ test("the Level slider: a clip's level and Off, both ways", () => {
 	assert.equal(levelWords(-6), '−6 dB');
 	assert.equal(levelWords(-0.5), '−0.5 dB');
 	assert.equal(levelWords(12), '+12 dB');
+	assert.equal(levelFigure(OFF), 'Off', 'the upright figure: Off');
+	assert.equal(levelFigure(0), '0');
+	assert.equal(levelFigure(-12.5), '−12.5', 'the number alone, narrow enough for its column');
+	assert.equal(levelFigure(12), '+12');
 });
 
 test("a clip's gain as it plays", () => {

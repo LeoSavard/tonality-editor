@@ -4,11 +4,12 @@
 // Level slider ("make the level per piece"). A timeline of one film with a tone on it. The meter sits beside the
 // timeline (since 2026-12-23; it sat beside the picture before) on the side away from the controls' hand (Settings, Handedness), and moves with the setting. Played, its
 // bars move with the tone (read from the page's mix: `cut/mixer.ts`), its left and right alike, and the film plays
-// to the end. The clip is cut in two at 1 s and the second half chosen: its Level slider shows; moved down by 20 dB
-// with the keys, the timeline keeps it on that half alone (`gain_db`), the clip's own edit untouched; played, the
-// second half is heard about 20 dB lower and the first as before. Undo and Redo step it back and on, a double-click
-// brings 0 dB back. With the clip's own level at −6 dB (its page's), the slider notes it ("File −6 dB"); exported, the
-// second half's sound is 20 dB lower than the first's.
+// to the end. The clip is cut in two at 1 s and the second half chosen: its Level slider shows, upright between the
+// meter and the timeline (since 2026-12-28; a row under the timing row before); moved down by 20 dB with the keys, the
+// timeline keeps it on that half alone (`gain_db`), the clip's own edit untouched; played, the second half is heard
+// about 20 dB lower and the first as before. Undo and Redo step it back and on, a double-click brings 0 dB back. With
+// the clip's own level at −6 dB (its page's), the slider's name notes it ("File −6 dB"); exported, the second half's
+// sound is 20 dB lower than the first's. (Dragged by touch on an iPhone's page: video-layout-smoke.mjs.)
 //
 //   node web/scripts/video-audio-smoke.mjs <base-url> <film with sound> <out dir>
 //
@@ -168,6 +169,14 @@ try {
 	const slider = page.locator('#timeline-level');
 	await slider.waitFor({ timeout: 5000 });
 	check((await slider.getAttribute('aria-valuetext')) === '0 dB', 'the second half chosen, its Level slider shows 0 dB');
+	const placed = await page.evaluate(() => {
+		const box = (sel) => document.querySelector(sel)?.getBoundingClientRect();
+		const m = box('[role="group"][aria-label="Sound level"]');
+		const l = box('#timeline-level');
+		const t = box('[data-testid="video.timeline"]');
+		return !!m && !!l && !!t && m.right <= l.left + 1 && l.right <= t.left + 1 && l.height > l.width;
+	});
+	check(placed && (await slider.getAttribute('aria-orientation')) === 'vertical', 'upright, between the meter and the timeline');
 	await slider.focus();
 	for (let i = 0; i < 4; i++) await page.keyboard.press('Shift+ArrowLeft');
 	check((await slider.getAttribute('aria-valuetext')) === '−20 dB', 'moved down by 20 dB with the keys');
@@ -205,8 +214,9 @@ try {
 		await play.waitFor({ timeout: 15000 });
 		return seen;
 	};
-	// From the start: the playhead was left at the cut.
-	await clip.first().click();
+	// From the start: the playhead was left at the cut. The first half is chosen near its start: the second half's
+	// start bracket, drawn outside it, covers the first half's middle on a narrow timeline.
+	await clip.first().click({ position: { x: 4, y: 12 } });
 	for (let i = 0; i < 2; i++) await page.keyboard.press('Shift+ArrowLeft');
 	const [first, second] = await playHalves();
 	console.log(`    played: first half ${first} dBFS, second half (−20 dB) ${second} dBFS`);
@@ -233,8 +243,8 @@ try {
 	await open();
 	await clip.nth(1).click();
 	await slider.waitFor({ timeout: 5000 });
-	const note = await page.locator('#timeline-level-label').textContent();
-	check(/File −6 dB/.test(note ?? ''), `the slider notes the clip's own level (${note?.trim()})`);
+	const note = await slider.getAttribute('aria-label');
+	check(/File −6 dB/.test(note ?? ''), `the slider's name notes the clip's own level (${note?.trim()})`);
 	check((await slider.getAttribute('aria-valuetext')) === '0 dB', 'and shows the piece’s own, 0 dB');
 	writeFileSync(join(out, `video-audio-${engine}.json`), JSON.stringify({ loud, first, second }, null, 1));
 	check(failures.length === 0, `no page errors${failures.length ? `: ${failures.join('; ')}` : ''}`);
