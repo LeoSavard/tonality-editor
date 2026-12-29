@@ -29,6 +29,9 @@ RUN set -e; arch="$(uname -m)"; \
 # GPL-enabled, and nothing here may need what only that allows. The published image builds its own, LGPL
 # (docs/VIDEO.md, "ffmpeg in the image"): SVT-AV1 and dav1d, AAC, no x264 or x265.
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
-ENV CARGO_TARGET_DIR=/cache/target CARGO_HOME=/cache/cargo NPM_CONFIG_CACHE=/cache/npm \
+# No CARGO_TARGET_DIR: dev/run gives each checkout its own target (dev/worktree.sh), and a command run in this image
+# without it builds into that checkout's own target/, never into one every checkout shares (/cache/target was: the
+# original project's and stray tonality builds together, 177 GB, 2026-12-28).
+ENV CARGO_HOME=/cache/cargo NPM_CONFIG_CACHE=/cache/npm \
     RUSTC_WRAPPER=sccache SCCACHE_DIR=/cache/sccache SCCACHE_CACHE_SIZE=40G
 WORKDIR /src
