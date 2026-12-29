@@ -3,7 +3,7 @@
 *Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
 Where the work stands, what waits on the owner, and what comes next. Read this first, then ARCHITECTURE.md (the
-code map) and DESIGN.md (the specification). The sections below are dated, newest first. Last updated 2026-12-27.
+code map) and DESIGN.md (the specification). The sections below are dated, newest first. Last updated 2026-12-28.
 
 ## What this repository is
 
@@ -22,19 +22,53 @@ The three integration plans that brought them back are finished ([INTEGRATION-PL
 of this repository ("Production", below). What comes next is in "Next, in order", near the end, and in
 ROADMAP.md.
 
-## Where it stands (2026-12-22)
+## Where it stands (2026-12-28)
 
-`main` holds everything (pull request #56, 69fab25). Production runs build 02b47d9, every module and the add-ons
-`depth-da3`, `matte-vitmatte`, `subject-hr` and `segment-sam21`. The working branch is `video-prores-raw`. The only
-other branch is `perf/rcd-fill-tile`, kept on purpose (below). Every other branch was merged or done another way, and
-was deleted on 2026-12-22. GitHub's CI is off on purpose (the free tier's minutes): don't
-start `ci.yml` on GitHub. The checks are `dev/ci-checks`, run on the owner's Beelink for every pushed branch head
-(`beelink/checks` on the commit; docs/CI.md) and by `./dev/run ./dev/ci-checks` before pushing. A plain checkout matters: `npm test`'s attribution check skips itself in a worktree inside the dev container, and only a
-machine without a GPU encoder catches the contract's machine-dependent values (both were found that way on
-2026-12-22).
+`main` holds everything (pull request #87, 72757d4). Production runs build ecc3938 (pull request #86), every module and
+the add-ons `depth-da3`, `matte-vitmatte`, `subject-hr` and `segment-sam21`. The deploy branch is `video-prores-raw`:
+a landing fast-forwards it, deploys from it, and merges it into `main` by a pull request, and only once the server
+answers healthy (a landing that merged after a failed health check took production down on 2026-12-26; see
+"Builds", below). Nothing waits to land. GitHub's CI is off on purpose (the free tier's minutes): don't start `ci.yml`
+on GitHub. The checks are `dev/ci-checks`, run on the owner's Beelink for every pushed branch head (`beelink/checks`
+on the commit; docs/CI.md) and by `./dev/run ./dev/ci-checks` before pushing; a landing also runs the release check's
+smokes for what it touches. A plain checkout matters: `npm test`'s attribution check skips itself in a worktree inside
+the dev container, and only a machine without a GPU encoder catches the contract's machine-dependent values.
 
-**Landed since 2026-12-21** (newest first; PEER.md has the details the phone needs):
-- **Hardening and three bugs** (branch `s5-hardening`, from main, not merged; the owner's 2.1, 2.2 and 2.6–2.8 of
+**Builds.** Each checkout builds into a Cargo target of its own: the image's and the add-ons' BuildKit cache mounts are
+named by `TARGET_CACHE` (the installer's checkout, each release-check worktree; pull request #80), because one shared
+target let a release check's build of a branch leave its shader in production's build of `main`, which then failed to
+start (2026-12-26; rolled back, fixed the same day). The dev image sets no `CARGO_TARGET_DIR` (pull request #87):
+`dev/run` gives each checkout its own, and a command run without it builds into the checkout's `target/`. Production
+keeps one image to go back to (`tonality:previous-tonality-live`, `./install --back`); the older untagged builds were
+removed on 2026-12-28 with 414 GB of stale caches (the disk at 31 %).
+
+**To try, the owner:** `tonality-send` on the Mac (Send footage → From a computer's Terminal → Set up a computer…, then
+library access in Settings → Devices; it has run only against a stand-in so far); a clip's grade both ways between
+the phone and the server (the phone's session asked the owner to, since a library grade's save writes to the
+timelines that use it); Upright's Vertical on `IMG_3058.dng`, which lands at the slider's end (−100) in both editors.
+
+**Known and left:** frames thrown away after Grade this frame collect under `video/stills`, with no cleanup yet; a
+ProRAW's before and after doesn't show the tone-map switch alone (the owner: fine as it is); the server reads a DNG's
+camera profile only where ExifTool runs (`read_extras`); `GET /api/assets/{key}/sessions` answers anyone who can open
+the photo.
+
+**Landed since 2026-12-21** (newest first; PEER.md has the details the phone needs; pull requests #64 to #87):
+- **The dev image without a shared target** (pull request #87) and **builds in a target of each checkout's own**
+  (#80): "Builds", above.
+- **A piece's Level stands upright beside the meter** (pull request #86, 2026-12-28; PEER S-76; UI.md): the timeline's
+  Level row is gone; its slot beside the meter is kept, so choosing a piece no longer moves the tracks.
+- **A proxy names the generation that made it** (pull request #79; DEVICES.md, the proxy row): a proxy, a focus mask
+  and a camera's JPEG carry an `ETag` of the photo, the size and the generation, with `Cache-Control: private,
+  no-cache`; a generation moved shows at the next look instead of a day later. PEER S-77.
+- **The phone's study on the web** (pull request #83; PEER S-74): white to press and blue for what is chosen, a second
+  tap for switches only, explanations of 15 words with the rest a tap away.
+- **Storage settings** (pull request #82; PEER S-72; "Storage settings: where files go", below), with the phone's
+  contract from its main.
+- **Numerics canonical, constants in the contract** (#77; PEER S-70); **events in every build, the phone's contract,
+  the develop as a generated kernel and PNG export** (#75; PEER S-67 to S-69); **two lanes play on a phone** (#74);
+  **Channels and its background colour** (#71, #72; PEER S-63, S-66); **Recent's last edit** (#69; PEER S-60); **the
+  timeline's meter, largest picture and full screen** (#66).
+- **Hardening and three bugs** (branch `s5-hardening`; merged and live, pull request #85, 2026-12-28; the owner's 2.1, 2.2 and 2.6–2.8 of
   2026-12-22; PEER S-75). (1) A saved edit's values are kept to their sliders' ranges and the save's answer names each
   (`clamped`), on every route that saves an edit (DESIGN.md §4, "Values kept to their range"): one table,
   `tonality_color::ranges::RANGES`, which the web's sliders read (`generated/edit/ranges.ts`, `state/ranges.ts`;
@@ -46,13 +80,8 @@ machine without a GPU encoder catches the contract's machine-dependent values (b
   (`steadyBudget`) whether or not it is steadied: it went back to 10 % on reload. (5) A folded help's links and ⓘ past
   its line are `inert` until it is opened (`kit/Help.svelte`): Tab reached links no one could see. Smokes:
   `editor-wide`/`-narrow` (the folded help), `video-steady` (Most enlargement after a reload), `video-grades` (a grade
-  kept to its ranges). **Waiting on the owner:** three golden cases moved, `IMG_3129-exposure-curve`,
-  `IMG_3058-exposure-curve` and `clip-sdr-graded` (gpu; the software baselines will too): their edits in
-  `web/scripts/golden.mjs` hold Contrast as the field at 35 and 25 (×35 and ×25, which no slider makes; the slider's
-  35 is the field 1.35), so the save now keeps it to 2 and the render is of that. The other twelve are bit-identical,
-  and the golden report now says which fields a case's save kept. Fix the cases to what they meant and bless the three
-  again (`golden.mjs --bless`), or bless them as kept.
-- **Send footage from a computer's Terminal: `tonality-send`** (branch `s5-send-cli`, from main, not merged; build list
+  kept to its ranges). The three golden cases whose edits held Contrast as the field at 35 and 25 (×35, ×25, which no slider makes) were corrected to 1.35 and 1.25 and blessed again by the owner (2026-12-27: "the three baseline renders now look right"); every other case is bit-identical.
+- **Send footage from a computer's Terminal: `tonality-send`** (branch `s5-send-cli`; merged and live, pull request #84, 2026-12-27; build list
   2.5, the owner, 2026-12-22; SEND.md). A POSIX shell script, served by the server with its address in it
   (`GET /api/device/send/tonality-send`, `/api/device/send/install`, under the device prefix without a token), that
   replaces the owner's rsync script: the Send footage page's *From a computer's Terminal* → *Set up a computer…* shows
@@ -63,9 +92,9 @@ machine without a GPU encoder catches the contract's machine-dependent values (b
   "written, not mounted" was stale); now tested refused without a token or the grant and planning as the browser
   (`contract/server/push-plan-card.json`). Why a script and not a Rust binary: SEND.md, "Why a shell script". Smoke
   `send-cli`.
-- **Upright without WebGPU, and one decode for a ProRAW's before and after there** (branch `s5-fallback`, from main,
-  not merged; the owner's list of 2026-12-22; "Upright and one decode for before and after, without WebGPU", below).
-- **A clip's grade is its settings, not a frame** (branch `clip-grades`, from main, not merged; PEER S-73, answering
+- **Upright without WebGPU, and one decode for a ProRAW's before and after there** (branch `s5-fallback`; merged and live,
+  pull request #84; the owner's list of 2026-12-22; "Upright and one decode for before and after, without WebGPU", below).
+- **A clip's grade is its settings, not a frame** (branch `clip-grades`; merged and live, pull request #81, 2026-12-27; PEER S-73, answering
   P-85; the owner, 2026-12-26: "just save the settings that made the grade and apply them to the clip and any later
   frame that's used for grading"; VIDEO.md, "A clip's grade"). Grade this frame opens the frame at the clip's grade
   as it stands and its edit comes back as the clip's `grade`, the frame thrown away; an edit from before (a `still`)
@@ -73,10 +102,9 @@ machine without a GPU encoder catches the contract's machine-dependent values (b
   video's, rendered by the export and the viewer: `video.laneGrades`), graded with the timeline page's Grade tool; a
   clip put on a timeline takes a copy of its library grade, and before a library grade changes the server gives every
   piece with none of its own the grade it played with, so no timeline's look changes. An identity grade
-  (`tonality_video::edit::is_identity_grade`) is none: no graded preview, no develop. Smoke `video-grades`. To land
-  with the phone's branch of the same name.
-- **The proxy's resample is explicit arithmetic** (branch `resample-explicit`, a pull request for the owner to judge on
-  output and speed, not merged): `shaders/ingest/resample.wgsl` reads its four texels with `textureLoad` and writes
+  (`tonality_video::edit::is_identity_grade`) is none: no graded preview, no develop. Smoke `video-grades`. Landed with the phone's (its main dcc72aa).
+- **The proxy's resample is explicit arithmetic** (branch `resample-explicit`; the owner judged output and speed and said
+  yes; merged and live, pull request #78, 2026-12-27): `shaders/ingest/resample.wgsl` reads its four texels with `textureLoad` and writes
   the blend out in place of a hardware bilinear sampler, whose fixed-point weights differed from one GPU to the next
   (the phone's finding: mean ΔE2000 0.02 between its Mac-made vectors and this NVIDIA, the full-size pictures
   agreeing). `INGEST_GENERATION` 9: every cached proxy is made again once; a photo's export reads the demosaic and is untouched
@@ -84,7 +112,7 @@ machine without a GPU encoder catches the contract's machine-dependent values (b
   `RgbaF32::resampled` is the pass on the CPU, held to the GPU by `the_resample_is_its_cpu_twin`; `tonality-dev
   proxy-drift` measures two GPUs against each other (DESIGN.md, "Explicit bilinear in the proxy's resample"; PEER.md
   S-71). The phone's `Picture.resampled` and its `kernels.json` follow (the sampler binding is gone).
-- **The browser's own decode reads a DNG's tags as the server does** (branch `fix/stale-home-smokes`, not merged): the
+- **The browser's own decode reads a DNG's tags as the server does** (branch `fix/stale-home-smokes`; merged and live, pull request #76): the
   camera profile a DNG carries (forward matrices, hue/saturation maps, look table) and the gain a mosaic of the phone
   states. The TIFF walk and both readers moved from `tonality_raw::linear_dng` into `tonality_color::dng`, which the
   worker still runs and the colour wasm now does too (`sc_dng_color`); `develop.ts` merges what it returns into the
@@ -93,29 +121,29 @@ machine without a GPU encoder catches the contract's machine-dependent values (b
   1.2 MB. `raw-parity` passes on all four of its files. The editor already drew an imported RAW with the server's
   colour model (`meta.info.color`), so nothing on screen changes: the browser's own model is what now agrees, the one
   a page with no server would render with (SERVERLESS.md).
-- **A photo of the phone's own camera opens at the gain it states** (branch `as-seen`, on `panorama-own-exposure`, not
-  merged; PEER S-65, answering P-74; the owner's S18, 2026-12-25: "Yes, they should open at their stated exposure"). A
+- **A photo of the phone's own camera opens at the gain it states** (branch `as-seen`, on `panorama-own-exposure`; merged
+  and live, pull request #73; PEER S-65, answering P-74; the owner's S18, 2026-12-25: "Yes, they should open at their stated exposure"). A
   mosaic DNG whose IFD 0's `Software` begins `Tonalit` takes its `BaselineExposure`, finite and within ±8, in the place of
   the stand-in 1.15 (`linear_dng::stated_by_tonalite`, read as LibRaw opens the file; `META_REVISION` 8, so cached
   metadata is read again). Every other maker's mosaic keeps 1.15. The browser's own RAW decode of a dropped file
   (`web/src/lib/local/develop.ts`) reads it too since 2026-12-25 (the entry above), so it no longer opens such a file at
-  1.15. To land with `panorama-own-exposure` and the phone's `as-seen`.
-- **The phone's method opens a panorama as bright as its frames, here too** (branch `panorama-own-exposure`, from main, not
-  merged; PEER S-64): `Tonalité stitch 7`, `stitch::opens`. The values are method 6's; only `BaselineExposure` differs. To
+  1.15. Landed with `panorama-own-exposure` and the phone's `as-seen` (its pull request #37).
+- **The phone's method opens a panorama as bright as its frames, here too** (branch `panorama-own-exposure`; merged and
+  live with `as-seen`, pull request #73; PEER S-64): `Tonalité stitch 7`, `stitch::opens`. The values are method 6's; only `BaselineExposure` differs. To
   land with the phone's branch of the same name, and with P-74 (a photo of the phone's own camera opened at the gain it
   states), which is not in it: without P-74 a package's frames open here at 1.15 beside a panorama that does not. The
   server's own solve (`own`) writes its middle frame's colour, so it follows P-74 by itself.
 - **Channels: each channel fed by another, or turned off** (branch `channel-swap`; merged, PR #71, 2026-12-25; PEER S-63;
   "Channels", below, and DESIGN.md §7). To land with the phone's branch of the same name.
 - **The phone's method draws a wide panorama flat, and one all the way round whole, here too** (branch
-  `panorama-wide-flat`, stacked on `panorama-stated-gain`, not merged; PEER S-61; "Flat with its far edges cut", below):
+  `panorama-wide-flat`, stacked on `panorama-stated-gain`; merged and live, pull request #70; PEER S-61; "Flat with its far edges cut", below):
   `Tonalité stitch 6`, `stitch::projections`. To land with the phone's branch of the same name.
 - **The phone's own panorama taken in place of its frames** (branch `panorama-finished`, stacked on
-  `panorama-each-exposure`, not merged; PEER S-59; "A panorama sent finished", below).
+  `panorama-each-exposure`; merged and live, pull request #70; PEER S-59; "A panorama sent finished", below).
 - **The phone's method takes frames each exposed on its own, here too** (branch `panorama-each-exposure`, stacked on
-  `panorama-even-light`, not merged; PEER S-58; "Frames each exposed on its own", below): `Tonalité stitch 5`, for the
+  `panorama-even-light`; merged and live, pull request #70; PEER S-58; "Frames each exposed on its own", below): `Tonalité stitch 5`, for the
   phone's new switch Vary. To land with the phone's branch of the same name.
-- **The phone's method reads the dark, here too** (branch `panorama-even-light`, from main, not merged; PEER S-57;
+- **The phone's method reads the dark, here too** (branch `panorama-even-light`; merged and live, pull request #70; PEER S-57;
   "The phone's method in a dark scene", below): `Tonalité stitch 4`, `stitch::tones`, the exposure, colour and tone
   fits weighed by light, the seams' preference for detail too. To land with the phone's branch of the same name.
 - **The phone's method makes the frames meet along the seams, here too** (branch `panorama-seams-meet`, stacked on
@@ -128,15 +156,15 @@ machine without a GPU encoder catches the contract's machine-dependent values (b
   has its gain from its neighbours, a colour a frame, a package's gains levelled). To land with the phone's branch
   of the same name.
 - **The server's own merge keeps all of its picture, and a photo never edited is drawn cropped as its file asks**
-  (branch `own-merge-whole`, stacked on `flat-by-default`, not merged; PEER S-54; "The server's own merge, whole",
+  (branch `own-merge-whole`, stacked on `flat-by-default`; merged and live, pull request #65; PEER S-54; "The server's own merge, whole",
   below): `server` and `cylinder` cut nothing and say where the picture is whole, as `phone` and `larger` do; a
   library's tile and an export of a photo never opened follow that crop.
 - **Flat is the server's own merge's default; the cylinder is the way to ask for** (branch `flat-by-default`,
-  stacked on `merge-crop`, not merged; PEER S-53; "Flat by default", below): `straight-lines-option` had it the
+  stacked on `merge-crop`; merged and live, pull request #65; PEER S-53; "Flat by default", below): `straight-lines-option` had it the
   other way round, which the owner corrected. `server` keeps straight lines straight wherever the phone's merge
   does, and `cylinder` replaces `straight` as the fourth way.
-- **A merge's file says where its picture is whole** (branch `merge-crop`, stacked on `straight-lines-option`, not
-  merged; PEER S-52; "A merge's file says where its picture is whole", below): `phone` and `larger` cut nothing,
+- **A merge's file says where its picture is whole** (branch `merge-crop`, stacked on `straight-lines-option`; merged
+  and live, pull request #65; PEER S-52; "A merge's file says where its picture is whole", below): `phone` and `larger` cut nothing,
   write the largest rectangle the frames fill as the DNG's `DefaultUserCrop`, and the editor opens a photo never
   edited cropped to it, Reset in the crop tool giving the rest back.
 - **A panorama's fourth way** (branch `straight-lines-option`, stacked on `denoise-zero-gain`; merged and live, pull request #65; PEER
@@ -178,24 +206,23 @@ machine without a GPU encoder catches the contract's machine-dependent values (b
 - Previews and playback use Immich's thumbnails and encodes where it has them; the server's own proxies are AV1,
   720 lines. A developed take imported by Immich is fine (2026-12-22).
 
-**The owner's decisions of 2026-12-22.** To build, in "Next, in order" below. Decided, nothing to build:
+**The owner's decisions of 2026-12-22.** Those to build all landed by 2026-12-28 ("Next, in order"). Decided, nothing to build:
 - Proof of holding the file is enough for a device's masks, even where Immich's sharing hides the photo.
 - The credits keep their three behaviours: shown again at Home after a change, skipped by automation,
   `/api/credits` public.
 - The clip-level fix (3d0edf5) stays on for every edit.
 - The clipped-highlight fill is accepted as it is.
-- A mosaic DNG's `BaselineExposure` stays ignored.
+- A mosaic DNG's `BaselineExposure` stays ignored, but for the phone's own (Software beginning `Tonalit`), which
+  open at the gain they state (the owner's S18, 2026-12-25; pull request #73).
 - The server keeps its model's sky; Apple's sky matte stays the phone's.
 
 **Out-of-gamut colour starts at Clip (0) for a new edit** (the owner's rule of 2026-12-08, applied 2026-12-22; PEER
 P-36, S-38). It had been written then and left unmerged. Absent still reads 0 and a saved 100 keeps it, so no process
-version. Three golden cases move (the two `exposure-curve` cases, mean ΔE 5.2 and 3.7, and `IMG_3129-film`, 0.18):
-colours pushed past the display now clip per channel instead of being compressed. Their baselines wait for the
-owner to look at them before `--bless`.
+version. Three golden cases moved; the owner looked and they were blessed on 2026-12-22.
 
-**`perf/rcd-fill-tile` is superseded.** Its tiled ingest kernels reached `main` on 2026-12-14 inside
+**`perf/rcd-fill-tile` was superseded.** Its tiled ingest kernels reached `main` on 2026-12-14 inside
 `tonality-capture-shaders`, with a later driver fix (`rcd_rb_at_g`, 48f900a). The phone gets them through
-`tonality-capture-msl` (PEER S-39). The branch waits for the owner's word to be deleted.
+`tonality-capture-msl` (PEER S-39). The owner deleted the branch.
 
 **The owner's answers of 2026-12-23** (asked in the Claude Doc "Questions for Tonalité", where every question for the
 owner now goes): `video-prores-raw` into `main`, yes; pull requests #58 to #60 reviewed before any merge; the Beelink
@@ -381,7 +408,7 @@ the finished panorama and its seam map instead of the original files." A package
 
 ## Flat with its far edges cut (2026-12-24), branch `panorama-wide-flat`
 
-Stacked on `panorama-stated-gain`; not merged, no pull request. The phone's side is its branch of the same name
+Stacked on `panorama-stated-gain`; merged and live, pull request #70. The phone's side is its branch of the same name
 (tonalite-ios 32ff545, docs/PANORAMA.md, "Which projection"; PEER P-67), and **the two land together**, after method 5's
 two. The owner chose, of panoramas that came out as bowed spheres, a flat picture that cuts off the far edges where that
 is under a third of the view, ending 65° from its middle; and had a panorama all the way round keep the 16° opposite its
@@ -406,7 +433,7 @@ middle that it lost.
 
 ## Frames each exposed on its own (2026-12-24), branch `panorama-each-exposure`
 
-Stacked on `panorama-even-light`; not merged, no pull request. The phone's side is its branch of the same name
+Stacked on `panorama-even-light`; merged and live, pull request #70. The phone's side is its branch of the same name
 (tonalite-ios fb2b93e, docs/PANORAMA.md, "Each direction exposed on its own"; PEER P-61), and **the two land
 together**, after method 4's two. The owner, of the iPhone's own camera: it "exposes the photos for a different amount
 of time depending on the darkness of the scene, but it matches the overall brightness very well". The phone has a
@@ -437,7 +464,7 @@ switch for it now (Vary, off by default until the owner has compared both), and 
 
 ## The phone's method in a dark scene (2026-12-24), branch `panorama-even-light`
 
-From main; not merged, no pull request. The phone's side is its branch of the same name (tonalite-ios 04641a4,
+From main; merged and live, pull request #70. The phone's side is its branch of the same name (tonalite-ios 04641a4,
 docs/PANORAMA.md, "In a dark scene"; PEER P-60), and **the two land together**: between them a phone's `merge.json`
 is another method's here. The owner, of a guided panorama: "the guided panorama's end result got worse … there are a
 lot of different colour patches". What was wrong and what was measured:
@@ -499,7 +526,7 @@ here. What it is for and what was measured:
 
 ## A frame taken when the light had changed (2026-12-24), branch `panorama-light-change`
 
-From main; not merged, no pull request. The phone's side is its branch of the same name (tonalite-ios 4685268,
+From main; merged and live, pull request #67. The phone's side is its branch of the same name (tonalite-ios 4685268,
 docs/PANORAMA.md, "The merge", step 4, and "On real captures"; PEER P-57), and **the two land together**: between
 them a phone's `merge.json` is another method's here. The owner, of the phone's merges after its v0.2.5: "I'm not
 sure about the panorama results". One of the two captures sent with that had the light change while it was taken;
@@ -545,7 +572,7 @@ changed" (the phone's method here) and "The server's own exposure and colour" (t
 
 ## The server's own merge, whole (2026-12-23), branch `own-merge-whole`
 
-Stacked on `flat-by-default`; not merged, no pull request. `merge-crop` (two sections down) left two things: this
+Stacked on `flat-by-default`; merged and live, pull request #65. `merge-crop` (two sections down) left two things: this
 server's own merge still cut its picture for good, and the tile of a merge never edited showed all of it, black
 rim included. Asked whether the own merge should keep all of its picture too, with tiles and exports of a photo
 never edited following the file's crop, the owner, 2026-12-23: "I agree with your suggestion".
@@ -594,7 +621,7 @@ never edited following the file's crop, the owner, 2026-12-23: "I agree with you
 
 ## Flat by default (2026-12-23), branch `flat-by-default`
 
-Stacked on `merge-crop`; not merged, no pull request. `straight-lines-option` (two sections down) read the owner's
+Stacked on `merge-crop`; merged and live, pull request #65. `straight-lines-option` (two sections down) read the owner's
 "I much prefer flat, but the memory budget is quite significant. I would once again give the option to the user.
 Keep straight lines, more memory, more storage." as: a cylinder stays the rule past 100°, and flat is the way to
 ask for. Asked by the session that lands these branches whether to land them although the first two "make flat
@@ -633,7 +660,7 @@ the other picture.
 
 ## A merge's file says where its picture is whole (2026-12-23), branch `merge-crop`
 
-Stacked on `straight-lines-option`; not merged, no pull request. The phone's merge, and this server's drawing of
+Stacked on `straight-lines-option`; merged and live, pull request #65. The phone's merge, and this server's drawing of
 it (`phone`, `larger`), leave the picture's rim black where no frame looked (a quarter of the widest capture's
 picture). Asked whether the phone's merge should be cut to a rectangle, with a crop the editor can undo as the
 suggestion, the owner, 2026-12-23: "Go with your suggestion, also implement this on the server".
@@ -692,7 +719,7 @@ suggestion, the owner, 2026-12-23: "Go with your suggestion, also implement this
 choice to offer is the cylinder. What follows is this branch as it was; of it the offer's condition, the estimates
 and the measurements stand, under the other way's name.
 
-Stacked on `denoise-zero-gain`; not merged, no pull request. `own-straight-lines` (two sections down) had made a
+Stacked on `denoise-zero-gain`; merged and live, pull request #65. `own-straight-lines` (two sections down) had made a
 flat picture the rule wherever the phone draws one. The owner, 2026-12-23, shown the widest capture both ways and
 what each takes: "I much prefer flat, but the memory budget is quite significant. I would once again give the
 option to the user. Keep straight lines, more memory, more storage."
@@ -733,7 +760,7 @@ option to the user. Keep straight lines, more memory, more storage."
 
 ## Noise reduction on a picture whose noise does not grow with the light (2026-12-23), branch `denoise-zero-gain`
 
-Stacked on `own-straight-lines`; not merged, no pull request. The owner, 2026-12-23, to "fix noise reduction turning
+Stacked on `own-straight-lines`; merged and live, pull request #65. The owner, 2026-12-23, to "fix noise reduction turning
 a picture black when its noise does not grow with brightness, on its own branch": "Go with your suggestion".
 
 - **The fault.** Noise reduction runs under the generalized Anscombe transform of the photo's measured noise,
@@ -764,7 +791,7 @@ a picture black when its noise does not grow with brightness, on its own branch"
 
 ## The server's own merge keeps its lines straight (2026-12-23), branch `own-straight-lines`
 
-Stacked on `full-size`; not merged, no pull request. The owner, 2026-12-23, having looked at three captures merged
+Stacked on `full-size`; merged and live, pull request #65. The owner, 2026-12-23, having looked at three captures merged
 the phone's way and this server's own: "I prefer the server's implementation with the crop already done. I wonder
 if it keeps lines straight? If so, that's the clear winner for me."
 
@@ -1783,6 +1810,15 @@ Production is an install of this repository made with `./install`, with every mo
 it runs, its address and how to go back are in this machine's notes, which are not in git (`CLAUDE.local.md`). How
 it got there, and what was learnt on the way:
 
+- **2026-12-26, a build that didn't start:** the deploy of pull request #79 (the proxy's validator) restarted in a loop
+  for about twenty minutes: wgpu refused `ingest/resample.wgsl`, a shader without a sampler against a pipeline that
+  still bound one. The shader was #78's, not yet landed: `dev/release-check`'s `browser-libraw` step had built #78's
+  branch with the same BuildKit cache mount for `/src/target` as the install, and Cargo, which tells a crate is fresh
+  by its files' times, kept that branch's `tonality-shaders` in a build of `main` whose files were older. Touching
+  the files and building again changed nothing (BuildKit's layers are keyed by content, not times), so production
+  was rolled back to the previous image, by hand. The landing script had merged #79 although the health check had
+  failed. **Fixed:** each checkout builds into a target of its own (`TARGET_CACHE`, pull request #80; the dev image
+  too, #87), and a landing merges only after the deployed server answers healthy.
 - **2026-11-21, after the rename:** production moved to a `tonality` install. Its state volume is a copy of the
   previous one, with the same secret key, so no one was signed out. **Found on the way:** the copied configuration
   named `web_root = "/usr/share/sidecar/web"`, which the renamed image doesn't have, so the API answered but the
@@ -2319,22 +2355,11 @@ stand-ins inside `tonality-dev parity fixtures`, so they need no files.
 
 ## Next, in order
 
-1. The owner's decisions of 2026-12-22, in this order (the owner, 2026-12-23):
-   - ~~clamp an edit's values to their sliders' ranges when saved, as `gain_db` is~~ (branch `s5-hardening`);
-   - ~~`MALLOC_ARENA_MAX=2` in the installer (glibc's arenas make the server's memory creep; it isn't a leak)~~
-     (branch `s5-hardening`);
-   - Upright in the no-WebGPU editor, the server finding the lines;
-   - one session for both sides of before/after on a ProRAW in the no-WebGPU editor;
-   - the Send footage command-line tool (built on branch `s5-send-cli`, not merged: SEND.md; the device push routes
-     were mounted already);
-   - Upright in the no-WebGPU editor, the server finding the lines (built on `s5-fallback`);
-   - one session for both sides of before/after on a ProRAW in the no-WebGPU editor (built on `s5-fallback`);
-   - the Send footage command-line tool (the device push routes, written and not mounted; the card picked by number;
-     `--dry-run`);
-   - ~~bugs: "Most enlargement" on a clip page resets on reload; hidden help links are reachable by keyboard; a
-     `geometry.rotate` of 90 is taken silently~~ (branch `s5-hardening`);
-   - the icon's H raised toward 1.98 (`docs/icon/munsell_solid.py`; colour kept within 1/255).
-2. Pull requests #58 to #60 (another session's), reviewed before any merge.
+1. Done: the owner's decisions of 2026-12-22, every one landed by 2026-12-28 (edit values kept to their ranges,
+   `MALLOC_ARENA_MAX=2`, the three bugs: #85; Upright and one decode for a ProRAW's before and after without WebGPU,
+   and the Send footage command-line tool: #84; the phone's icon at H 1.98: #84, the server's sRGB icon unchanged),
+   and pull requests #58 to #63 (reviewed and merged).
+2. The owner's tries above ("To try, the owner"), and whatever they bring back.
 3. Tiled full-resolution develop (PORTABILITY.md, step 1) — it is also what the browser-alone export needs.
 4. Pipeline cache and a device-sized proxy (PORTABILITY.md, steps 2–3).
 5. macOS and Windows binaries (`.github/workflows/binary.yml` builds Linux only).
