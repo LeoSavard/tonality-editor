@@ -858,10 +858,18 @@ pub fn stack(out: &std::path::Path, args: &[&str]) -> Result<()> {
     use tonality_merge::focus::{self, Focus};
     let t0 = std::time::Instant::now();
     let (mut files, mut depth_png, mut png, mut force) = (vec![], None, None, false);
+    // Frames on a tripod, matched by their details and chained; without it, as taken by hand (`handheld`).
+    let mut tripod = false;
+    // The order of focus is the order taken (a rail, or a lens stepped by the camera), not the order of scale.
+    let mut as_taken = false;
+    let mut step_asked: Option<usize> = None;
     let mut it = args.iter();
     while let Some(&a) = it.next() {
         match a {
             "--depth" => depth_png = it.next().map(std::path::PathBuf::from),
+            "--tripod" => tripod = true,
+            "--as-taken" => as_taken = true,
+            "--step" => step_asked = it.next().and_then(|v| v.parse::<usize>().ok()),
             "--force" => force = true,
             "--png" => png = it.next().map(std::path::PathBuf::from),
             f => files.push(f),
@@ -908,10 +916,52 @@ pub fn stack(out: &std::path::Path, args: &[&str]) -> Result<()> {
     let id: H = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
     // Reference → each frame on proxies, composed outward along the chain.
     let mut from_ref = vec![id; n];
-    for (range, step) in [
-        ((reference + 1..n).collect::<Vec<_>>(), -1isize),
-        ((0..reference).rev().collect(), 1),
-    ] {
+    // Each frame's shift after its map, and its place in the order of focus; None, a frame left out.
+    let mut shifts: Vec<Option<(tonality_merge::handheld::Shift, usize)>> = (0..n)
+        .map(|i| Some((tonality_merge::handheld::Shift::none(), i)))
+        .collect();
+    if !tripod {
+        let placed = tonality_merge::handheld::place(&proxies, reference);
+        let mut kept: Vec<(usize, f64)> = vec![];
+        for (i, p) in placed.iter().enumerate() {
+            match p {
+                Some(p) => {
+                    println!(
+                        "  {}: scale {:.4}, sees {:.0} % of the middle frame, {:.3} alike{}",
+                        files[i],
+                        p.scale,
+                        p.covers * 100.0,
+                        p.alike,
+                        if p.kept() || force { "" } else { ": left out" }
+                    );
+                    if p.kept() || force {
+                        from_ref[i] = p.h;
+                        kept.push((i, p.scale));
+                    }
+                }
+                None => println!("  {}: found nowhere, left out", files[i]),
+            }
+        }
+        anyhow::ensure!(kept.len() >= 2, "fewer than two frames are of one view");
+        // The order of focus is the order of scale: focusing nearer magnifies, as moving nearer does. The order
+        // taken is not it, by hand.
+        if !as_taken {
+            kept.sort_by(|a, b| a.1.total_cmp(&b.1));
+        }
+        shifts = vec![None; n];
+        for (rank, (i, _)) in kept.iter().enumerate() {
+            shifts[*i] = Some((placed[*i].as_ref().unwrap().shift.clone(), rank));
+        }
+    }
+    let chains: Vec<(Vec<usize>, isize)> = if tripod {
+        vec![
+            ((reference + 1..n).collect(), -1),
+            ((0..reference).rev().collect(), 1),
+        ]
+    } else {
+        vec![]
+    };
+    for (range, step) in chains {
         for i in range {
             let nb = (i as isize + step) as usize;
             let a = align::align(&proxies[nb], &proxies[i])
@@ -976,13 +1026,21 @@ pub fn stack(out: &std::path::Path, args: &[&str]) -> Result<()> {
         ];
         mul3(&sc, &mul3(h, &inv))
     };
-    let step = (rw.max(rh) / 3000).max(1);
+    let used = shifts.iter().flatten().count();
+    // How wide the detail is that says a frame is in focus, in pixels: about a thousandth of the picture's length.
+    // At a pixel wide (a three-thousandth, until 2026-12-30) the measure followed the sensor's noise at ISO 1600:
+    // a flower's middle came out soft though three frames had it sharp.
+    let step = step_asked.unwrap_or((rw.max(rh) / 1000).max(1));
     let levels = 6;
     let mut focus = Focus::new(rw, rh);
     for (i, r) in raws.iter().enumerate() {
+        let Some((shift, rank)) = &shifts[i] else {
+            continue;
+        };
         let (w, h, rgb) = full(r)?;
-        let (v, a) = focus::warp(&rgb, w, h, &to_full(&from_ref[i]), rw, rh);
-        focus.add(i, &focus::measure(&v, step), &a);
+        let (v, a) =
+            focus::warp_shifted(&rgb, w, h, &to_full(&from_ref[i]), &shift.scaled(s), rw, rh);
+        focus.add(*rank, &focus::measure(&v, step), &a);
         println!(
             "  measured {} ({:.0} s)",
             files[i],
@@ -995,7 +1053,7 @@ pub fn stack(out: &std::path::Path, args: &[&str]) -> Result<()> {
         let (ow, oh) = (rw / f, rh / f);
         let data = (0..ow * oh)
             .flat_map(|k| {
-                let v = depth[(k / ow * f) * rw + k % ow * f] / (n - 1).max(1) as f32;
+                let v = depth[(k / ow * f) * rw + k % ow * f] / (used - 1).max(1) as f32;
                 [v, v, v, 1.0]
             })
             .collect();
@@ -1021,9 +1079,13 @@ pub fn stack(out: &std::path::Path, args: &[&str]) -> Result<()> {
     };
     let mut bands = Bands::new(pw, ph, levels, false);
     for (i, r) in raws.iter().enumerate() {
+        let Some((shift, rank)) = &shifts[i] else {
+            continue;
+        };
         let (w, h, rgb) = full(r)?;
-        let (v, a) = focus::warp(&rgb, w, h, &to_full(&from_ref[i]), rw, rh);
-        let m = focus::weights(&depth, i, &a);
+        let (v, a) =
+            focus::warp_shifted(&rgb, w, h, &to_full(&from_ref[i]), &shift.scaled(s), rw, rh);
+        let m = focus::weights(&depth, *rank, &a);
         bands.add(
             0,
             0,
@@ -1065,7 +1127,7 @@ pub fn stack(out: &std::path::Path, args: &[&str]) -> Result<()> {
         },
     )?;
     println!(
-        "{n} frames → {w} × {h} (of {rw} × {rh}) → {} ({:.0} MB) in {:.0} s",
+        "{used} of {n} frames → {w} × {h} (of {rw} × {rh}) → {} ({:.0} MB) in {:.0} s",
         out.display(),
         std::fs::metadata(out)?.len() as f64 / 1e6,
         t0.elapsed().as_secs_f64()

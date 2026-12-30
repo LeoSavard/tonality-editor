@@ -3,7 +3,7 @@
 *Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
 Where the work stands, what waits on the owner, and what comes next. Read this first, then ARCHITECTURE.md (the
-code map) and DESIGN.md (the specification). The sections below are dated, newest first. Last updated 2026-12-28.
+code map) and DESIGN.md (the specification). The sections below are dated, newest first. Last updated 2026-12-30.
 
 ## What this repository is
 
@@ -243,6 +243,15 @@ were blessed on 2026-12-22.
 (P-37) and plays the Level slider while it moves (P-38), on its branch `web-ui-port`. Answered in S-38: P-23,
 P-24, P-27, P-36, P-41. For the owner: P-25 (device routes to import and remove a colour stock) and P-42 (a panorama
 package, merged on the server and kept whole by Send footage).
+
+## Focus stacks taken by hand (2026-12-30), branch `focus-handheld`
+
+`tonality-dev stack` merges the owner's handheld macro stacks, which it refused: a new alignment,
+`crates/merge/src/handheld.rs` (docs/research/multi-frame-and-denoise.md, "Focus stacks taken by hand"; PEER S-79).
+The old alignment by details is behind `--tripod`. The focus measure is taken five times wider than before (a thousandth of the picture's
+length; at a pixel it followed the noise), for every stack, tripod or not. From main, not merged. Checked: the merge crate's tests, and the
+owner's ten groups by eye on this machine (the table there). Not done: ghosts of a subject that moved, the crop of
+a stack whose scale runs far, the phone's twin, any way to ask for a stack from the editor (it is a developer tool).
 
 ## Upright and one decode for before and after, without WebGPU (2026-12-27), branch `s5-fallback`
 

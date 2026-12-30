@@ -14,6 +14,7 @@
 //!
 //! Focusing changes the field of view (focus breathing): frames are aligned to the reference by homography,
 //! which includes the scale, and the result keeps only what every frame saw.
+//! Frames taken by hand are brought to the reference by `handheld`, and drawn through `warp_shifted`.
 
 use crate::align::{self, H};
 use crate::blend::Plane;
@@ -21,6 +22,19 @@ use rayon::prelude::*;
 
 /// A frame resampled into the reference's geometry: three channels, and where it has data.
 pub fn warp(rgb: &[f32], w: usize, h: usize, from_ref: &H, ow: usize, oh: usize) -> (Plane, Plane) {
+    warp_shifted(rgb, w, h, from_ref, &crate::handheld::Shift::none(), ow, oh)
+}
+
+/// `warp`, each place of the reference first moved by `shift` (a frame taken by hand: `handheld`).
+pub fn warp_shifted(
+    rgb: &[f32],
+    w: usize,
+    h: usize,
+    from_ref: &H,
+    shift: &crate::handheld::Shift,
+    ow: usize,
+    oh: usize,
+) -> (Plane, Plane) {
     let mut val = Plane::new(ow, oh, 3);
     let mut alpha = Plane::new(ow, oh, 1);
     val.data
@@ -29,7 +43,8 @@ pub fn warp(rgb: &[f32], w: usize, h: usize, from_ref: &H, ow: usize, oh: usize)
         .enumerate()
         .for_each(|(y, (v, a))| {
             for x in 0..ow {
-                let p = align::apply(from_ref, [x as f64, y as f64]);
+                let d = shift.at(x as f64, y as f64);
+                let p = align::apply(from_ref, [x as f64 + d[0], y as f64 + d[1]]);
                 if p[0] < 0.0 || p[1] < 0.0 || p[0] > (w - 1) as f64 || p[1] > (h - 1) as f64 {
                     continue;
                 }

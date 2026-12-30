@@ -720,6 +720,66 @@ similarity transform per frame, not a translation. Then a per-pixel focus measur
 measure already exists), a depth/index map smoothed so the choice doesn't flicker between frames, and a
 pyramid blend of the chosen samples (the same pyramid again).
 
+### Focus stacks taken by hand (2026-12-30)
+
+The owner's stacks are taken by hand: a macro lens, the focus turned between frames while the camera drifts.
+`tonality-dev stack` refused the first of them tried ("don't look like one focus stack") and, forced, stopped at a
+frame it could not align. Its alignment matched details between neighbouring frames (`align::align`) and chained
+one map a frame: of such frames thirty to forty details agree where it needs hundreds, because what is sharp in one
+frame is a blur in the next. And one map a frame does not say what the hand did: through a long stack the scale
+runs from 0.79 to 1.25 of the middle frame's, the picture moves by tens of pixels, and near things move against
+far ones.
+
+What such frames do share is their coarse picture, which defocus leaves alone. `crates/merge/src/handheld.rs`:
+
+1. Every proxy (log luminance, 1600 pixels long) is **blurred** (about a Gaussian of 6 pixels), until a frame in
+   focus and one out of it look alike.
+2. **An affine map** from the middle frame to each frame, with a gain and an offset of its light, by least squares
+   on the blurred pictures themselves (Lucas and Kanade's way; pictures 16, 8, 4 and 2 times smaller in turn).
+   Outwards from the middle frame: each frame starts from its neighbour's map, found the same way, and is then
+   settled against the middle frame itself. Going straight to the middle frame from nothing failed on a stack of 37
+   (its ends are a quarter apart in scale); chaining alone lets small errors add up.
+3. **A shift at each point of a grid** 32 pixels apart, for what an affine map cannot say: the move that best lays
+   the frame's blurred picture over the middle one's around the point (each window about its own mean), believed
+   by how much there is to see there, smoothed, held to 12 pixels. `focus::warp_shifted` draws a frame through its
+   map and its shift.
+4. How **alike** the blurred pictures then are (their correlation where the frame sees). A frame under 0.9, or one
+   that sees less than half of the middle frame, is **left out** and named: the stack is made of the rest.
+5. **The order of focus is the order of scale**, not the order taken: by hand the focus goes back and forth, and
+   the depth map is a frame's place in that order (focusing nearer magnifies, as moving nearer does).
+
+The depth map, the blend and the crop to what every frame saw are as before. `--tripod` keeps the alignment by
+details for frames that share them (it holds a map to a fraction of a pixel where this one holds it to about one).
+
+**How wide the detail is that says "in focus".** The measure (the modified Laplacian, `focus::measure`) was taken a
+pixel wide on a picture this size (a three-thousandth of its length). At ISO 1600 and 2500 that is the sensor's
+noise: on a flower whose middle three frames had sharp, the depth map came out flat and the middle soft. It is now
+taken about a thousandth of the length wide (5 pixels of 5584; `--step` says another): the depth map follows the
+flower, and the middle is as sharp as its sharpest frame. `--as-taken` keeps the order taken as the order of focus
+(a rail, or a camera that steps its lens).
+
+On the owner's ten groups (Nikon D5, 60 mm macro, 5584 × 3728, on a machine of 48 threads, software renderer):
+
+| Frames | Used | Result | Time | By eye |
+|---|---|---|---|---|
+| 10 | 10 | 5160 × 3512 | 28 s | sharp through its depth (scale 0.979 to 1.052 of the middle frame's) |
+| 37 | 35 (two under 0.9 alike) | 4400 × 2896 | 97 s | sharp through its depth; some thin things double (scale 0.79 to 1.25) |
+| 21 | 21 | 5192 × 3384 | 59 s | sharp |
+| 22 | 22 | 5240 × 3440 | 61 s | sharp |
+| 25 | 25 | 5272 × 3456 | 69 s | sharp through its depth |
+| 11 | 11 | 5408 × 3208 | 31 s | soft: little of it is sharp in any frame |
+| 23 | 23 | 5216 × 3416 | 65 s | sharp |
+| 16 | 16 | 4920 × 3192 | 45 s | sharp |
+| 5 | 5 | 4864 × 3160 | 16 s | sharp |
+| 4 | 4 | 5208 × 3480 | 12 s | its subject moved: drawn twice |
+
+**Limits.** A subject that moves between frames (a spider on its web) is drawn once for each place it was: nothing
+here tells a thing that moved from a camera that did. Where the camera moved enough to change what hides what, thin
+things double. The result is cropped to what every frame used saw, so a stack whose scale runs far loses its
+margin (the 37: 61 % of the frame). The made-up test (`handheld::tests`) shows the whole works and a frame of
+another view is left out; its scene is too smooth once blurred to hold a map to better than three pixels in 480, so
+the precision was judged on the photographs.
+
 ## A raw denoiser of our own
 
 The roadmap's plan stands and the ingredients are now confirmed from their own repositories:

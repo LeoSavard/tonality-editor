@@ -11,6 +11,7 @@ pub mod align;
 pub mod blend;
 pub mod burst;
 pub mod focus;
+pub mod handheld;
 pub mod hdr;
 pub mod hdri;
 pub mod linalg;
